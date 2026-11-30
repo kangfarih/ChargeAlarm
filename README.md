@@ -1,0 +1,106 @@
+<p align="center"><img src="docs/icon.png" width="128" alt="ChargeAlarm icon"></p>
+
+<h1 align="center">ChargeAlarm</h1>
+
+<p align="center">A small, free macOS app that reminds you to unplug your charger, or to plug it in.</p>
+
+<p align="center">
+  <img src="docs/popup-charged.jpg" width="360" alt="Popup: Unplug your charger">
+  <img src="docs/popup-low.jpg" width="360" alt="Popup: Plug in your charger">
+</p>
+
+## Features
+
+- **Charged alert** when the charger is connected and the battery reaches your level (default 80%)
+- **Low battery alert** when you are on battery and drop to your level (default 20%)
+- Popup window, alarm sound and notification, each switched on or off per alert
+- Custom title and message, with `{percent}` and `{level}` placeholders
+- Popup size (standard, large, full screen), position and color
+- Mac system sounds or your own audio file, with volume, ring time and repeat interval
+- Snooze, "stop until the charger changes", and pause all
+- Menu bar icon, optional Dock icon and Start at Login
+- Native Swift, with no third-party dependencies and no networking code
+
+> ChargeAlarm only **reminds** you. It does not stop or limit charging.
+
+## Screenshots
+
+| Charged alert | Low battery alert | General |
+|---|---|---|
+| ![Charged alert settings](docs/settings-charged.jpg) | ![Low battery alert settings](docs/settings-low.jpg) | ![General settings](docs/settings-general.jpg) |
+
+## Requirements
+
+- A Mac laptop with macOS 13 or later (builds for Apple silicon and Intel; so far tried only on an Apple M4 with macOS 15.7.4)
+- Xcode, to build from source
+
+## Install
+
+Build the app and installer:
+
+```bash
+git clone https://github.com/kangfarih/ChargeAlarm.git
+cd ChargeAlarm
+./build.sh
+open dist/ChargeAlarm.dmg
+```
+
+Drag **ChargeAlarm** into **Applications**, then open it.
+
+The app is ad-hoc signed and **not notarized by Apple**. If you copy a build to another Mac, macOS may block it. If you trust it, allow it under **System Settings → Privacy & Security → Open Anyway**.
+
+## Usage
+
+1. Choose a level on the **Charged alert** and **Low battery alert** tabs.
+2. Click **Test this alarm** to preview it.
+3. Turn on **Start at Login** under **General**.
+
+Closing the window keeps the app running. To show it again, click the Dock icon or open the app again. This also works when a crowded menu bar or the camera notch hides the menu bar icon.
+
+| Popup button | What it does |
+|---|---|
+| Snooze | Hides the alert for the snooze time (default 15 minutes) |
+| Stop until unplugged / plugged in | Silences that alert until the charger changes |
+
+If the popup is off, snooze or stop an active alarm from the window or the menu bar icon.
+
+## Limitations
+
+- No alerts while the Mac is asleep.
+- No alarm sound can be heard while the Mac is muted.
+- "Pause all alerts" resets when the app restarts.
+
+## Uninstall
+
+Turn off **Start at Login**, quit ChargeAlarm, then move it from **Applications** to the **Trash**. To also remove its settings:
+
+```bash
+defaults delete local.chargealarm
+```
+
+## Project layout
+
+| File | Contents |
+|---|---|
+| `Sources/main.swift` | Entry point |
+| `Sources/AppDelegate.swift` | Alert logic, menu bar, window, Start at Login |
+| `Sources/Battery.swift` | Battery reading (IOKit) |
+| `Sources/Settings.swift` | Settings and defaults |
+| `Sources/SettingsView.swift` | Settings window (SwiftUI) |
+| `Sources/Alarm.swift` | Sound and popup |
+| `make-icon.swift` | Draws the app icon |
+| `build.sh` | Builds the universal app and DMG |
+
+To check what the app reads from your battery:
+
+```bash
+dist/ChargeAlarm.app/Contents/MacOS/ChargeAlarm --status
+```
+
+## Contributing
+
+Issues and pull requests are welcome.
+
+## License
+
+[MIT](LICENSE)

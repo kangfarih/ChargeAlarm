@@ -1,0 +1,314 @@
+import AppKit
+import IOKit.ps
+import ServiceManagement
+import SwiftUI
+import UserNotifications
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
+                         UNUserNotificationCenterDelegate {
+    private struct ActiveAlarm {
+        let kind: AlertKind
+        let isTest: Bool
+    }
+
+    private let store = Store()
+    private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    private let ringer = Ringer()
+    private var popup: NSPanel?
+    private var active: ActiveAlarm?
+    private var snoozedUntil: [AlertKind: Date] = [:]
+    private var stopped: Set<AlertKind> = []
+    private var window: NSWindow?
+
+    private let statusLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private var snoozeItem: NSMenuItem!
+    private var stopItem: NSMenuItem!
+    private var fullItem: NSMenuItem!
+    private var lowItem: NSMenuItem!
+    private var pauseItem: NSMenuItem!
+    private var loginItem: NSMenuItem!
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        buildMainMenu()
+        buildStatusMenu()
+
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.requestAuthorization(options: [.alert]) { _, _ in }
+
+        // Apply changes after the new value is stored.
+        store.onChange = { [weak self] in DispatchQueue.main.async { self?.check() } }
+
+        applyDockIcon()
+        store.onDockChange = { [weak self] in
+            DispatchQueue.main.async {
+                self?.applyDockIcon()
+                self?.showWindow()      // switching the Dock icon can hide the window
+            }
+        }
+
+        // Instant updates when macOS reports a power change.
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        if let source = IOPSNotificationCreateRunLoopSource({ context in
+            guard let context else { return }
+            Unmanaged<AppDelegate>.fromOpaque(context).takeUnretainedValue().check()
+        }, context)?.takeRetainedValue() {
+            CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        }
+
+        // Backup check, also needed to end a snooze.
+        let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in self?.check() }
+        RunLoop.main.add(timer, forMode: .common)
+
+        refreshLogin()
+        check()
+
+        // Stay quiet when macOS starts the app at login.
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        let atLogin = event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue
+            == keyAELaunchedAsLogInItem
+        if !atLogin { showWindow() }
+    }
+
+    // Opening the app again while it is running brings the window back.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        showWindow()
+        return false
+    }
+
+    private func applyDockIcon() {
+        NSApp.setActivationPolicy(store.showDockIcon ? .regular : .accessory)
+    }
+
+    // MARK: Alarm logic
+
+    private func check() {
+        let battery = Battery.read()
+        // Published values are written only when they change, to avoid needless redraws.
+        let status = battery?.summary ?? "No battery found"
+        if store.status != status { store.status = status }
+        updateStatusItem(battery)
+        guard let battery else { return }
+
+        for kind in AlertKind.allCases where kind.isReset(by: battery) {
+            snoozedUntil[kind] = nil
+            stopped.remove(kind)
+        }
+
+        if let active, !active.isTest {
+            let config = store[active.kind]
+            if store.paused || !config.enabled || !active.kind.matches(battery, level: config.level) {
+                dismiss()
+            }
+        }
+
+        if active != nil || store.paused { return }
+        for kind in AlertKind.allCases {
+            let config = store[kind]
+            guard config.enabled, config.hasOutput, !stopped.contains(kind),
+                  kind.matches(battery, level: config.level) else { continue }
+            if let until = snoozedUntil[kind], until > Date() { continue }
+            fire(kind, percent: battery.percent, isTest: false)
+            return
+        }
+    }
+
+    private func fire(_ kind: AlertKind, percent: Int, isTest: Bool) {
+        dismiss()
+        let config = store[kind]
+        let title = config.filled(config.title, percent: percent)
+        let message = config.filled(config.message, percent: percent)
+        active = ActiveAlarm(kind: kind, isTest: isTest)
+        store.alarmActive = true
+
+        if config.showPopup {
+            popup = Popup.make(PopupView(
+                kind: kind, config: config, title: title, message: message,
+                snoozeMinutes: store.snoozeMinutes, isTest: isTest,
+                onSnooze: { [weak self] in self?.snoozeActive() },
+                onStop: { [weak self] in self?.stopActive() }))
+        }
+        if config.showNotification { notify(title, message) }
+        ringer.start(config) { [weak self] in
+            if config.showNotification { self?.notify(title, message) }
+        }
+    }
+
+    private func dismiss() {
+        ringer.stop()
+        popup?.close()
+        popup = nil
+        active = nil
+        if store.alarmActive { store.alarmActive = false }
+    }
+
+    @objc private func snoozeActive() {
+        guard let active else { return }
+        if !active.isTest {
+            snoozedUntil[active.kind] = Date().addingTimeInterval(Double(store.snoozeMinutes * 60))
+        }
+        dismiss()
+    }
+
+    @objc private func stopActive() {
+        guard let active else { return }
+        if !active.isTest { stopped.insert(active.kind) }
+        dismiss()
+    }
+
+    private func test(_ kind: AlertKind) {
+        fire(kind, percent: store[kind].level, isTest: true)   // preview at the alert level
+    }
+
+    private func notify(_ title: String, _ message: String) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = message
+        UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: "charge-alarm", content: content, trigger: nil))
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification,
+                                withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
+        done([.banner])
+    }
+
+    // MARK: Menu bar
+
+    private func updateStatusItem(_ battery: Battery?) {
+        let symbol = battery?.pluggedIn == true ? "bolt.fill" : "battery.100"
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "ChargeAlarm")
+        image?.isTemplate = true
+        statusItem.button?.image = image
+        statusItem.button?.toolTip = store.status
+        statusLine.title = store.status + (store.paused ? " (paused)" : "")
+    }
+
+    private func buildStatusMenu() {
+        let menu = NSMenu()
+        menu.delegate = self
+        menu.autoenablesItems = false
+        menu.addItem(statusLine)
+        statusLine.isEnabled = false
+        snoozeItem = item("Snooze alarm", #selector(snoozeActive))
+        stopItem = item("Stop alarm", #selector(stopActive))
+        menu.addItem(snoozeItem)
+        menu.addItem(stopItem)
+        menu.addItem(.separator())
+        fullItem = item(AlertKind.full.name, #selector(toggleFull))
+        lowItem = item(AlertKind.low.name, #selector(toggleLow))
+        pauseItem = item("Pause all alerts", #selector(togglePause))
+        menu.addItem(fullItem)
+        menu.addItem(lowItem)
+        menu.addItem(pauseItem)
+        menu.addItem(.separator())
+        menu.addItem(item("Settings…", #selector(openSettings), key: ","))
+        loginItem = item("Start at Login", #selector(toggleLogin))
+        menu.addItem(loginItem)
+        menu.addItem(.separator())
+        menu.addItem(item("Quit ChargeAlarm", #selector(quit), key: "q"))
+        statusItem.menu = menu
+    }
+
+    /// Needed so copy, paste and close shortcuts work in the settings window.
+    private func buildMainMenu() {
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(NSMenuItem(title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
+        edit.addItem(NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        edit.addItem(NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        edit.addItem(NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+        edit.addItem(NSMenuItem(title: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+        let appMenu = NSMenu()
+        appMenu.addItem(item("Settings…", #selector(openSettings), key: ","))
+        appMenu.addItem(item("Quit ChargeAlarm", #selector(quit), key: "q"))
+        let appItem = NSMenuItem()
+        appItem.submenu = appMenu
+        let main = NSMenu()
+        main.addItem(appItem)
+        let editItem = NSMenuItem()
+        editItem.submenu = edit
+        main.addItem(editItem)
+        NSApp.mainMenu = main
+    }
+
+    private func item(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        item.target = self
+        return item
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        refreshLogin()
+        check()
+        snoozeItem.isHidden = active == nil
+        stopItem.isHidden = active == nil
+        fullItem.title = "\(AlertKind.full.name) (\(store.full.level)%)"
+        lowItem.title = "\(AlertKind.low.name) (\(store.low.level)%)"
+        fullItem.state = store.full.enabled ? .on : .off
+        lowItem.state = store.low.enabled ? .on : .off
+        pauseItem.state = store.paused ? .on : .off
+        loginItem.state = store.login
+    }
+
+    @objc private func toggleFull() { store.full.enabled.toggle() }
+    @objc private func toggleLow() { store.low.enabled.toggle() }
+    @objc private func togglePause() { store.paused.toggle() }
+    @objc private func openSettings() { showWindow() }
+    @objc private func quit() { NSApp.terminate(nil) }
+
+    // MARK: Settings window
+
+    private func showWindow() {
+        if window == nil {
+            let actions = SettingsActions(
+                test: { [weak self] in self?.test($0) },
+                snooze: { [weak self] in self?.snoozeActive() },
+                stop: { [weak self] in self?.stopActive() },
+                toggleLogin: { [weak self] in self?.toggleLogin() },
+                quit: { NSApp.terminate(nil) })
+            let host = NSHostingController(rootView: SettingsView(store: store, actions: actions))
+            let window = NSWindow(contentViewController: host)
+            window.styleMask = [.titled, .closable, .miniaturizable]
+            window.title = "ChargeAlarm"
+            window.isReleasedWhenClosed = false
+            window.center()
+            self.window = window
+        }
+        refreshLogin()
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    // MARK: Start at Login
+
+    private func refreshLogin() {
+        let state: NSControl.StateValue
+        switch SMAppService.mainApp.status {
+        case .enabled: state = .on
+        case .requiresApproval: state = .mixed
+        default: state = .off
+        }
+        if store.login != state { store.login = state }
+    }
+
+    @objc private func toggleLogin() {
+        do {
+            switch SMAppService.mainApp.status {
+            case .enabled:
+                try SMAppService.mainApp.unregister()
+            case .requiresApproval:
+                SMAppService.openSystemSettingsLoginItems()
+            default:
+                try SMAppService.mainApp.register()
+            }
+        } catch {
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = "Could not change Start at Login"
+            alert.informativeText = "Move ChargeAlarm to Applications and try again.\n\n\(error.localizedDescription)"
+            alert.runModal()
+        }
+        refreshLogin()
+    }
+}

@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     }
 
     private let store = Store()
+    private let history = History()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let ringer = Ringer()
     private var popup: NSPanel?
@@ -85,6 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
 
     private func check() {
         let battery = Battery.read()
+        if battery != nil { history.recordIfNeeded() }
         // Published values are written only when they change, to avoid needless redraws.
         let status = battery?.summary ?? "No battery found"
         if store.status != status { store.status = status }
@@ -276,7 +278,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
                 stop: { [weak self] in self?.stopActive() },
                 toggleLogin: { [weak self] in self?.toggleLogin() },
                 quit: { NSApp.terminate(nil) })
-            let host = NSHostingController(rootView: SettingsView(store: store, actions: actions))
+            let host = NSHostingController(rootView: SettingsView(store: store, history: history, actions: actions))
             let window = NSWindow(contentViewController: host)
             window.styleMask = [.titled, .closable, .miniaturizable]
             window.title = "ChargeAlarm"

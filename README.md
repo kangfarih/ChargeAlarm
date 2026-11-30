@@ -18,6 +18,7 @@
 - Popup size (standard, large, full screen), position and color
 - Mac system sounds or your own audio file, with volume, ring time and repeat interval
 - Snooze, "stop until the charger changes", and pause all
+- Battery history: maximum capacity and cycle count recorded once a day, with charts. Data stays on your Mac
 - Menu bar icon, with an option to show the battery percentage inside it
 - Optional Dock icon and Start at Login
 - Native Swift, with no third-party dependencies and no networking code
@@ -85,12 +86,15 @@ Turn off **Start at Login**, quit ChargeAlarm, then move it from **Applications*
 defaults delete local.chargealarm
 ```
 
+Battery history is stored in `~/Library/Application Support/local.chargealarm/history.json`. Move that folder to the Trash to remove it.
+
 ## Project layout
 
 | File | Contents |
 |---|---|
 | `Sources/main.swift` | Entry point |
 | `Sources/AppDelegate.swift` | Alert logic, menu bar, window, Start at Login |
+| `Sources/History.swift` | Daily battery health readings and charts |
 | `Sources/Battery.swift` | Battery reading (IOKit) |
 | `Sources/Settings.swift` | Settings and defaults |
 | `Sources/SettingsView.swift` | Settings window (SwiftUI) |

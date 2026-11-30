@@ -11,6 +11,7 @@ struct SettingsActions {
 
 struct SettingsView: View {
     @ObservedObject var store: Store
+    let history: History
     let actions: SettingsActions
 
     var body: some View {
@@ -33,6 +34,8 @@ struct SettingsView: View {
                     .tabItem { Text(AlertKind.full.name) }
                 AlertSettingsView(kind: .low, config: $store.low, test: actions.test)
                     .tabItem { Text(AlertKind.low.name) }
+                HistoryView(history: history)
+                    .tabItem { Text("History") }
                 general.tabItem { Text("General") }
             }
             .padding(12)

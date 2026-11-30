@@ -46,6 +46,7 @@ struct SettingsView: View {
             Toggle(store.login == .mixed ? "Start at Login (approve in System Settings)" : "Start at Login",
                    isOn: Binding(get: { store.login != .off }, set: { _ in actions.toggleLogin() }))
             Toggle("Show icon in Dock", isOn: $store.showDockIcon)
+            Toggle("Show percentage in menu bar icon", isOn: $store.showPercentInIcon)
             Picker("Snooze for", selection: $store.snoozeMinutes) {
                 ForEach([5, 10, 15, 30, 60], id: \.self) { Text("\($0) minutes").tag($0) }
             }

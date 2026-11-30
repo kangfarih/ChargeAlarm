@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     private var fullItem: NSMenuItem!
     private var lowItem: NSMenuItem!
     private var pauseItem: NSMenuItem!
+    private var percentItem: NSMenuItem!
     private var loginItem: NSMenuItem!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -180,7 +181,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         let symbol = battery?.pluggedIn == true ? "bolt.fill" : "battery.100"
         let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "ChargeAlarm")
         image?.isTemplate = true
-        statusItem.button?.image = image
+        if store.showPercentInIcon, let battery {
+            statusItem.button?.image = StatusIcon.percentage(battery.percent, pluggedIn: battery.pluggedIn)
+        } else {
+            statusItem.button?.image = image
+        }
         statusItem.button?.toolTip = store.status
         statusLine.title = store.status + (store.paused ? " (paused)" : "")
     }
@@ -199,10 +204,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         fullItem = item(AlertKind.full.name, #selector(toggleFull))
         lowItem = item(AlertKind.low.name, #selector(toggleLow))
         pauseItem = item("Pause all alerts", #selector(togglePause))
+        percentItem = item("Show percentage in icon", #selector(togglePercent))
         menu.addItem(fullItem)
         menu.addItem(lowItem)
         menu.addItem(pauseItem)
         menu.addItem(.separator())
+        menu.addItem(percentItem)
         menu.addItem(item("Settings…", #selector(openSettings), key: ","))
         loginItem = item("Start at Login", #selector(toggleLogin))
         menu.addItem(loginItem)
@@ -248,12 +255,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         fullItem.state = store.full.enabled ? .on : .off
         lowItem.state = store.low.enabled ? .on : .off
         pauseItem.state = store.paused ? .on : .off
+        percentItem.state = store.showPercentInIcon ? .on : .off
         loginItem.state = store.login
     }
 
     @objc private func toggleFull() { store.full.enabled.toggle() }
     @objc private func toggleLow() { store.low.enabled.toggle() }
     @objc private func togglePause() { store.paused.toggle() }
+    @objc private func togglePercent() { store.showPercentInIcon.toggle() }
     @objc private func openSettings() { showWindow() }
     @objc private func quit() { NSApp.terminate(nil) }
 

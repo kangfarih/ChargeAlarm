@@ -96,6 +96,8 @@ final class Store: ObservableObject {
     @Published var showDockIcon: Bool { didSet { defaults.set(showDockIcon, forKey: "showDockIcon"); onDockChange() } }
     var onDockChange: () -> Void = {}
 
+    @Published var showPercentInIcon: Bool { didSet { defaults.set(showPercentInIcon, forKey: "showPercentInIcon"); onChange() } }
+
     // Live state shown in the window; not saved.
     @Published var paused = false { didSet { onChange() } }
     @Published var status = ""
@@ -114,6 +116,7 @@ final class Store: ObservableObject {
         low = Store.load("alert.low") ?? .defaultLow
         let snooze = defaults.integer(forKey: "snoozeMinutes")
         snoozeMinutes = snooze > 0 ? snooze : 15
+        showPercentInIcon = UserDefaults.standard.bool(forKey: "showPercentInIcon")
         showDockIcon = UserDefaults.standard.object(forKey: "showDockIcon") as? Bool ?? true
     }
 

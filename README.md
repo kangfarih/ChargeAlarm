@@ -18,7 +18,8 @@
 - Popup size (standard, large, full screen), position and color
 - Mac system sounds or your own audio file, with volume, ring time and repeat interval
 - Snooze, "stop until the charger changes", and pause all
-- Menu bar icon, optional Dock icon and Start at Login
+- Menu bar icon, with an option to show the battery percentage inside it
+- Optional Dock icon and Start at Login
 - Native Swift, with no third-party dependencies and no networking code
 
 > ChargeAlarm only **reminds** you. It does not stop or limit charging.
@@ -94,6 +95,7 @@ defaults delete local.chargealarm
 | `Sources/Settings.swift` | Settings and defaults |
 | `Sources/SettingsView.swift` | Settings window (SwiftUI) |
 | `Sources/Alarm.swift` | Sound and popup |
+| `Sources/StatusIcon.swift` | Menu bar icon with percentage |
 | `make-icon.swift` | Draws the app icon |
 | `build.sh` | Builds the universal app and DMG |
 

@@ -32,11 +32,21 @@
 ## Requirements
 
 - A Mac laptop with macOS 13 or later (builds for Apple silicon and Intel; so far tried only on an Apple M4 with macOS 15.7.4)
-- Xcode, to build from source
+- Xcode, only if you build from source
 
 ## Install
 
-Build the app and installer:
+### Download
+
+1. Download **ChargeAlarm.dmg** from the [latest release](https://github.com/kangfarih/ChargeAlarm/releases/latest).
+2. Open it and drag **ChargeAlarm** into **Applications**.
+3. Open ChargeAlarm.
+
+> **Security warning:** the app is ad-hoc signed and **not notarized by Apple**, so macOS will likely block it the first time. If you trust it, try to open it once, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
+
+### Build from source
+
+Requires Xcode.
 
 ```bash
 git clone https://github.com/kangfarih/ChargeAlarm.git
@@ -44,10 +54,6 @@ cd ChargeAlarm
 ./build.sh
 open dist/ChargeAlarm.dmg
 ```
-
-Drag **ChargeAlarm** into **Applications**, then open it.
-
-The app is ad-hoc signed and **not notarized by Apple**. If you copy a build to another Mac, macOS may block it. If you trust it, allow it under **System Settings → Privacy & Security → Open Anyway**.
 
 ## Usage
 

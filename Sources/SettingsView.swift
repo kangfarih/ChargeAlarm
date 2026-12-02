@@ -29,14 +29,14 @@ struct SettingsView: View {
                 .padding(.top, 8)
             }
 
-            TabView {
+            TabView(selection: $store.tab) {
                 AlertSettingsView(kind: .full, config: $store.full, test: actions.test)
-                    .tabItem { Text(AlertKind.full.name) }
+                    .tabItem { Text(AlertKind.full.name) }.tag("charged")
                 AlertSettingsView(kind: .low, config: $store.low, test: actions.test)
-                    .tabItem { Text(AlertKind.low.name) }
+                    .tabItem { Text(AlertKind.low.name) }.tag("low")
                 HistoryView(history: history)
-                    .tabItem { Text("History") }
-                general.tabItem { Text("General") }
+                    .tabItem { Text("History") }.tag("history")
+                general.tabItem { Text("General") }.tag("general")
             }
             .padding(12)
         }

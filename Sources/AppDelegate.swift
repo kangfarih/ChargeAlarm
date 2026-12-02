@@ -22,6 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     private var window: NSWindow?
 
     private let statusLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let healthLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let healthDetail = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private var snoozeItem: NSMenuItem!
     private var stopItem: NSMenuItem!
     private var fullItem: NSMenuItem!
@@ -198,6 +200,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         menu.autoenablesItems = false
         menu.addItem(statusLine)
         statusLine.isEnabled = false
+        menu.addItem(healthLine)
+        healthLine.isEnabled = false
+        menu.addItem(healthDetail)
+        healthDetail.isEnabled = false
+        menu.addItem(item("Battery history…", #selector(openHistory)))
         snoozeItem = item("Snooze alarm", #selector(snoozeActive))
         stopItem = item("Stop alarm", #selector(stopActive))
         menu.addItem(snoozeItem)
@@ -248,6 +255,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        history.recordIfNeeded()
+        healthLine.title = history.summary
+        healthDetail.title = history.summaryDetail ?? ""
+        healthDetail.isHidden = history.summaryDetail == nil
         refreshLogin()
         check()
         snoozeItem.isHidden = active == nil
@@ -266,6 +277,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     @objc private func togglePause() { store.paused.toggle() }
     @objc private func togglePercent() { store.showPercentInIcon.toggle() }
     @objc private func openSettings() { showWindow() }
+    @objc private func openHistory() {
+        store.tab = "history"
+        showWindow()
+    }
     @objc private func quit() { NSApp.terminate(nil) }
 
     // MARK: Settings window

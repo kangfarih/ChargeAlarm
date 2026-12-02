@@ -45,6 +45,20 @@ final class History: ObservableObject {
         return formatter.string(from: date)
     }
 
+    /// One line for the menu: the latest recorded health reading.
+    var summary: String {
+        guard let latest = samples.last else { return "Health: not recorded yet" }
+        var parts: [String] = []
+        if let capacity = latest.capacity { parts.append("\(capacity)% maximum capacity") }
+        if let cycles = latest.cycles { parts.append("\(cycles) cycles") }
+        if let condition = latest.condition { parts.append(condition) }
+        return "Health: " + parts.joined(separator: " · ")
+    }
+
+    var summaryDetail: String? {
+        samples.last.map { "Read \($0.date.formatted(date: .abbreviated, time: .shortened))" }
+    }
+
     /// Cheap to call often: it reads only when today has no sample yet, at most once an hour.
     func recordIfNeeded() {
         let today = History.dayString(Date())

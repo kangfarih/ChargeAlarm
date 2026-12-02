@@ -101,6 +101,7 @@ final class Store: ObservableObject {
     // Live state shown in the window; not saved.
     @Published var paused = false { didSet { onChange() } }
     @Published var status = ""
+    @Published var tab = "charged"        // tab shown in the settings window
     @Published var alarmActive = false
     @Published var login = NSControl.StateValue.off
 

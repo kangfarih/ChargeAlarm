@@ -19,6 +19,7 @@
 - Mac system sounds or your own audio file, with volume, ring time and repeat interval
 - Snooze, "stop until the charger changes", and pause all
 - Battery history: maximum capacity and cycle count recorded once a day, with charts. Data stays on your Mac
+- Menu bar menu shows the latest battery health, cycle count and condition
 - Menu bar icon, with an option to show the battery percentage inside it
 - Optional Dock icon and Start at Login
 - Native Swift, with no third-party dependencies and no networking code

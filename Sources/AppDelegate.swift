@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let ringer = Ringer()
     private var popup: NSPanel?
+    private let effects = EffectOverlay()
     private var active: ActiveAlarm?
     private var snoozedUntil: [AlertKind: Date] = [:]
     private var stopped: Set<AlertKind> = []
@@ -126,21 +127,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         active = ActiveAlarm(kind: kind, isTest: isTest)
         store.alarmActive = true
 
+        let showEffect = { [weak self] in
+            guard let effect = config.effect else { return }
+            self?.effects.start(effect, kind: kind, percent: percent, seconds: config.effectSeconds ?? 30,
+                                bendScreen: self?.store.bendScreen ?? false)
+        }
+        showEffect()
         if config.showPopup {
+            var card = config
+            if card.effect != nil { card.style = .standard }   // a big popup would hide the effect
             popup = Popup.make(PopupView(
-                kind: kind, config: config, title: title, message: message,
+                kind: kind, config: card, title: title, message: message,
                 snoozeMinutes: store.snoozeMinutes, isTest: isTest,
                 onSnooze: { [weak self] in self?.snoozeActive() },
                 onStop: { [weak self] in self?.stopActive() }))
         }
         if config.showNotification { notify(title, message) }
         ringer.start(config) { [weak self] in
+            showEffect()
             if config.showNotification { self?.notify(title, message) }
         }
     }
 
     private func dismiss() {
         ringer.stop()
+        effects.stop()
         popup?.close()
         popup = nil
         active = nil
@@ -163,6 +174,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
 
     private func test(_ kind: AlertKind) {
         fire(kind, percent: store[kind].level, isTest: true)   // preview at the alert level
+    }
+
+    private func preview(_ effect: ScreenEffect, _ kind: AlertKind) {
+        guard active == nil else { return }     // never replace a real alarm
+        effects.start(effect, kind: kind, percent: store[kind].level, seconds: 8, bendScreen: store.bendScreen)
     }
 
     private func notify(_ title: String, _ message: String) {
@@ -289,6 +305,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         if window == nil {
             let actions = SettingsActions(
                 test: { [weak self] in self?.test($0) },
+                preview: { [weak self] in self?.preview($0, $1) },
                 snooze: { [weak self] in self?.snoozeActive() },
                 stop: { [weak self] in self?.stopActive() },
                 toggleLogin: { [weak self] in self?.toggleLogin() },

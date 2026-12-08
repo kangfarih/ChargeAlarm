@@ -65,6 +65,10 @@ struct AlertConfig: Codable, Equatable {
     var ringSeconds = 60
     var repeatMinutes = 5          // 0 means ring once only
 
+    // Optional so that settings saved by older versions still load.
+    var effect: ScreenEffect?      // nil means the popup alert type
+    var effectSeconds: Int?        // nil means 30, 0 means until stopped
+
     static let customSound = "Custom file"
 
     static let defaultFull = AlertConfig(
@@ -82,10 +86,46 @@ struct AlertConfig: Codable, Equatable {
             .replacingOccurrences(of: "{level}", with: String(level))
     }
 
-    var hasOutput: Bool { showPopup || playSound || showNotification }
+    var hasOutput: Bool { showPopup || playSound || showNotification || effect != nil }
 }
 
 /// All user settings, saved on every change.
+/// Groups of alert settings that can be shared by both alerts or set separately.
+enum StyleSection: String, CaseIterable {
+    case type, when, text, popup, sound
+
+    var title: String {
+        switch self {
+        case .type: return "Alert type"
+        case .when: return "When it alerts"
+        case .text: return "Text"
+        case .popup: return "Popup style"
+        case .sound: return "Sound"
+        }
+    }
+}
+
+extension AlertConfig {
+    /// Copies one group of settings from another alert.
+    mutating func copy(_ section: StyleSection, from o: AlertConfig) {
+        switch section {
+        case .type: effect = o.effect; effectSeconds = o.effectSeconds
+        case .when: showPopup = o.showPopup; playSound = o.playSound
+                    showNotification = o.showNotification; repeatMinutes = o.repeatMinutes
+        case .text: title = o.title; message = o.message
+        case .popup: style = o.style; position = o.position; accent = o.accent
+        case .sound: sound = o.sound; customSoundPath = o.customSoundPath
+                     volume = o.volume; ringSeconds = o.ringSeconds
+        }
+    }
+
+    func same(_ section: StyleSection, as o: AlertConfig) -> Bool {
+        var copy = self
+        copy.copy(section, from: o)
+        return copy == self
+    }
+}
+
 final class Store: ObservableObject {
     private let defaults = UserDefaults.standard
 
@@ -98,10 +138,22 @@ final class Store: ObservableObject {
 
     @Published var showPercentInIcon: Bool { didSet { defaults.set(showPercentInIcon, forKey: "showPercentInIcon"); onChange() } }
 
+    /// Lets screen effects blur and bend the real screen. Needs Screen Recording permission.
+    @Published var bendScreen: Bool {
+        didSet {
+            defaults.set(bendScreen, forKey: "bendScreen")
+            if bendScreen, !CGPreflightScreenCaptureAccess() { CGRequestScreenCaptureAccess() }
+        }
+    }
+
     // Live state shown in the window; not saved.
     @Published var paused = false { didSet { onChange() } }
     @Published var status = ""
-    @Published var tab = "charged"        // tab shown in the settings window
+    /// Sections the two alerts set separately; every other section is shared.
+    @Published var separate: Set<StyleSection> {
+        didSet { defaults.set(separate.map(\.rawValue), forKey: "separateSections") }
+    }
+    @Published var tab = "alerts"         // tab shown in the settings window
     @Published var alarmActive = false
     @Published var login = NSControl.StateValue.off
 
@@ -114,10 +166,22 @@ final class Store: ObservableObject {
             full.level = defaults.integer(forKey: "threshold")
         }
         self.full = full
-        low = Store.load("alert.low") ?? .defaultLow
+        var low = Store.load("alert.low") ?? .defaultLow
+        if let saved = defaults.stringArray(forKey: "separateSections") {
+            separate = Set(saved.compactMap(StyleSection.init(rawValue:)))
+        } else if defaults.data(forKey: "alert.full") != nil {
+            // Upgrading: keep every section that already differs separate, so no alarm changes.
+            separate = Set(StyleSection.allCases.filter { !full.same($0, as: low) }).union([.text])
+        } else {
+            // Fresh start: only the wording differs.
+            separate = [.text]
+            for section in StyleSection.allCases where section != .text { low.copy(section, from: full) }
+        }
+        self.low = low
         let snooze = defaults.integer(forKey: "snoozeMinutes")
         snoozeMinutes = snooze > 0 ? snooze : 15
         showPercentInIcon = UserDefaults.standard.bool(forKey: "showPercentInIcon")
+        bendScreen = UserDefaults.standard.bool(forKey: "bendScreen")
         showDockIcon = UserDefaults.standard.object(forKey: "showDockIcon") as? Bool ?? true
     }
 

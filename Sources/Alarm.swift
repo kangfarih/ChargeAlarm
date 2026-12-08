@@ -54,7 +54,7 @@ final class Ringer {
         }
         // A missing custom file falls back to a system sound, so the alarm is never silent.
         let name = config.sound == AlertConfig.customSound ? "Glass" : config.sound
-        return NSSound(named: name)?.copy() as? NSSound
+        return Synth.sound(named: name) ?? NSSound(named: name)?.copy() as? NSSound
     }
 }
 
@@ -118,7 +118,9 @@ enum Popup {
         let panel = PopupPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                backing: .buffered, defer: false)
         panel.contentView = host
-        panel.level = view.config.style == .fullScreen ? .statusBar : .floating
+        // Above the screen effect, so its buttons stay clear and clickable.
+        panel.level = view.config.effect != nil ? NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+            : view.config.style == .fullScreen ? .statusBar : .floating
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.hasShadow = true

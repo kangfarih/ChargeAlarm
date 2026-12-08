@@ -14,9 +14,11 @@
 - **Charged alert** when the charger is connected and the battery reaches your level (default 80%)
 - **Low battery alert** when you are on battery and drop to your level (default 20%)
 - Popup window, alarm sound and notification, each switched on or off per alert
+- Full-screen effects (beta): Danger siren, Radiation, Frozen, Damaged, Old machine, Power overload, Water filling, Lights out, Glitch, Dark magic and Robot visitor. Drawn with Metal shaders; clicks pass through. Optionally bends the real screen (needs Screen Recording permission)
+- Both alerts on one tab: each settings section is shared, or switched to "Separate" to set it per alert
 - Custom title and message, with `{percent}` and `{level}` placeholders
 - Popup size (standard, large, full screen), position and color
-- Mac system sounds or your own audio file, with volume, ring time and repeat interval
+- Mac system sounds, built-in Siren and Geiger counter sounds, or your own audio file, with a play button, volume, ring time and repeat interval
 - Snooze, "stop until the charger changes", and pause all
 - Battery history: maximum capacity and cycle count recorded once a day, with charts. Data stays on your Mac
 - Menu bar menu shows the latest battery health, cycle count and condition
@@ -28,9 +30,13 @@
 
 ## Screenshots
 
-| Charged alert | Low battery alert | General |
-|---|---|---|
-| ![Charged alert settings](docs/settings-charged.jpg) | ![Low battery alert settings](docs/settings-low.jpg) | ![General settings](docs/settings-general.jpg) |
+| Alerts | General |
+|---|---|
+| ![Alert settings](docs/settings-alerts.jpg) | ![General settings](docs/settings-general.jpg) |
+
+Full-screen effects, as rendered over a test desktop:
+
+![Full-screen effects](docs/effects.jpg)
 
 ## Requirements
 
@@ -100,6 +106,10 @@ Battery history is stored in `~/Library/Application Support/local.chargealarm/hi
 | `Sources/Settings.swift` | Settings and defaults |
 | `Sources/SettingsView.swift` | Settings window (SwiftUI) |
 | `Sources/Alarm.swift` | Sound and popup |
+| `Sources/ShaderEffects.swift` | Full-screen effects (Metal shaders) and live screen feed |
+| `Sources/Effects.swift` | Effect list, overlay windows and the drawn fallback effects |
+| `Sources/Synth.swift` | Generated Siren and Geiger counter sounds |
+| `Textures/` | Effect textures and their credits |
 | `Sources/StatusIcon.swift` | Menu bar icon with percentage |
 | `make-icon.swift` | Draws the app icon |
 | `build.sh` | Builds the universal app and DMG |
@@ -113,6 +123,16 @@ dist/ChargeAlarm.app/Contents/MacOS/ChargeAlarm --status
 ## Contributing
 
 Issues and pull requests are welcome.
+
+## Credits
+
+ChargeAlarm uses these works by other people. Full license texts are in [Textures/CREDITS.md](Textures/CREDITS.md) and in the app's About tab.
+
+| What | By | License | Used for |
+|---|---|---|---|
+| [Eisblumen an glasscheibe](https://commons.wikimedia.org/wiki/File:Eisblumen_an_glasscheibe.JPG) | Lordnikon, Wikimedia Commons | Public domain | Frozen effect frost |
+| [Ice001](https://ambientcg.com/view?id=Ice001) | ambientCG | CC0 | Frozen effect ice lighting |
+| [Noise texture pack – cracks 3](https://opengameart.org/content/noise-texture-pack-cracks-3-512x512png) | OpenGameArt | CC0 | Damaged effect cracks |
 
 ## License
 

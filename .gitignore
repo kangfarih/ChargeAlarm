@@ -1,3 +1,12 @@
 .DS_Store
 build/
 dist/
+.gradle/
+.kotlin/
+local.properties
+*.apk
+*.aab
+# Signing keys and service account keys must never be committed.
+*.jks
+*.keystore
+*service-account*.json

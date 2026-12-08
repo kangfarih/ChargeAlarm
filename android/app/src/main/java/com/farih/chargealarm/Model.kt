@@ -1,0 +1,85 @@
+package com.farih.chargealarm
+
+enum class AlertKind(val levels: IntRange) {
+    FULL(50..100), LOW(5..50);
+
+    val label get() = if (this == FULL) "Charged" else "Low battery"
+    val stopTitle get() = if (this == FULL) "Stop until unplugged" else "Stop until plugged in"
+
+    /** True when the battery is in the state this alert warns about. */
+    fun matches(battery: BatteryState, level: Int) =
+        if (this == FULL) battery.pluggedIn && battery.percent >= level
+        else !battery.pluggedIn && battery.percent <= level
+
+    /** True when the charger changed in a way that ends "snooze" and "stop". */
+    fun isResetBy(battery: BatteryState) = if (this == FULL) !battery.pluggedIn else battery.pluggedIn
+}
+
+/** Groups of settings that both alerts share unless set separately. */
+enum class Section(val title: String) { WHEN("When it alerts"), TEXT("Text"), LOOK("Look"), SOUND("Sound") }
+
+data class AlertConfig(
+    val enabled: Boolean = true,
+    val level: Int,
+    val fullScreen: Boolean = true,
+    val playSound: Boolean = true,
+    val repeatMinutes: Int = 5,          // 0 means ring once only
+    val title: String,
+    val message: String,
+    val color: Long,
+    val effect: ScreenEffect? = null,    // null means a plain colour screen
+    val soundUri: String? = null,        // null means the phone's default alarm sound
+    val volume: Float = 1f,
+    val ringSeconds: Int = 60,           // 1 means play one time
+) {
+    val hasOutput get() = fullScreen || playSound
+
+    fun filled(text: String, percent: Int) =
+        text.replace("{percent}", percent.toString()).replace("{level}", level.toString())
+
+    /** This alert with one group of settings taken from another. */
+    fun adopt(section: Section, from: AlertConfig) = when (section) {
+        Section.WHEN -> copy(fullScreen = from.fullScreen, playSound = from.playSound, repeatMinutes = from.repeatMinutes)
+        Section.TEXT -> copy(title = from.title, message = from.message)
+        Section.LOOK -> copy(color = from.color, effect = from.effect)
+        Section.SOUND -> copy(soundUri = from.soundUri, volume = from.volume, ringSeconds = from.ringSeconds)
+    }
+
+    companion object {
+        val colors = listOf(
+            "Green" to 0xFF2E7D32, "Blue" to 0xFF1565C0, "Orange" to 0xFFE65100,
+            "Red" to 0xFFC62828, "Purple" to 0xFF6A1B9A, "Graphite" to 0xFF455A64,
+        )
+        val defaultFull = AlertConfig(
+            level = 80, title = "Unplug your charger",
+            message = "Battery is at {percent}% (alert set at {level}%).", color = 0xFF2E7D32,
+            effect = ScreenEffect.WATER,
+        )
+        val defaultLow = AlertConfig(
+            level = 20, title = "Plug in your charger",
+            message = "Battery is low: {percent}% (alert set at {level}%).", color = 0xFFC62828,
+            effect = ScreenEffect.DANGER,
+        )
+    }
+}
+
+data class AppSettings(
+    val full: AlertConfig = AlertConfig.defaultFull,
+    // Fresh start: only the wording and the colour differ between the alerts.
+    val low: AlertConfig = AlertConfig.defaultLow,
+    val separate: Set<Section> = setOf(Section.TEXT, Section.LOOK),
+    val snoozeMinutes: Int = 15,
+    val paused: Boolean = false,
+) {
+    operator fun get(kind: AlertKind) = if (kind == AlertKind.FULL) full else low
+    fun with(kind: AlertKind, config: AlertConfig) =
+        if (kind == AlertKind.FULL) copy(full = config) else copy(low = config)
+}
+
+data class Active(val kind: AlertKind, val isTest: Boolean, val percent: Int)
+
+data class Runtime(
+    val snoozedUntil: Map<AlertKind, Long> = emptyMap(),
+    val stopped: Set<AlertKind> = emptySet(),
+    val active: Active? = null,
+)

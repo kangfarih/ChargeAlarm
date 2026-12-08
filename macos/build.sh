@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds dist/ChargeAlarm.app and dist/ChargeAlarm.dmg
+# Builds macos/dist/ChargeAlarm.app and macos/dist/ChargeAlarm.dmg
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -16,7 +16,8 @@ lipo -create build/ChargeAlarm-arm64 build/ChargeAlarm-x86_64 -output "$APP/Cont
 swift make-icon.swift build/AppIcon.iconset
 iconutil -c icns build/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
 cp Info.plist "$APP/Contents/Info.plist"
-cp Textures/*.jpg Textures/*.png Textures/CREDITS.md "$APP/Contents/Resources/"
+T=../shared/textures
+cp "$T"/*.jpg "$T"/*.png "$T"/CREDITS.md "$APP/Contents/Resources/"
 
 # Ad-hoc signature: fine on this Mac, not notarized for public distribution
 codesign --force --sign - "$APP"

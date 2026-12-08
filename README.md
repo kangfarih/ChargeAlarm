@@ -60,8 +60,8 @@ Requires Xcode.
 ```bash
 git clone https://github.com/kangfarih/ChargeAlarm.git
 cd ChargeAlarm
-./build.sh
-open dist/ChargeAlarm.dmg
+./macos/build.sh
+open macos/dist/ChargeAlarm.dmg
 ```
 
 ## Usage
@@ -99,26 +99,39 @@ Battery history is stored in `~/Library/Application Support/local.chargealarm/hi
 
 | File | Contents |
 |---|---|
-| `Sources/main.swift` | Entry point |
-| `Sources/AppDelegate.swift` | Alert logic, menu bar, window, Start at Login |
-| `Sources/History.swift` | Daily battery health readings and charts |
-| `Sources/Battery.swift` | Battery reading (IOKit) |
-| `Sources/Settings.swift` | Settings and defaults |
-| `Sources/SettingsView.swift` | Settings window (SwiftUI) |
-| `Sources/Alarm.swift` | Sound and popup |
-| `Sources/ShaderEffects.swift` | Full-screen effects (Metal shaders) and live screen feed |
-| `Sources/Effects.swift` | Effect list, overlay windows and the drawn fallback effects |
-| `Sources/Synth.swift` | Generated Siren and Geiger counter sounds |
-| `Textures/` | Effect textures and their credits |
-| `Sources/StatusIcon.swift` | Menu bar icon with percentage |
-| `make-icon.swift` | Draws the app icon |
-| `build.sh` | Builds the universal app and DMG |
+| `macos/Sources/main.swift` | Entry point |
+| `macos/Sources/AppDelegate.swift` | Alert logic, menu bar, window, Start at Login |
+| `macos/Sources/History.swift` | Daily battery health readings and charts |
+| `macos/Sources/Battery.swift` | Battery reading (IOKit) |
+| `macos/Sources/Settings.swift` | Settings and defaults |
+| `macos/Sources/SettingsView.swift` | Settings window (SwiftUI) |
+| `macos/Sources/Alarm.swift` | Sound and popup |
+| `macos/Sources/ShaderEffects.swift` | Full-screen effects (Metal shaders) and live screen feed |
+| `macos/Sources/Effects.swift` | Effect list, overlay windows, Robot visitor and a fallback glow |
+| `macos/Sources/Synth.swift` | Generated Siren and Geiger counter sounds |
+| `macos/Sources/StatusIcon.swift` | Menu bar icon with percentage |
+| `macos/make-icon.swift` | Draws the app icon |
+| `macos/build.sh` | Builds the universal app and DMG |
+| `shared/textures/` | Effect textures and their credits, usable by every platform |
+| `docs/` | Screenshots and the plan for other platforms |
 
 To check what the app reads from your battery:
 
 ```bash
-dist/ChargeAlarm.app/Contents/MacOS/ChargeAlarm --status
+macos/dist/ChargeAlarm.app/Contents/MacOS/ChargeAlarm --status
 ```
+
+## Android (early, not released)
+
+A first Android version with the two alerts is in `android/`. It rings with the app closed, shows a full-screen alarm when the phone is locked or off (a banner while you are using it), and keeps a small notification while it watches the battery. It has the Mac app's screen effects except Robot visitor: on the full-screen alarm, and, if you allow "Display over other apps", over whatever you are doing (dimmed underneath, touches pass through, with Snooze and Stop at the bottom, for up to a minute each time it rings). No battery history yet. Checked on an emulator only.
+
+Build with Android Studio, or from the repository root with its bundled Java:
+
+```bash
+JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./android/gradlew -p android installDebug
+```
+
+A Windows version is not built yet. See the [plan for other platforms](docs/platforms.md).
 
 ## Contributing
 
@@ -126,7 +139,7 @@ Issues and pull requests are welcome.
 
 ## Credits
 
-ChargeAlarm uses these works by other people. Full license texts are in [Textures/CREDITS.md](Textures/CREDITS.md) and in the app's About tab.
+ChargeAlarm uses these works by other people. Full license texts are in [shared/textures/CREDITS.md](shared/textures/CREDITS.md) and in the app's About tab.
 
 | What | By | License | Used for |
 |---|---|---|---|

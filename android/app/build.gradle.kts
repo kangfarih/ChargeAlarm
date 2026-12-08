@@ -1,0 +1,48 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// A release build sets the version from its tag and signs with the upload key.
+// Without these variables (a normal local build) the defaults below are used.
+val releaseVersion = providers.environmentVariable("VERSION_NAME").getOrElse("0.1.0")
+val keystore = providers.environmentVariable("KEYSTORE_FILE").orNull
+
+android {
+    namespace = "com.farih.chargealarm"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "com.farih.chargealarm"
+        minSdk = 26
+        targetSdk = 36
+        // Play needs a higher number for every upload: 1.2.3 becomes 10203.
+        val (major, minor, patch) = releaseVersion.split(".").map { it.toInt() }
+        versionCode = major * 10000 + minor * 100 + patch
+        versionName = releaseVersion
+    }
+    if (keystore != null) {
+        signingConfigs.create("release") {
+            storeFile = file(keystore)
+            storePassword = providers.environmentVariable("KEYSTORE_PASSWORD").get()
+            keyAlias = providers.environmentVariable("KEY_ALIAS").get()
+            keyPassword = providers.environmentVariable("KEY_PASSWORD").get()
+        }
+        buildTypes.getByName("release").signingConfig = signingConfigs.getByName("release")
+    }
+    buildFeatures { compose = true }
+    // The effect textures are shared with the Mac app.
+    sourceSets.getByName("main").assets.directories.add("../../shared/textures")
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    val compose = platform("androidx.compose:compose-bom:2025.12.00")
+    implementation(compose)
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.core:core-ktx:1.18.0")
+}

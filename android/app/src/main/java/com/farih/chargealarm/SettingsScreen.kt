@@ -70,6 +70,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -205,8 +206,13 @@ fun SettingsScreen(store: Store, resumes: Int) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        val links = LocalUriHandler.current
+        // openUri throws on a device with no browser.
+        TextButton(onClick = { runCatching { links.openUri(PRIVACY_POLICY) } }) { Text("Privacy policy") }
     }
 }
+
+private const val PRIVACY_POLICY = "https://github.com/kangfarih/ChargeAlarm/blob/main/docs/privacy-policy.md"
 
 private fun summary(section: Section, settings: AppSettings): String {
     fun one(c: AlertConfig) = when (section) {

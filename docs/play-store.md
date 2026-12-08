@@ -64,9 +64,8 @@ Short description idea: `Alarm when your battery is charged or low, with full-sc
 - **Ads:** none. **Content rating** and **target audience:** answer the questionnaires.
 - **Foreground service (special use):** "Watches the battery level while the app is closed, so it can ring at the level the user chose." Attach a short video: set a level, close the app, plug in, the alarm rings.
 - **Full-screen intent:** alarm use. "The user sets a battery alarm that must show on a locked phone."
-- **Exact alarm** (if asked): used for the alarm's snooze and repeat.
 
-Google may decide a battery alarm does not count as an alarm app. If the exact-alarm declaration is rejected, remove `USE_EXACT_ALARM` from the manifest; snooze and repeat may then run late. If full-screen intent is rejected, users can still allow it in the phone's settings, and the app already warns them.
+Google may decide a battery alarm does not count as an alarm app. The app does not use `USE_EXACT_ALARM` (Play allows it only for alarm clock and calendar apps), so on Android 13 and later snooze and repeat may run late. If full-screen intent is rejected, users can still allow it in the phone's settings, and the app already warns them.
 
 ## 8. Test, then go public
 

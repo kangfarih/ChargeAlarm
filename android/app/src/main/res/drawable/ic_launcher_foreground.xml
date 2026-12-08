@@ -1,9 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- A ringing battery, drawn on a 200-unit grid and scaled into the adaptive icon's safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <group android:scaleX="2.5" android:scaleY="2.5" android:translateX="24" android:translateY="24">
-        <path android:fillColor="#FFFFFFFF"
-            android:pathData="M9,2h6v2h2a1,1 0,0 1,1 1v16a1,1 0,0 1,-1 1H7a1,1 0,0 1,-1 -1V5a1,1 0,0 1,1 -1h2zM13,8l-4,6h3v4l4,-6h-3z" />
+    <group android:scaleX="0.39" android:scaleY="0.39" android:translateX="15" android:translateY="15">
+        <group android:pivotX="100" android:pivotY="100" android:rotation="-12">
+            <path android:fillColor="#FFFFFFFF"
+                android:pathData="M91,34h18a5,5 0,0 1,5 5v11h-28v-11a5,5 0,0 1,5 -5z" />
+            <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+                android:pathData="M82,46h36a16,16 0,0 1,16 16v88a16,16 0,0 1,-16 16h-36a16,16 0,0 1,-16 -16v-88a16,16 0,0 1,16 -16zM112.5,63.5L77.5,113.5H97.5L87.5,148.5L122.5,98.5H102.5z" />
+        </group>
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="10" android:strokeLineCap="round"
+            android:pathData="M46,62q-18,28 -6,62M154,52q22,26 16,62" />
     </group>
 </vector>

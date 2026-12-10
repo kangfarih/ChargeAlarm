@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     private let ringer = Ringer()
     private var popup: NSPanel?
     private let effects = EffectOverlay()
+    private let sleeper = Sleeper()
     private var active: ActiveAlarm?
     private var snoozedUntil: [AlertKind: Date] = [:]
     private var stopped: Set<AlertKind> = []
@@ -95,6 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         if store.status != status { store.status = status }
         updateStatusItem(battery)
         guard let battery else { return }
+        checkSleep(battery)
 
         for kind in AlertKind.allCases where kind.isReset(by: battery) {
             snoozedUntil[kind] = nil
@@ -117,6 +119,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             fire(kind, percent: battery.percent, isTest: false)
             return
         }
+    }
+
+    private func checkSleep(_ battery: Battery) {
+        let config = store[.low]
+        guard let at = config.sleepAt, config.enabled, !store.paused,
+              !battery.pluggedIn, battery.percent <= at else {
+            sleeper.reset()     // charger back, or the rule is off, or the battery recovered
+            return
+        }
+        if !sleeper.cancelled { sleeper.start(percent: battery.percent) }
     }
 
     private func fire(_ kind: AlertKind, percent: Int, isTest: Bool) {

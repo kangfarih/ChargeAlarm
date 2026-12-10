@@ -68,6 +68,7 @@ struct AlertConfig: Codable, Equatable {
     // Optional so that settings saved by older versions still load.
     var effect: ScreenEffect?      // nil means the popup alert type
     var effectSeconds: Int?        // nil means 30, 0 means until stopped
+    var sleepAt: Int?              // low battery only: sleep the Mac at this percent, nil means never
 
     static let customSound = "Custom file"
 

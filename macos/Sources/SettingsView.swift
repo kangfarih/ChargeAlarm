@@ -97,6 +97,20 @@ struct AlertsView: View {
                 section(.text) { _, config in textRows(config) }
                 section(.popup) { _, config in popupRows(config) }
                 section(.sound) { _, config in soundRows(config) }
+                Section("Low battery action") {
+                    Toggle("Sleep this Mac when the battery is low", isOn: Binding(
+                        get: { store.low.sleepAt != nil },
+                        set: { store.low.sleepAt = $0 ? min(store.low.level, 10) : nil }))
+                    if let at = store.low.sleepAt {
+                        Stepper(value: Binding(get: { at }, set: { store.low.sleepAt = $0 }),
+                                in: 3...store.low.level, step: 1) {
+                            Text("Sleep at \(at)%")
+                        }
+                        Text("A 30 second countdown with Cancel shows first. Only while on battery.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
             }
             .formStyle(.grouped)
 
@@ -244,10 +258,12 @@ struct AlertsView: View {
     @ViewBuilder
     private func popupRows(_ config: Binding<AlertConfig>) -> some View {
         Group {
-            Picker("Size", selection: config.style) {
-                ForEach(PopupStyle.allCases) { Text($0.rawValue).tag($0) }
+            // An effect always uses the standard size, so the choice is hidden then.
+            if config.wrappedValue.effect == nil {
+                Picker("Size", selection: config.style) {
+                    ForEach(PopupStyle.allCases) { Text($0.rawValue).tag($0) }
+                }
             }
-            .disabled(config.wrappedValue.effect != nil)
             Picker("Position", selection: config.position) {
                 ForEach(PopupPosition.allCases) { Text($0.rawValue).tag($0) }
             }

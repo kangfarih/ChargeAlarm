@@ -217,6 +217,12 @@ struct AlertsView: View {
                 ForEach([10, 30, 60], id: \.self) { Text("\($0) seconds").tag($0) }
                 Text("Until stopped (uses more battery)").tag(0)
             }
+            .disabled(config.wrappedValue.showPopup)
+            if config.wrappedValue.showPopup {
+                Text("The effect stays until the message is closed with Snooze or Stop.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
             Toggle("Bend the real screen (needs Screen Recording)", isOn: $store.bendScreen)
             if store.bendScreen && !CGPreflightScreenCaptureAccess() {
                 Text("Allow ChargeAlarm in System Settings → Privacy & Security → Screen Recording, then quit and reopen it. Until then effects are drawn on top only.")

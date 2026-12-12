@@ -141,7 +141,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
 
         let showEffect = { [weak self] in
             guard let effect = config.effect else { return }
-            self?.effects.start(effect, kind: kind, percent: percent, seconds: config.effectSeconds ?? 30,
+            // With a popup the effect stays until the alarm ends; the timer is for alerts without one.
+            self?.effects.start(effect, kind: kind, percent: percent,
+                                seconds: config.showPopup ? 0 : config.effectSeconds ?? 30,
                                 bendScreen: self?.store.bendScreen ?? false)
         }
         showEffect()

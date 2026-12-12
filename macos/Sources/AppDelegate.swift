@@ -18,6 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     private var popup: NSPanel?
     private let effects = EffectOverlay()
     private let sleeper = Sleeper()
+    private let updater = Updater()
+    private var updateItem: NSMenuItem!
     private var active: ActiveAlarm?
     private var snoozedUntil: [AlertKind: Date] = [:]
     private var stopped: Set<AlertKind> = []
@@ -62,12 +64,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         }
 
-        // Backup check, also needed to end a snooze.
-        let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in self?.check() }
+        updater.onFound = { [weak self] release in
+            self?.notify("ChargeAlarm \(release.version) is available", "Open the menu bar icon to download it.")
+        }
+
+        // Backup check, also needed to end a snooze. The update check runs at most once a day.
+        let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
+            self?.check()
+            self?.updater.checkIfDue()
+        }
         RunLoop.main.add(timer, forMode: .common)
 
         refreshLogin()
         check()
+        updater.checkIfDue()
 
         // Stay quiet when macOS starts the app at login.
         let event = NSAppleEventManager.shared().currentAppleEvent
@@ -252,6 +262,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         menu.addItem(item("Settings…", #selector(openSettings), key: ","))
         loginItem = item("Start at Login", #selector(toggleLogin))
         menu.addItem(loginItem)
+        updateItem = item("Check for updates…", #selector(checkForUpdates))
+        menu.addItem(updateItem)
         menu.addItem(.separator())
         menu.addItem(item("Quit ChargeAlarm", #selector(quit), key: "q"))
         statusItem.menu = menu
@@ -284,6 +296,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         return item
     }
 
+    @objc private func checkForUpdates() {
+        if updater.available != nil {
+            updater.openDownload()
+        } else {
+            updater.check(manual: true)
+        }
+    }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         history.recordIfNeeded()
         healthLine.title = history.summary
@@ -292,6 +312,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         refreshLogin()
         check()
         snoozeItem.isHidden = active == nil
+        updateItem.title = updater.available.map { "Download version \($0.version)…" } ?? "Check for updates…"
         stopItem.isHidden = active == nil
         fullItem.title = "\(AlertKind.full.name) (\(store.full.level)%)"
         lowItem.title = "\(AlertKind.low.name) (\(store.low.level)%)"

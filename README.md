@@ -24,7 +24,7 @@
 - Menu bar menu shows the latest battery health, cycle count and condition
 - Menu bar icon, with an option to show the battery percentage inside it
 - Optional Dock icon and Start at Login
-- Native Swift, with no third-party dependencies and no networking code
+- Native Swift, with no third-party dependencies. The only network request is a daily check of this repository's latest release on GitHub
 
 > ChargeAlarm only **reminds** you. It does not stop or limit charging.
 

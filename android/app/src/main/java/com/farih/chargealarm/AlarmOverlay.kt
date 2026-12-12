@@ -5,8 +5,6 @@ import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
@@ -25,7 +23,6 @@ object AlarmOverlay {
     /** True while the full-screen alarm is open, which shows the effect itself. */
     var screenShowing = false
 
-    private val handler = Handler(Looper.getMainLooper())
     private var views = listOf<View>()
 
     fun show(context: Context, kind: AlertKind, percent: Int, effect: ScreenEffect, snoozeMinutes: Int) {
@@ -44,12 +41,10 @@ object AlarmOverlay {
             windows.addView(bar, barParams(app))
             views = listOf(layer, bar)
         }.onFailure { Log.w("ChargeAlarm", "Cannot draw over other apps", it) }
-        // The effect costs battery, so it does not stay up for ever; a repeat brings it back.
-        handler.postDelayed(::hide, 60_000)
+        // It stays until Alarm.stop() hides it: Snooze, Stop, or the battery leaving the alert state.
     }
 
     fun hide() {
-        handler.removeCallbacksAndMessages(null)
         for (view in views) {
             runCatching { view.context.getSystemService(WindowManager::class.java).removeView(view) }
         }

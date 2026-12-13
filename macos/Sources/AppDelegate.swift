@@ -251,33 +251,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         healthLine.isEnabled = false
         menu.addItem(healthDetail)
         healthDetail.isEnabled = false
-        menu.addItem(item("Battery history…", #selector(openHistory)))
-        snoozeItem = item("Snooze alarm", #selector(snoozeActive))
+        menu.addItem(.separator())
+        snoozeItem = item("Snooze alarm", #selector(snoozeActive))     // only shown during an alarm
         stopItem = item("Stop alarm", #selector(stopActive))
         menu.addItem(snoozeItem)
         menu.addItem(stopItem)
-        menu.addItem(.separator())
+        // Alerts
         fullItem = item(AlertKind.full.name, #selector(toggleFull))
         lowItem = item(AlertKind.low.name, #selector(toggleLow))
         pauseItem = item("Pause all alerts", #selector(togglePause))
-        percentItem = item("Show percentage in icon", #selector(togglePercent))
         menu.addItem(fullItem)
         menu.addItem(lowItem)
         menu.addItem(pauseItem)
         menu.addItem(.separator())
-        menu.addItem(percentItem)
+        // Windows
+        menu.addItem(item("Battery history…", #selector(openHistory)))
         menu.addItem(item("Settings…", #selector(openSettings), key: ","))
+        menu.addItem(.separator())
+        // Options
+        percentItem = item("Show percentage in icon", #selector(togglePercent))
         loginItem = item("Start at Login", #selector(toggleLogin))
-        menu.addItem(loginItem)
-        updateItem = item("Check for updates…", #selector(checkForUpdates))
-        menu.addItem(updateItem)
         autoUpdateItem = item("Update automatically", #selector(toggleAutoUpdate))
+        menu.addItem(percentItem)
+        menu.addItem(loginItem)
         menu.addItem(autoUpdateItem)
         menu.addItem(.separator())
+        // About the app
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         let versionItem = NSMenuItem(title: "Version \(version)", action: nil, keyEquivalent: "")
         versionItem.isEnabled = false
         menu.addItem(versionItem)
+        updateItem = item("Check for updates…", #selector(checkForUpdates))
+        menu.addItem(updateItem)
+        menu.addItem(.separator())
         menu.addItem(item("Quit ChargeAlarm", #selector(quit), key: "q"))
         statusItem.menu = menu
     }

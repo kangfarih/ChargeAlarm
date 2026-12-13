@@ -209,6 +209,8 @@ fun SettingsScreen(store: Store, resumes: Int) {
         val links = LocalUriHandler.current
         // openUri throws on a device with no browser.
         TextButton(onClick = { runCatching { links.openUri(PRIVACY_POLICY) } }) { Text("Privacy policy") }
+        val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+        Text("Version $version", style = MaterialTheme.typography.bodySmall)
     }
 }
 

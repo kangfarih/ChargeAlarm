@@ -75,14 +75,14 @@ final class Updater {
         }
     }
 
-    /// Installs the downloaded version, or opens the release page when that is not possible.
+    /// Installs the downloaded version, or downloads it first.
     func openDownload() {
         if installer != nil, canReplaceSelf {
             install()
         } else if let installer {
             NSWorkspace.shared.open(installer)
         } else if let available {
-            NSWorkspace.shared.open(available.html_url)
+            fetch(available)
         }
     }
 
@@ -178,32 +178,66 @@ final class Updater {
         }
         UserDefaults.standard.set(Date(), forKey: Self.lastCheckKey)
         let newer = release.version.compare(current, options: .numeric) == .orderedDescending
+        if available?.version != release.version { installer = nil }
         available = newer ? release : nil
-        installer = nil
 
         guard newer else {
             if manual { show("You are up to date", "ChargeAlarm \(current) is the latest version.") }
             return
         }
+        if manual {
+            if installer != nil {
+                offerInstall(release)
+            } else if ask("Version \(release.version) is available", "You have \(current).", "Download") {
+                fetch(release)
+            }
+        } else if automatic {
+            download(release) { [weak self] file in
+                self?.installer = file
+                self?.announce(release, downloaded: file != nil)
+            }
+        } else {
+            announce(release, downloaded: false)     // nothing is downloaded until the user asks
+        }
+    }
+
+    private func announce(_ release: Release, downloaded: Bool) {
+        guard UserDefaults.standard.string(forKey: Self.announcedKey) != release.version else { return }
+        UserDefaults.standard.set(release.version, forKey: Self.announcedKey)
+        onFound(release, downloaded)
+    }
+
+    /// Downloads because the user asked, then offers to install.
+    private func fetch(_ release: Release) {
+        if downloading {
+            show("Still downloading", "Version \(release.version) is on its way. Try again in a moment.")
+            return
+        }
         download(release) { [weak self] file in
             guard let self else { return }
             installer = file
-            if manual {
-                let text = file == nil ? "You have \(current)." : "You have \(current). Installing restarts ChargeAlarm."
-                asking = true
-                let answer = show("Version \(release.version) is available", text,
-                                  buttons: [file == nil ? "Download Page" : "Install", "Later"])
-                asking = false
-                if answer == .alertFirstButtonReturn {
-                    openDownload()
-                } else {
-                    postponedUntil = Date().addingTimeInterval(24 * 3600)     // "Later" holds off the automatic install
-                }
-            } else if UserDefaults.standard.string(forKey: Self.announcedKey) != release.version {
-                UserDefaults.standard.set(release.version, forKey: Self.announcedKey)
-                onFound(release, file != nil)
+            if file != nil {
+                offerInstall(release)
+            } else if ask("Could not download version \(release.version)", "Get it from the release page instead.",
+                          "Download Page") {
+                NSWorkspace.shared.open(release.html_url)
             }
         }
+    }
+
+    private func offerInstall(_ release: Release) {
+        if ask("Version \(release.version) is ready to install", "Installing restarts ChargeAlarm.", "Install") {
+            openDownload()
+        }
+    }
+
+    /// A question with "Later" as the other answer, which holds off the automatic install for a day.
+    private func ask(_ title: String, _ text: String, _ yes: String) -> Bool {
+        asking = true
+        defer { asking = false }
+        if show(title, text, buttons: [yes, "Later"]) == .alertFirstButtonReturn { return true }
+        postponedUntil = Date().addingTimeInterval(24 * 3600)
+        return false
     }
 
     /// Saves the DMG to Downloads. Answers nil unless its signature is good.

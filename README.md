@@ -25,7 +25,7 @@
 - Menu bar menu shows the latest battery health, cycle count and condition, and the app's version
 - Menu bar icon, with an option to show the battery percentage inside it
 - Optional Dock icon and Start at Login
-- Native Swift, with no third-party dependencies. The only network request is a daily check of this repository's latest release on GitHub, which downloads and installs a newer signed version (you can turn automatic updates off in the menu)
+- Native Swift, with no third-party dependencies. The only network request is a daily check of this repository's latest release on GitHub, which downloads and installs a newer signed version. With automatic updates turned off in the menu, it only tells you, and downloads when you choose to
 
 > ChargeAlarm only **reminds** you. It does not stop or limit charging.
 

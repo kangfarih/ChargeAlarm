@@ -274,6 +274,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         autoUpdateItem = item("Update automatically", #selector(toggleAutoUpdate))
         menu.addItem(autoUpdateItem)
         menu.addItem(.separator())
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let versionItem = NSMenuItem(title: "Version \(version)", action: nil, keyEquivalent: "")
+        versionItem.isEnabled = false
+        menu.addItem(versionItem)
         menu.addItem(item("Quit ChargeAlarm", #selector(quit), key: "q"))
         statusItem.menu = menu
     }

@@ -26,3 +26,6 @@ cp -R "$APP" build/dmg/
 ln -s /Applications build/dmg/Applications
 hdiutil create -volname ChargeAlarm -srcfolder build/dmg -ov -format UDZO dist/ChargeAlarm.dmg >/dev/null
 echo "Built $APP and dist/ChargeAlarm.dmg"
+
+# Signature for the in-app updater. Upload the .sig file with the DMG.
+swift sign.swift sign dist/ChargeAlarm.dmg || echo "Upload without a .sig: the app will not install this build by itself"

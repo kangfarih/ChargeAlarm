@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     private let sleeper = Sleeper()
     private let updater = Updater()
     private var updateItem: NSMenuItem!
+    private var autoUpdateItem: NSMenuItem!
     private var active: ActiveAlarm?
     private var snoozedUntil: [AlertKind: Date] = [:]
     private var stopped: Set<AlertKind> = []
@@ -64,26 +65,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         }
 
-        updater.onFound = { [weak self] release in
-            self?.notify("ChargeAlarm \(release.version) is available", "Open the menu bar icon to download it.")
+        updater.onFound = { [weak self] release, downloaded in
+            self?.notify("ChargeAlarm \(release.version) is available",
+                         downloaded ? "Downloaded. It installs when the app is idle, or from the menu bar icon."
+                                    : "Open the menu bar icon to download it.")
         }
 
         // Backup check, also needed to end a snooze. The update check runs at most once a day.
         let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
             self?.check()
             self?.updater.checkIfDue()
+            self?.installUpdateIfIdle()
         }
         RunLoop.main.add(timer, forMode: .common)
 
         refreshLogin()
         check()
         updater.checkIfDue()
+        if let version = updater.takeInstalledVersion() {
+            notify("ChargeAlarm was updated", "You now have version \(version).")
+        }
 
         // Stay quiet when macOS starts the app at login.
         let event = NSAppleEventManager.shared().currentAppleEvent
         let atLogin = event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue
             == keyAELaunchedAsLogInItem
-        if !atLogin { showWindow() }
+        if !atLogin && !CommandLine.arguments.contains("--updated") { showWindow() }
     }
 
     // Opening the app again while it is running brings the window back.
@@ -264,6 +271,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         menu.addItem(loginItem)
         updateItem = item("Check for updates…", #selector(checkForUpdates))
         menu.addItem(updateItem)
+        autoUpdateItem = item("Update automatically", #selector(toggleAutoUpdate))
+        menu.addItem(autoUpdateItem)
         menu.addItem(.separator())
         menu.addItem(item("Quit ChargeAlarm", #selector(quit), key: "q"))
         statusItem.menu = menu
@@ -296,6 +305,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         return item
     }
 
+    /// Never restarts the app during an alarm, a sleep countdown, or while its window is open.
+    private func installUpdateIfIdle() {
+        if updater.readyToInstall, active == nil, !sleeper.counting, window?.isVisible != true {
+            updater.install()
+        }
+    }
+
+    @objc private func toggleAutoUpdate() {
+        updater.automatic.toggle()
+    }
+
     @objc private func checkForUpdates() {
         if updater.available != nil {
             updater.openDownload()
@@ -312,7 +332,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         refreshLogin()
         check()
         snoozeItem.isHidden = active == nil
-        updateItem.title = updater.available.map { "Download version \($0.version)…" } ?? "Check for updates…"
+        updateItem.title = updater.available.map {
+            updater.installer == nil ? "Download version \($0.version)…" : "Install version \($0.version)…"
+        } ?? "Check for updates…"
+        autoUpdateItem.state = updater.automatic ? .on : .off
         stopItem.isHidden = active == nil
         fullItem.title = "\(AlertKind.full.name) (\(store.full.level)%)"
         lowItem.title = "\(AlertKind.low.name) (\(store.low.level)%)"

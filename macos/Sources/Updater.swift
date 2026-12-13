@@ -1,26 +1,66 @@
 import AppKit
+import CryptoKit
 
-/// Asks GitHub for the latest release. It only tells the user; it downloads and installs nothing.
+/// Asks GitHub for the latest release, downloads a newer one and installs it. Only a DMG signed with the
+/// key behind `publicKey` is accepted (see sign.swift); anything else is left to the release page.
 final class Updater {
     struct Release: Decodable {
         let tag_name: String
         let html_url: URL
+        let assets: [Asset]
 
         var version: String { String(tag_name.drop(while: { $0 == "v" })) }
+    }
+
+    struct Asset: Decodable {
+        let name: String
+        let browser_download_url: URL
     }
 
     private static let api = URL(string: "https://api.github.com/repos/kangfarih/ChargeAlarm/releases/latest")!
     private static let pages = "https://github.com/kangfarih/ChargeAlarm/releases/"
     private static let lastCheckKey = "lastUpdateCheck"
+    private static let installingKey = "installingUpdate"
+    private static let failedKey = "failedUpdate"
     private static let announcedKey = "announcedUpdate"
+    private static let publicKey = "1DgC+jt+NGx5FuPUMYjFXtLCnh5RzYXdgIqKcolRJd4="
 
     /// The newer release, once one has been found.
     private(set) var available: Release?
     private var lastAttempt = Date.distantPast
-    /// Called once per new version found by the daily check.
-    var onFound: (Release) -> Void = { _ in }
+    /// The installer of that version, once downloaded and its signature checked.
+    private(set) var installer: URL?
+    private var downloading = false
+    private(set) var installing = false
+    /// Called once per new version found by the daily check, after the download.
+    var onFound: (Release, _ downloaded: Bool) -> Void = { _, _ in }
 
     private let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+
+    var automatic: Bool {
+        get { UserDefaults.standard.object(forKey: "updateAutomatically") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "updateAutomatically") }
+    }
+
+    /// False when run from the DMG or a folder that cannot be written to.
+    private var canReplaceSelf: Bool {
+        let path = Bundle.main.bundleURL.path
+        return !path.contains("/AppTranslocation/") &&
+            FileManager.default.isWritableFile(atPath: Bundle.main.bundleURL.deletingLastPathComponent().path)
+    }
+
+    /// True when the daily check may install by itself. A version that failed once is not retried.
+    var readyToInstall: Bool {
+        automatic && !installing && installer != nil && canReplaceSelf &&
+            UserDefaults.standard.string(forKey: Self.failedKey) != available?.version
+    }
+
+    /// The version just installed, answered once after the relaunch.
+    func takeInstalledVersion() -> String? {
+        let version = UserDefaults.standard.string(forKey: Self.installingKey)
+        UserDefaults.standard.removeObject(forKey: Self.installingKey)
+        return version == current ? version : nil
+    }
 
     /// Checks if the last successful check was a day ago or more.
     func checkIfDue() {
@@ -31,9 +71,80 @@ final class Updater {
         }
     }
 
-    /// Opens the release page of the newer version.
+    /// Installs the downloaded version, or opens the release page when that is not possible.
     func openDownload() {
-        if let available { NSWorkspace.shared.open(available.html_url) }
+        if installer != nil, canReplaceSelf {
+            install()
+        } else if let installer {
+            NSWorkspace.shared.open(installer)
+        } else if let available {
+            NSWorkspace.shared.open(available.html_url)
+        }
+    }
+
+    /// Replaces this app with the downloaded one, then relaunches.
+    func install() {
+        guard !installing, let installer, let version = available?.version else { return }
+        installing = true
+        let app = Bundle.main.bundleURL
+        DispatchQueue.global().async {
+            let done = Self.replace(app, from: installer, version: version)
+            DispatchQueue.main.async { [self] in
+                if done {
+                    UserDefaults.standard.set(version, forKey: Self.installingKey)
+                    Self.relaunch(app)
+                } else {
+                    installing = false
+                    UserDefaults.standard.set(version, forKey: Self.failedKey)
+                    show("Could not install version \(version)",
+                         "Download it from the release page and replace the app yourself.")
+                    if let page = available?.html_url { NSWorkspace.shared.open(page) }
+                }
+            }
+        }
+    }
+
+    /// Swaps `app` for the one inside `dmg`. The old app stays in place unless every step works.
+    static func replace(_ app: URL, from dmg: URL, version: String) -> Bool {
+        let files = FileManager.default
+        guard let work = try? files.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                        appropriateFor: app, create: true) else { return false }
+        defer { try? files.removeItem(at: work) }
+        let mount = work.appendingPathComponent("dmg")
+        guard run("/usr/bin/hdiutil", "attach", dmg.path, "-nobrowse", "-readonly", "-mountpoint", mount.path)
+        else { return false }
+        defer { _ = run("/usr/bin/hdiutil", "detach", mount.path, "-force") }
+
+        let fresh = work.appendingPathComponent(app.lastPathComponent)
+        guard (try? files.copyItem(at: mount.appendingPathComponent("ChargeAlarm.app"), to: fresh)) != nil,
+              run("/usr/bin/codesign", "--verify", "--deep", "--strict", fresh.path),
+              let info = NSDictionary(contentsOf: fresh.appendingPathComponent("Contents/Info.plist")),
+              info["CFBundleIdentifier"] as? String == "local.chargealarm",
+              // The signature covers the file, not the tag, so an old signed DMG must not pass as new.
+              info["CFBundleShortVersionString"] as? String == version
+        else { return false }
+        return (try? files.replaceItemAt(app, withItemAt: fresh)) != nil
+    }
+
+    private static func run(_ tool: String, _ arguments: String...) -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = arguments
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return false }
+        process.waitUntilExit()
+        return process.terminationStatus == 0
+    }
+
+    /// Opens the app again once this process has gone, without showing the settings window.
+    private static func relaunch(_ app: URL) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$2\" --args --updated",
+                             "sh", String(ProcessInfo.processInfo.processIdentifier), app.path]
+        guard (try? process.run()) != nil else { return }
+        NSApp.terminate(nil)
     }
 
     /// A manual check always answers with a dialog; the daily one stays quiet unless there is news.
@@ -63,20 +174,64 @@ final class Updater {
         UserDefaults.standard.set(Date(), forKey: Self.lastCheckKey)
         let newer = release.version.compare(current, options: .numeric) == .orderedDescending
         available = newer ? release : nil
+        installer = nil
 
-        if manual {
-            if newer {
-                if show("Version \(release.version) is available", "You have \(current).",
-                        buttons: ["Download", "Later"]) == .alertFirstButtonReturn {
+        guard newer else {
+            if manual { show("You are up to date", "ChargeAlarm \(current) is the latest version.") }
+            return
+        }
+        download(release) { [weak self] file in
+            guard let self else { return }
+            installer = file
+            if manual {
+                let text = file == nil ? "You have \(current)." : "You have \(current). Installing restarts ChargeAlarm."
+                if show("Version \(release.version) is available", text,
+                        buttons: [file == nil ? "Download Page" : "Install", "Later"]) == .alertFirstButtonReturn {
                     openDownload()
                 }
-            } else {
-                show("You are up to date", "ChargeAlarm \(current) is the latest version.")
+            } else if UserDefaults.standard.string(forKey: Self.announcedKey) != release.version {
+                UserDefaults.standard.set(release.version, forKey: Self.announcedKey)
+                onFound(release, file != nil)
             }
-        } else if newer, UserDefaults.standard.string(forKey: Self.announcedKey) != release.version {
-            UserDefaults.standard.set(release.version, forKey: Self.announcedKey)
-            onFound(release)
         }
+    }
+
+    /// Saves the DMG to Downloads. Answers nil unless its signature is good.
+    private func download(_ release: Release, done: @escaping (URL?) -> Void) {
+        func asset(_ name: String) -> URL? {
+            release.assets.first { $0.name == name }?.browser_download_url
+        }
+        guard !downloading,
+              release.version.allSatisfy({ $0.isNumber || $0 == "." }),
+              let dmg = asset("ChargeAlarm.dmg"), let sig = asset("ChargeAlarm.dmg.sig"),
+              [dmg, sig].allSatisfy({ $0.absoluteString.hasPrefix(Self.pages + "download/") }),
+              let folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        else { return done(nil) }
+        let target = folder.appendingPathComponent("ChargeAlarm-\(release.version).dmg")
+        downloading = true
+
+        let finish = { (saved: URL?) in
+            DispatchQueue.main.async { [weak self] in
+                self?.downloading = false
+                done(saved)
+            }
+        }
+        URLSession.shared.dataTask(with: sig) { data, _, _ in
+            guard let data, let signature = Data(base64Encoded: data) else { return finish(nil) }
+            if Self.signed(target, signature) { return finish(target) }
+            URLSession.shared.downloadTask(with: dmg) { temp, _, _ in
+                // The temporary file is gone when this closure returns, so move it now.
+                guard let temp, Self.signed(temp, signature) else { return finish(nil) }
+                try? FileManager.default.removeItem(at: target)
+                finish((try? FileManager.default.moveItem(at: temp, to: target)) == nil ? nil : target)
+            }.resume()
+        }.resume()
+    }
+
+    static func signed(_ file: URL, _ signature: Data) -> Bool {
+        guard let data = try? Data(contentsOf: file), let raw = Data(base64Encoded: publicKey),
+              let key = try? Curve25519.Signing.PublicKey(rawRepresentation: raw) else { return false }
+        return key.isValidSignature(signature, for: data)
     }
 
     @discardableResult

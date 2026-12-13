@@ -102,9 +102,9 @@ struct AlertsView: View {
                         get: { store.low.sleepAt != nil },
                         set: { store.low.sleepAt = $0 ? min(store.low.level, 10) : nil }))
                     if let at = store.low.sleepAt {
-                        Stepper(value: Binding(get: { at }, set: { store.low.sleepAt = $0 }),
+                        Stepper(value: Binding(get: { min(at, store.low.level) }, set: { store.low.sleepAt = $0 }),
                                 in: 3...store.low.level, step: 1) {
-                            Text("Sleep at \(at)%")
+                            Text("Sleep at \(min(at, store.low.level))%")
                         }
                         Text("A 30 second countdown with Cancel shows first. Only while on battery.")
                             .font(.caption)

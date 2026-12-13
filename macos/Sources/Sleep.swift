@@ -35,8 +35,9 @@ final class Sleeper {
 
     private var panel: NSPanel?
     private var timer: Timer?
-    /// True after Cancel, until the battery recovers, so the countdown does not come straight back.
-    private(set) var cancelled = false
+    /// True after Cancel or a sleep, until the battery recovers, so the countdown does not come back
+    /// straight away, for example when the user wakes the Mac without plugging in.
+    private(set) var done = false
 
     var counting: Bool { panel != nil }
 
@@ -44,7 +45,7 @@ final class Sleeper {
         guard panel == nil else { return }
         let countdown = Countdown(Self.countdownSeconds)
         let host = NSHostingView(rootView: SleepView(countdown: countdown, percent: percent) { [weak self] in
-            self?.cancelled = true
+            self?.done = true
             self?.stop()
         })
         let panel = SleepPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
@@ -65,6 +66,7 @@ final class Sleeper {
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             countdown.seconds -= 1
             if countdown.seconds <= 0 {
+                self?.done = true
                 self?.stop()
                 Self.sleepNow()
             }
@@ -84,7 +86,7 @@ final class Sleeper {
     /// Called when the battery is no longer low, so a later drop can sleep again.
     func reset() {
         stop()
-        cancelled = false
+        done = false
     }
 
     private static func sleepNow() {

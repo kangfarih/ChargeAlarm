@@ -32,6 +32,10 @@ final class Updater {
     private(set) var installer: URL?
     private var downloading = false
     private(set) var installing = false
+    private var asking = false               // a dialog with "Later" is open
+    private var postponedUntil = Date.distantPast
+    /// Called just before the app quits to relaunch.
+    var onWillRelaunch: () -> Void = {}
     /// Called once per new version found by the daily check, after the download.
     var onFound: (Release, _ downloaded: Bool) -> Void = { _, _ in }
 
@@ -51,7 +55,7 @@ final class Updater {
 
     /// True when the daily check may install by itself. A version that failed once is not retried.
     var readyToInstall: Bool {
-        automatic && !installing && installer != nil && canReplaceSelf &&
+        automatic && !installing && !asking && Date() >= postponedUntil && installer != nil && canReplaceSelf &&
             UserDefaults.standard.string(forKey: Self.failedKey) != available?.version
     }
 
@@ -92,6 +96,7 @@ final class Updater {
             DispatchQueue.main.async { [self] in
                 if done {
                     UserDefaults.standard.set(version, forKey: Self.installingKey)
+                    onWillRelaunch()
                     Self.relaunch(app)
                 } else {
                     installing = false
@@ -185,9 +190,14 @@ final class Updater {
             installer = file
             if manual {
                 let text = file == nil ? "You have \(current)." : "You have \(current). Installing restarts ChargeAlarm."
-                if show("Version \(release.version) is available", text,
-                        buttons: [file == nil ? "Download Page" : "Install", "Later"]) == .alertFirstButtonReturn {
+                asking = true
+                let answer = show("Version \(release.version) is available", text,
+                                  buttons: [file == nil ? "Download Page" : "Install", "Later"])
+                asking = false
+                if answer == .alertFirstButtonReturn {
                     openDownload()
+                } else {
+                    postponedUntil = Date().addingTimeInterval(24 * 3600)     // "Later" holds off the automatic install
                 }
             } else if UserDefaults.standard.string(forKey: Self.announcedKey) != release.version {
                 UserDefaults.standard.set(release.version, forKey: Self.announcedKey)

@@ -24,6 +24,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     private var active: ActiveAlarm?
     private var snoozedUntil: [AlertKind: Date] = [:]
     private var stopped: Set<AlertKind> = []
+    private var testTimer: Timer?
+    private static let carriedKey = "carriedOverUpdate"
     private var window: NSWindow?
 
     private let statusLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
@@ -71,6 +73,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
                                     : "Open the menu bar icon to download it.")
         }
 
+        updater.onWillRelaunch = { [weak self] in self?.saveForRelaunch() }
+
         // Backup check, also needed to end a snooze. The update check runs at most once a day.
         let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
             self?.check()
@@ -80,6 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         RunLoop.main.add(timer, forMode: .common)
 
         refreshLogin()
+        restoreAfterRelaunch()
         check()
         updater.checkIfDue()
         if let version = updater.takeInstalledVersion() {
@@ -141,11 +146,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     private func checkSleep(_ battery: Battery) {
         let config = store[.low]
         guard let at = config.sleepAt, config.enabled, !store.paused,
-              !battery.pluggedIn, battery.percent <= at else {
+              !battery.pluggedIn, battery.percent <= min(at, config.level) else {
             sleeper.reset()     // charger back, or the rule is off, or the battery recovered
             return
         }
-        if !sleeper.cancelled { sleeper.start(percent: battery.percent) }
+        if !sleeper.done { sleeper.start(percent: battery.percent) }
     }
 
     private func fire(_ kind: AlertKind, percent: Int, isTest: Bool) {
@@ -178,9 +183,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             showEffect()
             if config.showNotification { self?.notify(title, message) }
         }
+        if isTest { endTestLater(config) }
+    }
+
+    /// A test with no popup has nothing to close, so it ends with its sound and effect.
+    /// Left active it would hold back real alerts.
+    private func endTestLater(_ config: AlertConfig) {
+        let effect = config.effect == nil ? nil : config.effectSeconds ?? 30
+        guard !config.showPopup, effect != 0 else { return }     // 0 means "until stopped"
+        let seconds = max(config.playSound ? config.ringSeconds : 0, effect ?? 0, 10)
+        let timer = Timer(timeInterval: Double(seconds), repeats: false) { [weak self] _ in self?.dismiss() }
+        RunLoop.main.add(timer, forMode: .common)
+        testTimer = timer
+    }
+
+    /// Snooze, stop and pause live in memory, so an update's relaunch must carry them over.
+    private func saveForRelaunch() {
+        UserDefaults.standard.set([
+            "paused": store.paused,
+            "stopped": stopped.map(\.rawValue),
+            "snoozed": Dictionary(uniqueKeysWithValues: snoozedUntil.map { ($0.key.rawValue, $0.value) }),
+        ] as [String: Any], forKey: Self.carriedKey)
+    }
+
+    private func restoreAfterRelaunch() {
+        guard let saved = UserDefaults.standard.dictionary(forKey: Self.carriedKey) else { return }
+        UserDefaults.standard.removeObject(forKey: Self.carriedKey)
+        store.paused = saved["paused"] as? Bool ?? false
+        stopped = Set((saved["stopped"] as? [String] ?? []).compactMap(AlertKind.init))
+        for (name, until) in saved["snoozed"] as? [String: Date] ?? [:] {
+            if let kind = AlertKind(rawValue: name) { snoozedUntil[kind] = until }
+        }
     }
 
     private func dismiss() {
+        testTimer?.invalidate()
+        testTimer = nil
         ringer.stop()
         effects.stop()
         popup?.close()

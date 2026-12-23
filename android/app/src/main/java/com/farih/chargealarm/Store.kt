@@ -26,12 +26,13 @@ class Store(context: Context) {
     private fun encode(c: AlertConfig) = JSONObject()
         .put("enabled", c.enabled).put("level", c.level)
         .put("fullScreen", c.fullScreen).put("playSound", c.playSound).put("repeat", c.repeatMinutes)
-        .put("effect", c.effect?.name ?: "").put("title", c.title).put("message", c.message).put("color", c.color)
+        .put("effect", c.effect?.name ?: "").put("speed", c.speed.toDouble()).put("intensity", c.intensity.toDouble()).put("title", c.title).put("message", c.message).put("color", c.color)
         .put("sound", c.soundUri ?: JSONObject.NULL).put("volume", c.volume.toDouble()).put("ring", c.ringSeconds)
 
     // Settings saved before effects existed take the default effect of that alert.
     private fun decodeConfig(o: JSONObject, fallback: AlertConfig) = AlertConfig(
         effect = ScreenEffect.entries.firstOrNull { it.name == o.optString("effect", fallback.effect?.name.orEmpty()) },
+        speed = o.optDouble("speed", 1.0).toFloat(), intensity = o.optDouble("intensity", 1.0).toFloat(),
         enabled = o.getBoolean("enabled"), level = o.getInt("level"),
         fullScreen = o.getBoolean("fullScreen"), playSound = o.getBoolean("playSound"),
         repeatMinutes = o.getInt("repeat"), title = o.getString("title"), message = o.getString("message"),

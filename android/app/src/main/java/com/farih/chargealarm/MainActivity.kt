@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
                 else -> lightColorScheme()
             }
             MaterialTheme(colors) {
-                Surface(color = MaterialTheme.colorScheme.surface) { SettingsScreen(store, resumes.intValue, updates) }
+                Surface(color = MaterialTheme.colorScheme.surface) { AppShell(store, resumes.intValue, updates) }
             }
         }
     }

@@ -81,7 +81,7 @@ class Alarm(private val context: Context) {
         if (config.fullScreen) builder.setFullScreenIntent(screen, true)
         notifications.notify(ID, builder.build())
         if (config.fullScreen) config.effect?.let {
-            AlarmOverlay.show(context, kind, percent, it, snoozeMinutes)
+            AlarmOverlay.show(context, kind, percent, it, snoozeMinutes, config.speed, config.intensity)
         }
 
         if (config.playSound) play(config)

@@ -1,6 +1,7 @@
 {
   "id": "water",
   "title": "Water filling",
+  "category": "Weather",
   "androidName": "WATER",
   "swiftCase": "water",
   "textures": [],

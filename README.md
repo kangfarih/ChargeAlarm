@@ -104,7 +104,7 @@ Effects are written once in `effects/` and generated for Android and Mac. To add
 node tools/effects/serve.mjs
 ```
 
-Open http://localhost:5177 for a live preview with sliders, edit, then **Save and build apps**. Rules and the file format are in [effects/README.md](effects/README.md). `node tools/effects/check.mjs` checks that the generated files are current and that the Metal and web versions look the same.
+Open http://localhost:5177 for a live preview with sliders, edit, then **Save and build apps**. Rules and the file format are in [effects/README.md](effects/README.md). The pictures on the Android Effects tab come from `node tools/effects/thumbs.mjs` (macOS): run it after adding or changing an effect, then commit `android/app/src/main/assets/thumbs/`. `node tools/effects/check.mjs` checks that the generated files are current and that the Metal and web versions look the same.
 
 ## Project layout
 

@@ -28,6 +28,8 @@ data class AlertConfig(
     val message: String,
     val color: Long,
     val effect: ScreenEffect? = null,    // null means a plain colour screen
+    val speed: Float = 1f,               // how fast the effect moves, 1 is normal
+    val intensity: Float = 1f,           // how strong the effect is, 1 is full
     val soundUri: String? = null,        // null means the phone's default alarm sound
     val volume: Float = 1f,
     val ringSeconds: Int = 60,           // 1 means play one time
@@ -41,7 +43,7 @@ data class AlertConfig(
     fun adopt(section: Section, from: AlertConfig) = when (section) {
         Section.WHEN -> copy(fullScreen = from.fullScreen, playSound = from.playSound, repeatMinutes = from.repeatMinutes)
         Section.TEXT -> copy(title = from.title, message = from.message)
-        Section.LOOK -> copy(color = from.color, effect = from.effect)
+        Section.LOOK -> copy(color = from.color, effect = from.effect, speed = from.speed, intensity = from.intensity)
         Section.SOUND -> copy(soundUri = from.soundUri, volume = from.volume, ringSeconds = from.ringSeconds)
     }
 
@@ -74,6 +76,14 @@ data class AppSettings(
     operator fun get(kind: AlertKind) = if (kind == AlertKind.FULL) full else low
     fun with(kind: AlertKind, config: AlertConfig) =
         if (kind == AlertKind.FULL) copy(full = config) else copy(low = config)
+
+    /** Gives an alert this effect. The other alert follows when the Look section is shared. */
+    fun withEffect(kind: AlertKind, effect: ScreenEffect?, speed: Float, intensity: Float): AppSettings {
+        val config = this[kind].copy(effect = effect, speed = speed, intensity = intensity)
+        val next = with(kind, config)
+        val other = if (kind == AlertKind.FULL) AlertKind.LOW else AlertKind.FULL
+        return if (Section.LOOK in separate) next else next.with(other, next[other].adopt(Section.LOOK, config))
+    }
 }
 
 data class Active(val kind: AlertKind, val isTest: Boolean, val percent: Int)

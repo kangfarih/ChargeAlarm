@@ -1,6 +1,7 @@
 {
   "id": "sorcerermagic",
   "title": "Sorcerer magic",
+  "category": "Magic",
   "androidName": "SORCERER_MAGIC",
   "swiftCase": "sorcererMagic",
   "textures": [],

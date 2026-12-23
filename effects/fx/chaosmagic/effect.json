@@ -1,6 +1,7 @@
 {
   "id": "chaosmagic",
   "title": "Chaos magic",
+  "category": "Magic",
   "androidName": "CHAOS_MAGIC",
   "swiftCase": "chaosMagic",
   "textures": [],

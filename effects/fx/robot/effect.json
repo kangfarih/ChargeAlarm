@@ -1,6 +1,7 @@
 {
   "id": "robot",
   "title": "Robot visitor",
+  "category": "Other",
   "swiftCase": "robot",
   "native": true,
   "note": "Drawn in Swift, not a shader. Mac only.",

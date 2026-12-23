@@ -37,7 +37,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -103,7 +107,9 @@ fun SettingsScreen(store: Store, resumes: Int, updates: UpdateChecker) {
     }
 
     Column(
-        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Charge Alarm", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
@@ -358,7 +364,10 @@ private fun SectionRows(
                 for (effect in listOf(null) + ScreenEffect.entries) {
                     FilterChip(
                         selected = effect == config.effect,
-                        onClick = { onChange(config.copy(effect = effect)) },
+                        // Speed and intensity were picked for the old effect.
+                        onClick = {
+                            if (effect != config.effect) onChange(config.copy(effect = effect, speed = 1f, intensity = 1f))
+                        },
                         label = { Text(effect?.title ?: "None") },
                     )
                 }

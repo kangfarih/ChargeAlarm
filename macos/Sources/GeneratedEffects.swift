@@ -163,15 +163,15 @@ enum GeneratedShaders {
         float3 col = mix(float3(0.5, 0, 0), float3(1, 0.15, 0.05), glow);
         float ang = atan2(uv.y - 0.5, uv.x - 0.5);
         float sweep = pow(max(0.0, 0.5 + 0.5 * cos(ang - (u.time * p_danger_speed) * 3.0)), 8.0);
-        float a = (glow * (0.45 + 0.45 * beat) + sweep * smoothstep(0.75, 1.1, e) * 0.5) * (u.strength * p_danger_intensity) * 1.35;
+        float a = (glow * (0.45 + 0.45 * beat) + sweep * smoothstep(0.75, 1.1, e) * 0.5) * u.strength * 1.35;
         a *= 0.9 + 0.1 * sin(uv.y * u.size.y * 1.5);
         if (u.live > 0.5) {
             float k = glow * 0.006 * (0.5 + beat);
             float2 d = (uv - 0.5) * k;
             float3 base = float3(scr(s, uv + d).r, scr(s, uv).g, scr(s, uv - d).b);
-            return liveOut(u, mix(base, col + sweep * 0.3, sat(a)), max(glow, sat(a)));
+            return (liveOut(u, mix(base, col + sweep * 0.3, sat(a)), max(glow, sat(a))) * p_danger_intensity);
         }
-        return paint(u, col + sweep * 0.3, a);
+        return (paint(u, col + sweep * 0.3, a) * p_danger_intensity);
     }
 
     // ======== Radiation (radiation) ========
@@ -202,14 +202,14 @@ enum GeneratedShaders {
         }
         motes *= smoothstep(0.3, 0.9, e);
         float pulse = 0.8 + 0.2 * sin(t * 2.0);
-        float a = mask * 0.85 * pulse * (u.strength * p_radiation_intensity);
+        float a = mask * 0.85 * pulse * u.strength;
         if (u.live > 0.5) {
             float2 w = (float2(fbm(p * 5.0 + t), fbm(p * 5.0 - t)) - 0.5) * 0.012 * mask;
             float3 base = scr(s, uv + w);
             base = mix(base, base * float3(0.7, 1.15, 0.6), mask);
-            return liveOut(u, mix(base, col, a * 0.8) + float3(0.6, 1, 0.3) * motes, max(mask, motes));
+            return (liveOut(u, mix(base, col, a * 0.8) + float3(0.6, 1, 0.3) * motes, max(mask, motes)) * p_radiation_intensity);
         }
-        return paint(u, col + float3(0.6, 1, 0.3) * motes, a + motes);
+        return (paint(u, col + float3(0.6, 1, 0.3) * motes, a + motes) * p_radiation_intensity);
     }
 
     // ======== Damaged (damaged) ========
@@ -236,14 +236,14 @@ enum GeneratedShaders {
                         + (1.0 - smoothstep(0.2, 0.6, length((uv - float2(0.9, 0.12)) * aspect)));
         float crack = smoothstep(0.25, 0.7, c) * sat(crackMask) * sat((u.time * p_damaged_speed));
         float3 col = mix(blood, float3(1), crack * 0.8);
-        float alpha = max(a, crack * 0.85) * (u.strength * p_damaged_intensity);
+        float alpha = max(a, crack * 0.85) * u.strength;
         if (u.live > 0.5) {
             float daze = hit * 0.7 + vig * 0.4;
             float2 off = float2(0.008, 0.003) * daze;
             float3 base = mix(blurScr(s, u.size, uv, 10.0 * daze), scr(s, uv + off), 0.4 * hit);
-            return liveOut(u, mix(base, col, sat(alpha)), max(daze, sat(alpha)));
+            return (liveOut(u, mix(base, col, sat(alpha)), max(daze, sat(alpha))) * p_damaged_intensity);
         }
-        return paint(u, col, alpha);
+        return (paint(u, col, alpha) * p_damaged_intensity);
     }
 
     // ======== Old machine (oldtv) ========
@@ -270,11 +270,11 @@ enum GeneratedShaders {
             base = base * lines * flicker + (grain - 0.5) * 0.28 + band * 0.08;
             float outside = step(1.0, max(abs(cuv.x - 0.5), abs(cuv.y - 0.5)) * 2.0);
             base = mix(base, float3(0), max(vig * 0.85, outside));
-            return liveOut(u, base, 1.0);
+            return (liveOut(u, base, 1.0) * p_oldtv_intensity);
         }
         float3 col = mix(float3(grain), float3(0), vig);
         float a = (0.12 + 0.3 * grain) * lines * flicker + band * 0.15;
-        return paint(u, col + band * 0.2, max(a, vig * 0.85) * (u.strength * p_oldtv_intensity));
+        return (paint(u, col + band * 0.2, max(a, vig * 0.85) * u.strength) * p_oldtv_intensity);
     }
 
     // ======== Frozen (frozen) ========
@@ -310,10 +310,10 @@ enum GeneratedShaders {
             float3 iced = mix(base, lum * tint * 1.25 + tint * 0.18, 0.75);
             iced = mix(base, iced, amount);
             float3 col = mix(iced, snow, rim * 0.92) + specks * 0.3;
-            return liveOut(u, sat(col), max(amount, rim));
+            return (liveOut(u, sat(col), max(amount, rim)) * p_frozen_intensity);
         }
         float a = amount * 0.45 + rim * 0.9 + specks * 0.4;
-        return paint(u, mix(tint, snow, sat(rim)), a * (u.strength * p_frozen_intensity) / 0.72);
+        return (paint(u, mix(tint, snow, sat(rim)), a * u.strength / 0.72) * p_frozen_intensity);
     }
 
     // ======== Power overload (overload) ========
@@ -366,9 +366,9 @@ enum GeneratedShaders {
             float shake = sat(lit) * 0.003;
             float3 base = scr(s, uv + float2(vnoise(float2(t * 50.0, 1.0)) - 0.5, vnoise(float2(t * 50.0, 2.0)) - 0.5) * shake);
             float3 c = mix(base, float3(0.15, 0.35, 0.9), sat(a) * 0.55) + col * sat(lit - 0.3);
-            return liveOut(u, c, sat(a + lit));
+            return (liveOut(u, c, sat(a + lit)) * p_overload_intensity);
         }
-        return paint(u, col, (a + flash) * (u.strength * p_overload_intensity));
+        return (paint(u, col, (a + flash) * u.strength) * p_overload_intensity);
     }
 
     // ======== Water filling (water) ========
@@ -412,11 +412,11 @@ enum GeneratedShaders {
             float3 base = scr(s, uv + bend * below);
             float3 wet = mix(base, base * tint * 1.6, 0.35 + 0.4 * depth) * (1.0 - depth * 0.35) + caus * 0.25;
             float3 c = mix(base, wet, below) + (bub * below + meniscus) * 0.8;
-            return liveOut(u, c, below + meniscus);
+            return (liveOut(u, c, below + meniscus) * p_water_intensity);
         }
         float3 col = mix(tint * 1.3, tint * 0.5, depth) + caus * 0.35 + bub;
         float a = below * (0.3 + 0.3 * depth) + bub * below * 0.6 + meniscus * 0.8;
-        return paint(u, col + meniscus, a);
+        return (paint(u, col + meniscus, a) * p_water_intensity);
     }
 
     // ======== Lights out (lightsout) ========
@@ -432,7 +432,7 @@ enum GeneratedShaders {
         float flick = 0.97 + 0.03 * vnoise(float2((u.time * p_lightsout_speed) * 14.0, 4.0));
         float beam = smoothstep(0.1 * flick, 0.27, d);
         float grain = hash(uv * u.size + fract((u.time * p_lightsout_speed) * 7.1) * 50.0) * 0.05;
-        return paint(u, float3(0.0, 0.0, 0.02), beam * dark + grain * beam);
+        return (paint(u, float3(0.0, 0.0, 0.02), beam * dark + grain * beam) * p_lightsout_intensity);
     }
 
     // ======== Glitch (glitch) ========
@@ -458,13 +458,13 @@ enum GeneratedShaders {
             float3 base = float3(scr(s, g + float2(split, 0)).r, scr(s, g).g, scr(s, g - float2(split, 0)).b);
             if (block > 0.5 && hash(blk + 9.0) > 0.6) base = 1.0 - base;
             base = floor(base * (8.0 - 5.0 * block)) / (8.0 - 5.0 * block) + scan;
-            return liveOut(u, base, sat(tear + block + burst * 0.4 + 0.08));
+            return (liveOut(u, base, sat(tear + block + burst * 0.4 + 0.08)) * p_glitch_intensity);
         }
         float ch = floor(hash(float2(row, tick + 3.0)) * 3.0);
         float3 col = ch < 1.0 ? float3(1, 0.1, 0.3) : ch < 2.0 ? float3(0.1, 1, 0.8) : float3(0.3, 0.4, 1);
         float xs = hash(float2(row, tick + 1.0)), xw = 0.1 + 0.5 * hash(float2(row, tick + 2.0));
         float slice = tear * step(xs, uv.x) * step(uv.x, xs + xw);
-        return paint(u, mix(col, float3(1), block * 0.5), (slice * 0.5 + block * 0.6 + abs(scan)) * (u.strength * p_glitch_intensity));
+        return (paint(u, mix(col, float3(1), block * 0.5), (slice * 0.5 + block * 0.6 + abs(scan)) * u.strength) * p_glitch_intensity);
     }
 
     // ======== Dark magic (darkmagic) ========
@@ -634,7 +634,7 @@ enum GeneratedShaders {
             float lum = dot(base, float3(0.3, 0.59, 0.11));
             float3 cursed = lum * float3(0.35, 0.85, 0.45) * (1.0 - 0.55 * smoothstep(0.4, 1.1, e));
             base = mix(base, cursed, 0.8 * grow);
-            return liveOut(u, sat(mix(mix(base, fcol, fireA), float3(0.0, 0.025, 0.01), tar * 0.8) + magic), max(grow, max(fireA, tar * 0.88)));
+            return (liveOut(u, sat(mix(mix(base, fcol, fireA), float3(0.0, 0.025, 0.01), tar * 0.8) + magic), max(grow, max(fireA, tar * 0.88))) * p_darkmagic_intensity);
         }
         float shade = smoothstep(0.3, 1.1, e) * 0.55 * grow;
         float a = max(fireA, shade);
@@ -645,7 +645,7 @@ enum GeneratedShaders {
         // Tar sits under the glowing lines: darken what is behind, then keep the lines on top.
         lit = mix(lit, float3(0.0, 0.025, 0.01), tar * 0.8 * (1.0 - sat(add)));
         cover = max(cover, tar * 0.75);
-        return paint(u, lit, cover);
+        return (paint(u, lit, cover) * p_darkmagic_intensity);
     }
 
     // ======== Chaos magic (chaosmagic) ========
@@ -738,13 +738,13 @@ enum GeneratedShaders {
             float3 base = scr(s, uv + k * float2(cos(ang + t * 0.6), sin(ang + t * 0.6)));
             float lum = dot(base, float3(0.3, 0.59, 0.11));
             base = mix(base, lum * float3(1.0, 0.35, 0.42), 0.7 * grow);
-            return liveOut(u, sat(mix(base, fcol, fireA * 0.9) + glowc * lines), max(grow, fireA));
+            return (liveOut(u, sat(mix(base, fcol, fireA * 0.9) + glowc * lines), max(grow, fireA)) * p_chaosmagic_intensity);
         }
         float shade = smoothstep(0.3, 1.1, e) * 0.55 * grow;
         float a = max(fireA, shade);
         float3 col = mix(float3(0.06, 0.0, 0.01), fcol, fireA / max(a, 1e-3));
         float3 lit = mix(col, glowc, lines / max(a + lines, 1e-3));
-        return paint(u, lit, a + lines);
+        return (paint(u, lit, a + lines) * p_chaosmagic_intensity);
     }
 
     // ======== Sorcerer magic (sorcerermagic) ========
@@ -838,13 +838,13 @@ enum GeneratedShaders {
             float3 base = scr(s, uv + sw * float2(c.y, -c.x));
             float lum = dot(base, float3(0.3, 0.59, 0.11));
             base = mix(base, lum * float3(1.0, 0.72, 0.4), 0.7 * grow);
-            return liveOut(u, sat(mix(base, fcol, fireA) + lineCol * lines + gold * sparks * 0.3), max(grow, fireA));
+            return (liveOut(u, sat(mix(base, fcol, fireA) + lineCol * lines + gold * sparks * 0.3), max(grow, fireA)) * p_sorcerermagic_intensity);
         }
         float shade = smoothstep(0.3, 1.1, e) * 0.5 * grow;
         float a = max(fireA, shade);
         float3 col = mix(float3(0.07, 0.02, 0.0), fcol, fireA / max(a, 1e-3));
         float3 lit = mix(col, lineCol, lines / max(a + lines, 1e-3));
-        return paint(u, lit, a + lines);
+        return (paint(u, lit, a + lines) * p_sorcerermagic_intensity);
     }
 
     """

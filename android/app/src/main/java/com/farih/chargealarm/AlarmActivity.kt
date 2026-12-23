@@ -10,37 +10,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 
 /** The full-screen alarm, shown over the lock screen. Also used to preview an alert's look. */
 class AlarmActivity : ComponentActivity() {
@@ -105,66 +78,10 @@ class AlarmActivity : ComponentActivity() {
     @androidx.compose.runtime.Composable
     private fun Screen(state: Shown) {
         val settings = store.settings
-        val config = settings[state.kind]
-        val color = Color(config.color)
-        val shadow = TextStyle(shadow = Shadow(Color(0xB0000000), Offset(0f, 2f), 18f))
-
-        Box(Modifier.fillMaxSize().background(color)) {
-            config.effect?.let { effect ->
-                key(effect, state) {
-                    AndroidView(
-                        factory = { EffectView(it, effect, state.kind, state.percent, backdrop = config.color) },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
-            // Keeps the white text readable on bright effects such as Frozen.
-            if (config.effect != null) Box(Modifier.fillMaxSize().background(Color(0x40000000)))
-            // The rune circle sits behind the text, so dim the middle to keep it readable.
-            if (config.effect?.dimCenter == true) {
-                Box(
-                    Modifier.fillMaxSize()
-                        .background(Brush.radialGradient(listOf(Color(0xB0000000), Color.Transparent)))
-                )
-            }
-            Column(
-                Modifier.fillMaxSize()
-                    .safeDrawingPadding().padding(32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Spacer(Modifier.weight(1f))
-                Text(
-                    "${state.percent}%", color = Color.White, fontSize = 88.sp,
-                    fontWeight = FontWeight.Light, style = shadow,
-                )
-                Text(
-                    config.filled(config.title, state.percent), color = Color.White, fontSize = 28.sp,
-                    fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, style = shadow,
-                )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    config.filled(config.message, state.percent), color = Color.White, fontSize = 17.sp,
-                    textAlign = TextAlign.Center, style = shadow,
-                )
-                Spacer(Modifier.weight(1f))
-                // A preview looks exactly like the alarm; its buttons just close it.
-                val snooze = if (state.preview) ({ finish() }) else ({ MonitorService.start(this@AlarmActivity, MonitorService.SNOOZE) })
-                val stop = if (state.preview) ({ finish() }) else ({ MonitorService.start(this@AlarmActivity, MonitorService.STOP) })
-                Button(
-                    onClick = snooze,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-                    modifier = Modifier.fillMaxWidth().height(60.dp),
-                ) { Text("Snooze ${settings.snoozeMinutes} min", fontSize = 18.sp) }
-                Spacer(Modifier.height(8.dp))
-                TextButton(
-                    onClick = stop,
-                    colors = ButtonDefaults.textButtonColors(
-                        containerColor = Color(0x59000000), contentColor = Color.White,
-                    ),
-                    modifier = Modifier.fillMaxWidth().height(60.dp),
-                ) { Text(state.kind.stopTitle, fontSize = 17.sp) }
-            }
-        }
+        // A preview looks exactly like the alarm; its buttons just close it.
+        val snooze = if (state.preview) ({ finish() }) else ({ MonitorService.start(this@AlarmActivity, MonitorService.SNOOZE) })
+        val stop = if (state.preview) ({ finish() }) else ({ MonitorService.start(this@AlarmActivity, MonitorService.STOP) })
+        AlarmFace(settings[state.kind], state.kind, state.percent, settings.snoozeMinutes, snooze, stop)
     }
 
     companion object {

@@ -22,6 +22,7 @@ export function load() {
     manifest.androidName ||= titleToAndroid(manifest.title);
     manifest.swiftCase ||= titleToSwift(manifest.title);
     manifest.params ||= [];
+    manifest.category ||= 'Other';
     manifest.glow ||= [0.9, 0.1, 0.1];
     const file = path.join(dir, 'effect.glsl');
     return { manifest, glsl: manifest.native ? '' : read(file) };

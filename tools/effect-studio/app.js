@@ -100,7 +100,7 @@ function build() {
   gl.attachShader(p, vs); gl.attachShader(p, fs); gl.linkProgram(p);
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { log(gl.getProgramInfoLog(p)); return false; }
   program = p; uni = {};
-  for (const n of ['uSize', 'uTime', 'uStrength', 'uFade', 'uKind', 'uPercent', 'uLive', 'uCursor', 'uTex0', 'uTex1', 'uScreen'])
+  for (const n of ['uSize', 'uTime', 'uStrength', 'uFade', 'uAmount', 'uKind', 'uPercent', 'uLive', 'uCursor', 'uTex0', 'uTex1', 'uScreen'])
     uni[n] = gl.getUniformLocation(p, n);
   for (const pr of paramsOf(m)) uni[pr.name] = gl.getUniformLocation(p, paramUniform(m.id, pr.name));
   log(`Compiled. ${full.split('\n').length} lines for ${m.title}.`, true);
@@ -132,6 +132,7 @@ function frame(now) {
   gl.uniform1f(uni.uTime, state.time);
   gl.uniform1f(uni.uStrength, Math.min(1, 0.6 + state.time / 50));
   gl.uniform1f(uni.uFade, state.fade);
+  gl.uniform1f(uni.uAmount, 1);
   gl.uniform1f(uni.uKind, Number($('kind').value));
   gl.uniform1f(uni.uPercent, Number($('percent').value));
   gl.uniform1f(uni.uLive, Number($('mode').value));
@@ -183,10 +184,12 @@ function renderMeta() {
   $('meta').innerHTML = `
     <div class="row"><label>Name</label><input type="text" id="mTitle" value="${m.title.replace(/"/g, '&quot;')}"></div>
     <div class="row"><label>Id</label><span><code>${m.id}</code> (fixed once the effect exists)</span></div>
+    <div class="row"><label>Category</label><input type="text" id="mCat" list="cats" value="${(m.category || 'Other').replace(/"/g, '&quot;')}"><datalist id="cats"><option>Magic</option><option>Weather</option><option>Alert</option><option>Retro</option></datalist></div>
     <div class="row"><label>Mac glow</label><input type="color" class="sw" id="mGlow" value="${hex(m.glow)}"></div>
     <div class="row"><label>Dim middle</label><span><input type="checkbox" id="mDim" ${m.dimCenter ? 'checked' : ''}> keeps text readable</span></div>
     ${[0, 1].map(i => `<div class="row"><label>Texture ${i}</label><span><select id="mTex${i}">${opts}</select> <select id="mWrap${i}"><option>repeat</option><option>mirror</option><option>clamp</option></select></span></div>`).join('')}`;
   $('mTitle').oninput = e => { m.title = e.target.value; mark(); };
+  $('mCat').oninput = e => { m.category = e.target.value.trim() || 'Other'; mark(); };
   $('mGlow').oninput = e => { m.glow = unhex(e.target.value); mark(); };
   $('mDim').onchange = e => { m.dimCenter = e.target.checked; mark(); updateText(); };
   for (const i of [0, 1]) {
@@ -299,7 +302,7 @@ $('new').onclick = () => {
   if (!title) return;
   const id = title.toLowerCase().replace(/[^a-z0-9]/g, '');
   if (!/^[a-z][a-z0-9]*$/.test(id) || data.effects.some(e => e.manifest.id === id)) return alert('Pick a name made of letters and digits that is not used yet.');
-  const manifest = { id, title, textures: [], dimCenter: false, glow: [0.2, 0.6, 1], params: [{ name: 'amount', label: 'Amount', min: 0, max: 1.5, default: 1, step: 0.01 }] };
+  const manifest = { id, title, textures: [], category: 'Magic', dimCenter: false, glow: [0.2, 0.6, 1], params: [{ name: 'amount', label: 'Amount', min: 0, max: 1.5, default: 1, step: 0.01 }] };
   const glsl = `vec4 ${id}() {\n    vec2 uv = vUv;\n    float e = edge(uv);\n    float pulse = 0.6 + 0.4 * sin(uTime * 3.0);\n    float glow = smoothstep(0.45, 1.1, e) * pulse * p_amount;\n    vec3 col = vec3(0.2, 0.6, 1.0);\n    if (uLive > 0.5) {\n        // Alarm screen: show a changed copy of the picture behind.\n        return liveOut(mix(scr(uv), col, glow), 1.0);\n    }\n    return paint(col, glow);\n}\n`;
   data.effects.splice(data.effects.length - 1, 0, { manifest, glsl });
   cur = null; select(id); cur.manifest.title = title; saved = ''; mark();

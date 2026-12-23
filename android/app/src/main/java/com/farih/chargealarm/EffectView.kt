@@ -48,6 +48,10 @@ class EffectView(
     private var renderer: Renderer? = null
     @Volatile private var visible = true
 
+    /** How fast the effect moves (1 is normal) and how strong it is (1 is full). The Effects tab changes them live. */
+    @Volatile var speed = 1f
+    @Volatile var intensity = 1f
+
     init {
         isOpaque = backdrop != null
         surfaceTextureListener = this
@@ -84,6 +88,8 @@ class EffectView(
         private var program = 0
         private var wantedW = 1
         private var wantedH = 1
+        private var animated = 0f           // effect time: real time scaled by speed
+        private var lastFrame = started
 
         private val frame = object : Runnable {
             override fun run() {
@@ -195,11 +201,16 @@ class EffectView(
             GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
             if (program != 0) {
                 fun location(name: String) = GLES30.glGetUniformLocation(program, name)
-                val time = if (still) 10f else (SystemClock.elapsedRealtime() - started) / 1000f
+                val now = SystemClock.elapsedRealtime()
+                animated += (now - lastFrame) / 1000f * speed
+                lastFrame = now
+                val real = (now - started) / 1000f
+                val time = if (still) 10f else animated
                 GLES30.glUniform2f(location("uSize"), w.toFloat(), h.toFloat())
                 GLES30.glUniform1f(location("uTime"), time)
                 GLES30.glUniform1f(location("uStrength"), minOf(1f, 0.6f + time / 50f))
-                GLES30.glUniform1f(location("uFade"), minOf(1f, time / 0.5f))
+                GLES30.glUniform1f(location("uAmount"), intensity)
+                GLES30.glUniform1f(location("uFade"), minOf(1f, real / 0.5f))
                 GLES30.glUniform1f(location("uKind"), if (kind == AlertKind.FULL) 0f else 1f)
                 GLES30.glUniform1f(location("uPercent"), percent.toFloat())
                 GLES30.glUniform1f(location("uLive"), if (backdrop != null) 1f else 0f)

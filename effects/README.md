@@ -10,7 +10,7 @@ effects/
   lib/common.glsl          helpers every effect can use (hash, fbm, edge, ...). Pure: reads no uniforms.
   lib/platform.glsl        paint(), liveOut(), scr(), blurScr(): the helpers that read uniforms (Android, web)
   lib/platform.metal       the same four for Metal (Mac). Keep the two in step.
-  fx/<id>/effect.json      name, textures, glow colour, parameters
+  fx/<id>/effect.json      name, category (which filter lists it on Android), textures, glow colour, parameters
   fx/<id>/effect.glsl      the shader: one function  vec4 <id>() { ... }
 ```
 
@@ -58,7 +58,7 @@ Rules that keep the Mac translation working:
 
 ### Parameters
 
-Every effect has two built-in sliders: **Speed** scales `uTime` and **Intensity** scales `uStrength`. Add your own in
+Every effect has two built-in sliders: **Speed** scales `uTime` and **Intensity** fades the finished effect (what `paint()` and `liveOut()` return). Add your own in
 `effect.json`:
 
 ```json

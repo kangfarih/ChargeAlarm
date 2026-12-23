@@ -1,6 +1,7 @@
 {
   "id": "oldtv",
   "title": "Old machine",
+  "category": "Retro",
   "androidName": "OLD_TV",
   "swiftCase": "oldTV",
   "textures": [],

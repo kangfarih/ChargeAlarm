@@ -25,7 +25,10 @@ object AlarmOverlay {
 
     private var views = listOf<View>()
 
-    fun show(context: Context, kind: AlertKind, percent: Int, effect: ScreenEffect, snoozeMinutes: Int) {
+    fun show(
+        context: Context, kind: AlertKind, percent: Int, effect: ScreenEffect, snoozeMinutes: Int,
+        speed: Float = 1f, intensity: Float = 1f,
+    ) {
         hide()
         val inUse = context.getSystemService(PowerManager::class.java).isInteractive &&
             !context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
@@ -33,7 +36,10 @@ object AlarmOverlay {
 
         val app = context.applicationContext
         val windows = app.getSystemService(WindowManager::class.java)
-        val layer = EffectView(app, effect, kind, percent, backdrop = null)
+        val layer = EffectView(app, effect, kind, percent, backdrop = null).also {
+            it.speed = speed
+            it.intensity = intensity
+        }
         val bar = bar(app, snoozeMinutes)
         runCatching {
             windows.addView(layer, layerParams())

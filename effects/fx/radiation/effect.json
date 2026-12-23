@@ -1,6 +1,7 @@
 {
   "id": "radiation",
   "title": "Radiation",
+  "category": "Alert",
   "androidName": "RADIATION",
   "swiftCase": "radiation",
   "textures": [],

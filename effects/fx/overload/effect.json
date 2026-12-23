@@ -1,6 +1,7 @@
 {
   "id": "overload",
   "title": "Power overload",
+  "category": "Alert",
   "androidName": "OVERLOAD",
   "swiftCase": "overload",
   "textures": [],

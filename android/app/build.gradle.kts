@@ -31,6 +31,12 @@ android {
         buildTypes.getByName("release").signingConfig = signingConfigs.getByName("release")
     }
     buildFeatures { compose = true }
+    // R8 drops unused code and resources. It also gives Play a mapping file for crash reports.
+    buildTypes.getByName("release") {
+        isMinifyEnabled = true
+        isShrinkResources = true
+        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+    }
     // The effect textures are shared with the Mac app.
     sourceSets.getByName("main").assets.directories.add("../../shared/textures")
     compileOptions {

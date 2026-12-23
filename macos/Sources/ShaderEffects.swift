@@ -316,6 +316,25 @@ enum ShaderEffects {
         }
         motes *= smoothstep(0.25, 0.85, e) * grow;
 
+        // Dark orbs, like doom magic: few of them, each born big, drifting up while it
+        // shrinks and fades away, like the green fire's embers. (Same as effects.glsl.)
+        float tar = 0;
+        for (int l = 0; l < 2; l++) {
+            float sc = 2.4 + l * 1.8;
+            float2 g = p * sc;
+            float2 cc = floor(g), f = fract(g) - 0.5;
+            float h = hash(cc + 9.1 + l * 5.0);
+            float alive = step(0.78, h);
+            float life = fract(t * (0.12 + 0.08 * hash(cc + 2.2)) + hash(cc + 4.4));
+            float shrink = 1.0 - life;
+            float rad = (0.06 + 0.2 * hash(cc + 3.7)) * (0.15 + 0.85 * shrink);
+            float2 o = (hash2(cc + l * 7.0) - 0.5) * 0.3 + float2(sin(life * 6.0 + h * 6.28) * 0.06, -life * 0.35 + 0.15);
+            float d = length(f - o);
+            float fade = smoothstep(0.0, 0.12, life) * smoothstep(1.0, 0.55, life);
+            tar = max(tar, alive * smoothstep(rad, rad * 0.7, d) * 0.85 * fade);
+        }
+        tar = saturate(tar) * smoothstep(0.5, 2.5, t);
+
         float3 green = float3(0.35, 1.0, 0.45);
         float3 magic = green * (circle + glow) + float3(0.5, 1.0, 0.5) * motes;
         if (u.live > 0.5) {
@@ -327,14 +346,17 @@ enum ShaderEffects {
             float lum = dot(base, float3(0.3, 0.59, 0.11));
             float3 cursed = lum * float3(0.35, 0.85, 0.45) * (1.0 - 0.55 * smoothstep(0.4, 1.1, e));
             base = mix(base, cursed, 0.8 * grow);
-            float3 col = mix(base, fcol, fireA) + magic;
-            return outLive(saturate(col), max(grow, fireA), u);
+            float3 col = mix(mix(base, fcol, fireA), float3(0.0, 0.025, 0.01), tar * 0.8) + magic;
+            return outLive(saturate(col), max(grow, max(fireA, tar * 0.88)), u);
         }
         float shade = smoothstep(0.3, 1.1, e) * 0.55 * grow;
         float a = max(fireA, shade);
         float3 col = mix(float3(0.0, 0.05, 0.01), fcol, fireA / max(a, 1e-3));
         float add = saturate(circle + glow + motes);
-        return out(mix(col, green * 1.1, add / max(a + add, 1e-3)), a + add, u);
+        float3 lit = mix(col, green * 1.1, add / max(a + add, 1e-3));
+        // Orbs sit under the glowing lines: darken what is behind, keep the lines on top.
+        lit = mix(lit, float3(0.0, 0.025, 0.01), tar * 0.8 * (1.0 - saturate(add)));
+        return out(lit, max(a + add, tar * 0.75), u);
     }
 
     // Frozen: looking through a thick, uneven sheet of ice (in the style of

@@ -1,0 +1,14 @@
+{
+  "id": "darkmagic",
+  "title": "Dark magic",
+  "androidName": "DARK_MAGIC",
+  "swiftCase": "darkMagic",
+  "textures": [],
+  "dimCenter": true,
+  "glow": [
+    0.2,
+    0.8,
+    0.3
+  ],
+  "params": []
+}

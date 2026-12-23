@@ -1,0 +1,233 @@
+// Builds shader source from effects/. Pure functions, no Node APIs, so the web editor
+// imports this same file and previews exactly what the apps will run.
+
+export const BUILTIN_PARAMS = [
+  { name: 'speed', label: 'Speed', min: 0.2, max: 3, step: 0.05, default: 1, note: 'Scales uTime' },
+  { name: 'intensity', label: 'Intensity', min: 0.2, max: 2, step: 0.05, default: 1, note: 'Scales uStrength' },
+];
+
+export function paramsOf(m) {
+  const own = (m.params || []).map(p => ({ step: 0.01, ...p }));
+  return [...BUILTIN_PARAMS, ...own];
+}
+export const paramUniform = (id, name) => `p_${id}_${name}`;
+
+// The effect author writes p_speed; the file holds p_<id>_speed so effects never collide.
+export function prepareEffect(m, glsl) {
+  let s = glsl;
+  for (const p of paramsOf(m)) s = s.replace(new RegExp(`\\bp_${p.name}\\b`, 'g'), paramUniform(m.id, p.name));
+  s = s.replace(/\buTime\b/g, `(uTime * ${paramUniform(m.id, 'speed')})`);
+  s = s.replace(/\buStrength\b/g, `(uStrength * ${paramUniform(m.id, 'intensity')})`);
+  return s;
+}
+
+const num = v => (Number.isInteger(v) ? v.toFixed(1) : String(v));
+
+export const GLSL_UNIFORMS = `precision highp float;
+precision highp int;
+
+uniform vec2 uSize;
+uniform float uTime, uStrength, uFade, uKind, uPercent, uLive;
+uniform vec2 uCursor;
+uniform sampler2D uTex0, uTex1, uScreen;
+
+in vec2 vUv;          // top-left origin
+out vec4 fragColor;
+`;
+
+export const GLSL_MAIN = `void main() {
+    vec4 fx = EFFECT();
+#ifdef FX_ONLY
+    fragColor = fx;   // the web renderer asks for the effect alone, as the Mac app draws it
+#else
+    // With a backdrop, this view is the whole picture: put the effect over it.
+    // Over other apps, dim them first so the effect also shows on white screens.
+    vec4 under = uLive > 0.5 ? vec4(scr(vUv), 1.0) : vec4(0.0, 0.0, 0.0, 0.75 * uFade);
+    fragColor = fx + under * (1.0 - fx.a);
+#endif
+}
+`;
+
+// mode 'web': params are uniforms the editor sets. mode 'baked': params are constants.
+function paramDecls(m, mode) {
+  return paramsOf(m).map(p => mode === 'web'
+    ? `uniform float ${paramUniform(m.id, p.name)};`
+    : `const float ${paramUniform(m.id, p.name)} = ${num(p.default)};`).join('\n') + '\n';
+}
+
+// Everything after the "#version" line. `only` = one effect (web editor), else all of them.
+export function assembleGlsl({ common, platform, effects, mode, banner = '', markStart = false }) {
+  const out = [banner, GLSL_UNIFORMS, common, '', platform, ''];
+  for (const { manifest: m, glsl } of effects) {
+    out.push(`// ======== ${m.title} (${m.id}) ========`, paramDecls(m, mode) + (markStart ? '//@@EFFECT_START\n' : '') + prepareEffect(m, glsl), '');
+  }
+  out.push(GLSL_MAIN);
+  return out.join('\n');
+}
+
+// ---------------------------------------------------------------- Metal
+
+function matching(s, open) { // index just after the bracket that closes the one at `open`
+  const [o, c] = [s[open], { '(': ')', '{': '}', '[': ']' }[s[open]]];
+  let d = 0;
+  for (let i = open; i < s.length; i++) { if (s[i] === o) d++; else if (s[i] === c && --d === 0) return i + 1; }
+  throw new Error('unbalanced ' + o);
+}
+
+function renameCalls(s, name, fn) { // rewrite every name( ... ) call; fn gets the argument text
+  let out = '', i = 0;
+  const re = new RegExp(`\\b${name}\\(`, 'g');
+  for (let m; (m = re.exec(s));) {
+    const open = m.index + name.length, end = matching(s, open);
+    out += s.slice(i, m.index) + fn(s.slice(open + 1, end - 1));
+    i = end; re.lastIndex = end;
+  }
+  return out + s.slice(i);
+}
+
+function topLevelCommas(args) {
+  let d = 0, n = 0;
+  for (const ch of args) { if ('([{'.includes(ch)) d++; else if (')]}'.includes(ch)) d--; else if (ch === ',' && d === 0) n++; }
+  return n;
+}
+
+export function glslToMetal(src) {
+  let s = src;
+  s = s.replace(/\b(vec|ivec|uvec|bvec)([234])\b/g, (_, k, n) => ({ vec: 'float', ivec: 'int', uvec: 'uint', bvec: 'bool' }[k]) + n);
+  s = s.replace(/\bmat([234])\b/g, 'float$1x$1');
+  s = renameCalls(s, 'atan', a => (topLevelCommas(a) ? `atan2(${a})` : `atan(${a})`));
+  s = s.replace(/\bmod\(/g, 'glmod(').replace(/\binversesqrt\(/g, 'rsqrt(');
+  // Global arrays: const T NAME[N] = T[N](...);  ->  constant T NAME[N] = {...};
+  s = s.replace(/^const (\w+) (\w+)\[(\d+)\] = \1\[\3\]\(([\s\S]*?)\);/gm, 'constant $1 $2[$3] = {$4};');
+  s = s.replace(/^const (float|int|float\d) /gm, 'constant $1 ');
+  return s;
+}
+
+// Splits "type id() { ... }" out of an effect file: [before, entry, after].
+function splitEntry(id, text) {
+  const m = new RegExp(`^vec4 ${id}\\(\\) \\{`, 'm').exec(text);
+  if (!m) throw new Error(`effect ${id}: no "vec4 ${id}() {" entry function`);
+  const open = m.index + m[0].length - 1;
+  return [text.slice(0, m.index), text.slice(open, matching(text, open)), text.slice(matching(text, open))];
+}
+
+const UNIFORMS = { uTime: 'u.time', uSize: 'u.size', uStrength: 'u.strength', uFade: 'u.fade', uKind: 'u.kind', uPercent: 'u.percent', uLive: 'u.live', uCursor: 'u.cursor', vUv: 'in.uv' };
+const WRAP = { repeat: 'repeat', mirror: 'mirrored_repeat', clamp: 'clamp_to_edge' };
+
+export function effectToMetal(m, glsl) {
+  const text = prepareEffect(m, glsl);
+  const [before, entry, after] = splitEntry(m.id, text);
+  const code = t => t.replace(/\/\/.*$/gm, '');
+  const bad = [...(code(before) + code(after)).matchAll(/\b(uTime|uSize|uStrength|uFade|uKind|uPercent|uLive|uCursor|vUv|uTex[01]|uScreen)\b/g)];
+  if (bad.length) throw new Error(`effect ${m.id}: helper functions may not read ${bad[0][1]}; pass it in as an argument`);
+  let body = glslToMetal(entry);
+  for (const [k, v] of Object.entries(UNIFORMS)) body = body.replace(new RegExp(`\\b${k}\\b`, 'g'), v);
+  body = body.replace(/\bpaint\(/g, 'paint(u, ').replace(/\bliveOut\(/g, 'liveOut(u, ')
+    .replace(/\bblurScr\(/g, 'blurScr(s, u.size, ').replace(/\bscr\(/g, 'scr(s, ');
+  body = body.replace(/\btexture\(uTex([01]),/g, 't$1.sample(smp$1,').replace(/\btexture\(uScreen,/g, 's.sample(clampS,');
+  const tex = m.textures || [];
+  const args = tex.map((_, i) => `texture2d<float> t${i} [[texture(${i})]]`);
+  const smp = tex.map((t, i) => `    constexpr sampler smp${i}(address::${WRAP[t.wrap || 'repeat']}, filter::linear);`);
+  const sig = `fragment float4 ${m.id}(V in [[stage_in]], constant U& u [[buffer(0)]], ${[...args, 'texture2d<float> s [[texture(2)]]'].join(', ')})`;
+  const params = paramsOf(m).map(p => `constant float ${paramUniform(m.id, p.name)} = ${num(p.default)};`).join('\n');
+  const head = body.replace(/^\{/, `{\n${smp.join('\n')}${smp.length ? '\n' : ''}`);
+  return `${params}\n${glslToMetal(before)}${sig} ${head}${glslToMetal(after)}`;
+}
+
+export const METAL_HEAD = `#include <metal_stdlib>
+using namespace metal;
+
+struct U { float2 size; float time; float strength; float fade; float kind; float percent; float live; float2 cursor; };
+struct V { float4 pos [[position]]; float2 uv; };
+
+vertex V vmain(uint id [[vertex_id]]) {
+    float2 p = float2((id << 1) & 2, id & 2);
+    V v; v.pos = float4(p * 2 - 1, 0, 1); v.uv = float2(p.x, 1 - p.y); return v;
+}
+
+constexpr sampler clampS(address::clamp_to_edge, filter::linear);
+
+// GLSL's mod() is floor-based; Metal's fmod() is not.
+float glmod(float x, float y) { return x - y * floor(x / y); }
+float2 glmod(float2 x, float y) { return x - y * floor(x / y); }
+float2 glmod(float2 x, float2 y) { return x - y * floor(x / y); }
+float3 glmod(float3 x, float y) { return x - y * floor(x / y); }
+`;
+
+export function assembleMetal({ common, platformMetal, effects }) {
+  const out = [METAL_HEAD, glslToMetal(common), '', platformMetal];
+  for (const { manifest: m, glsl } of effects) {
+    if (m.native) continue;
+    out.push(`// ======== ${m.title} (${m.id}) ========`, effectToMetal(m, glsl));
+  }
+  return out.join('\n');
+}
+
+// ---------------------------------------------------------------- Kotlin and Swift lists
+
+export function kotlinEnum(list) {
+  const rows = list.filter(m => !m.native).map(m => {
+    const tex = (m.textures || []).map(t => JSON.stringify(t.file)).join(', ');
+    const mirror = (m.textures || []).some(t => t.wrap === 'mirror');
+    const extra = [tex ? `textures = listOf(${tex})` : '', mirror ? 'mirrorTextures = true' : '', m.dimCenter ? 'dimCenter = true' : ''].filter(Boolean);
+    return `    ${m.androidName}(${JSON.stringify(m.id)}, ${JSON.stringify(m.title)}${extra.length ? ', ' + extra.join(', ') : ''}),`;
+  });
+  return `// GENERATED by tools/effects/build.mjs from effects/. Do not edit: edit effects/ and run the build.
+package com.farih.chargealarm
+
+/** The screen effects. \`shader\` is the function name in assets/effects.glsl. */
+enum class ScreenEffect(
+    val shader: String,
+    val title: String,
+    val textures: List<String> = emptyList(),
+    val mirrorTextures: Boolean = false,
+    /** Dim the middle of the alarm screen so text stays readable over a busy effect. */
+    val dimCenter: Boolean = false,
+) {
+${rows.join('\n')}
+}
+`;
+}
+
+export function swiftEnum(list, metal) {
+  const cases = list.map(m => `    case ${m.swiftCase} = ${JSON.stringify(m.title)}`).join('\n');
+  const shaderName = list.map(m => `        case .${m.swiftCase}: ${m.native ? 'return nil' : `return ${JSON.stringify(m.id)}`}`).join('\n');
+  const tex = list.filter(m => (m.textures || []).length).map(m => `        case .${m.swiftCase}: return [${m.textures.map(t => JSON.stringify(t.file.replace(/\.\w+$/, ''))).join(', ')}]`).join('\n');
+  const glow = list.map(m => `        case .${m.swiftCase}: return (${m.glow.map(num).join(', ')})`).join('\n');
+  return `// GENERATED by tools/effects/build.mjs from effects/. Do not edit: edit effects/ and run the build.
+import SwiftUI
+
+enum ScreenEffect: String, Codable, CaseIterable, Identifiable {
+${cases}
+    var id: String { rawValue }
+
+    /// Name of the Metal function, or nil when the effect is drawn in Swift.
+    var shaderName: String? {
+        switch self {
+${shaderName}
+        }
+    }
+
+    /// Texture files (without extension) bound to texture slots 0, 1.
+    var textureFiles: [String] {
+        switch self {
+${tex}
+        default: return []
+        }
+    }
+
+    /// Colour of the plain glow used when Metal cannot be used.
+    var glowRGB: (Double, Double, Double) {
+        switch self {
+${glow}
+        }
+    }
+}
+
+enum GeneratedShaders {
+    static let source = """
+${metal.replace(/\\/g, '\\\\').split('\n').map(l => (l ? '    ' + l : l)).join('\n')}
+    """
+}
+`;
+}

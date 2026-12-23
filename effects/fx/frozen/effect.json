@@ -1,0 +1,23 @@
+{
+  "id": "frozen",
+  "title": "Frozen",
+  "androidName": "FROZEN",
+  "swiftCase": "frozen",
+  "textures": [
+    {
+      "file": "frost.jpg",
+      "wrap": "mirror"
+    },
+    {
+      "file": "ice-normal.jpg",
+      "wrap": "mirror"
+    }
+  ],
+  "dimCenter": false,
+  "glow": [
+    0.4,
+    0.8,
+    1
+  ],
+  "params": []
+}

@@ -1,0 +1,14 @@
+{
+  "id": "oldtv",
+  "title": "Old machine",
+  "androidName": "OLD_TV",
+  "swiftCase": "oldTV",
+  "textures": [],
+  "dimCenter": false,
+  "glow": [
+    0,
+    0,
+    0
+  ],
+  "params": []
+}

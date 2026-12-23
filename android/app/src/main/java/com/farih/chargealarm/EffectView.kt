@@ -27,22 +27,6 @@ import android.view.View
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** The screen effects. `shader` is the function name in assets/effects.glsl. */
-enum class ScreenEffect(val shader: String, val title: String, val textures: List<String> = emptyList()) {
-    DANGER("danger", "Danger siren"),
-    RADIATION("radiation", "Radiation"),
-    DAMAGED("damaged", "Damaged", listOf("cracks.png")),
-    OLD_TV("oldtv", "Old machine"),
-    FROZEN("frozen", "Frozen", listOf("frost.jpg", "ice-normal.jpg")),
-    OVERLOAD("overload", "Power overload"),
-    WATER("water", "Water filling"),
-    LIGHTS_OUT("lightsout", "Lights out"),
-    GLITCH("glitch", "Glitch"),
-    DARK_MAGIC("darkmagic", "Dark magic"),
-    CHAOS_MAGIC("chaosmagic", "Chaos magic"),
-    SORCERER_MAGIC("sorcerermagic", "Sorcerer magic"),
-}
-
 /**
  * Draws one effect. With a [backdrop] colour it is an opaque background that the
  * effect can bend; without one it is a see-through layer over other apps.
@@ -189,7 +173,7 @@ class EffectView(
             GLES30.glUseProgram(next)
             effect.textures.forEachIndexed { unit, name ->
                 val bitmap = context.assets.open(name).use(BitmapFactory::decodeStream)
-                val wrap = if (effect == ScreenEffect.FROZEN) GLES30.GL_MIRRORED_REPEAT else GLES30.GL_REPEAT
+                val wrap = if (effect.mirrorTextures) GLES30.GL_MIRRORED_REPEAT else GLES30.GL_REPEAT
                 upload(unit, bitmap, wrap)
             }
             backdrop?.let { upload(2, backdropPicture(it.toInt()), GLES30.GL_CLAMP_TO_EDGE) }

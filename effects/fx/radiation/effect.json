@@ -1,0 +1,14 @@
+{
+  "id": "radiation",
+  "title": "Radiation",
+  "androidName": "RADIATION",
+  "swiftCase": "radiation",
+  "textures": [],
+  "dimCenter": false,
+  "glow": [
+    0.2,
+    0.8,
+    0.3
+  ],
+  "params": []
+}

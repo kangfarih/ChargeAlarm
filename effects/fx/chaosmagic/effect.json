@@ -1,0 +1,14 @@
+{
+  "id": "chaosmagic",
+  "title": "Chaos magic",
+  "androidName": "CHAOS_MAGIC",
+  "swiftCase": "chaosMagic",
+  "textures": [],
+  "dimCenter": true,
+  "glow": [
+    0.9,
+    0.1,
+    0.2
+  ],
+  "params": []
+}

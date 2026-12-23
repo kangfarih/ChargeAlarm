@@ -1,0 +1,14 @@
+{
+  "id": "sorcerermagic",
+  "title": "Sorcerer magic",
+  "androidName": "SORCERER_MAGIC",
+  "swiftCase": "sorcererMagic",
+  "textures": [],
+  "dimCenter": true,
+  "glow": [
+    1,
+    0.55,
+    0.1
+  ],
+  "params": []
+}

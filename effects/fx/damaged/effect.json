@@ -1,0 +1,19 @@
+{
+  "id": "damaged",
+  "title": "Damaged",
+  "androidName": "DAMAGED",
+  "swiftCase": "damaged",
+  "textures": [
+    {
+      "file": "cracks.png",
+      "wrap": "repeat"
+    }
+  ],
+  "dimCenter": false,
+  "glow": [
+    0.9,
+    0.1,
+    0.1
+  ],
+  "params": []
+}

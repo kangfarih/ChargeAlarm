@@ -1,0 +1,17 @@
+{
+  "order": [
+    "danger",
+    "radiation",
+    "damaged",
+    "oldtv",
+    "frozen",
+    "overload",
+    "water",
+    "lightsout",
+    "glitch",
+    "darkmagic",
+    "chaosmagic",
+    "sorcerermagic",
+    "robot"
+  ]
+}

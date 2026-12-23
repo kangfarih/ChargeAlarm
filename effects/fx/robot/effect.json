@@ -1,0 +1,13 @@
+{
+  "id": "robot",
+  "title": "Robot visitor",
+  "swiftCase": "robot",
+  "native": true,
+  "note": "Drawn in Swift, not a shader. Mac only.",
+  "glow": [
+    0.9,
+    0.1,
+    0.1
+  ],
+  "params": []
+}

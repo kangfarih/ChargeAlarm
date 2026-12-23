@@ -1,23 +1,6 @@
 import AppKit
 import SwiftUI
 
-enum ScreenEffect: String, Codable, CaseIterable, Identifiable {
-    case danger = "Danger siren"
-    case radiation = "Radiation"
-    case damaged = "Damaged"
-    case oldTV = "Old machine"
-    case frozen = "Frozen"
-    case overload = "Power overload"
-    case water = "Water filling"
-    case lightsOut = "Lights out"
-    case glitch = "Glitch"
-    case darkMagic = "Dark magic"
-    case chaosMagic = "Chaos magic"
-    case sorcererMagic = "Sorcerer magic"
-    case robot = "Robot visitor"
-    var id: String { rawValue }
-}
-
 /// Everything needed to draw one frame.
 struct EffectFrame {
     var effect: ScreenEffect
@@ -49,16 +32,8 @@ enum EffectPainter {
 
     /// A pulsing glow around the screen edges, in the effect's colour.
     private static func glow(_ f: EffectFrame, _ c: GraphicsContext, _ size: CGSize) {
-        let color: Color
-        switch f.effect {
-        case .radiation, .darkMagic: color = .green
-        case .chaosMagic: color = Color(red: 0.9, green: 0.1, blue: 0.2)
-        case .sorcererMagic: color = .orange
-        case .frozen, .water: color = .cyan
-        case .overload: color = Color(red: 0.6, green: 0.8, blue: 1)
-        case .lightsOut, .oldTV: color = .black
-        default: color = .red
-        }
+        let rgb = f.effect.glowRGB
+        let color = Color(red: rgb.0, green: rgb.1, blue: rgb.2)
         let pulse = 0.5 - 0.5 * cos(f.time * 2 * .pi * 0.8)
         let opacity = (0.35 + 0.55 * pulse) * f.strength
         let inner = 0.55 - 0.25 * pulse

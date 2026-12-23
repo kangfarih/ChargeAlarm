@@ -96,6 +96,16 @@ defaults delete local.chargealarm
 
 Battery history is stored in `~/Library/Application Support/local.chargealarm/history.json`. Move that folder to the Trash to remove it.
 
+## Editing screen effects
+
+Effects are written once in `effects/` and generated for Android and Mac. To add or change one:
+
+```bash
+node tools/effects/serve.mjs
+```
+
+Open http://localhost:5177 for a live preview with sliders, edit, then **Save and build apps**. Rules and the file format are in [effects/README.md](effects/README.md). `node tools/effects/check.mjs` checks that the generated files are current and that the Metal and web versions look the same.
+
 ## Project layout
 
 | File | Contents |
@@ -107,12 +117,16 @@ Battery history is stored in `~/Library/Application Support/local.chargealarm/hi
 | `macos/Sources/Settings.swift` | Settings and defaults |
 | `macos/Sources/SettingsView.swift` | Settings window (SwiftUI) |
 | `macos/Sources/Alarm.swift` | Sound and popup |
-| `macos/Sources/ShaderEffects.swift` | Full-screen effects (Metal shaders) and live screen feed |
-| `macos/Sources/Effects.swift` | Effect list, overlay windows, Robot visitor and a fallback glow |
+| `macos/Sources/ShaderEffects.swift` | Draws the Metal effects, and the live screen feed |
+| `macos/Sources/GeneratedEffects.swift` | Effect list and Metal source. Generated from `effects/`: do not edit |
+| `macos/Sources/Effects.swift` | Overlay windows, Robot visitor and a fallback glow |
 | `macos/Sources/Synth.swift` | Generated Siren and Geiger counter sounds |
 | `macos/Sources/StatusIcon.swift` | Menu bar icon with percentage |
 | `macos/make-icon.swift` | Draws the app icon |
 | `macos/build.sh` | Builds the universal app and DMG |
+| `effects/` | The screen effects, written once: one shader and one small JSON file each. See [effects/README.md](effects/README.md) |
+| `tools/effects/` | Generates the Android and Mac effect code from `effects/`, and checks it |
+| `tools/effect-studio/` | Browser editor to preview and edit effects (`node tools/effects/serve.mjs`) |
 | `shared/textures/` | Effect textures and their credits, usable by every platform |
 | `docs/` | Screenshots and the plan for other platforms |
 

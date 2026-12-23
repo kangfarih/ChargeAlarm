@@ -1,0 +1,14 @@
+{
+  "id": "danger",
+  "title": "Danger siren",
+  "androidName": "DANGER",
+  "swiftCase": "danger",
+  "textures": [],
+  "dimCenter": false,
+  "glow": [
+    0.9,
+    0.1,
+    0.1
+  ],
+  "params": []
+}

@@ -1,0 +1,14 @@
+{
+  "id": "overload",
+  "title": "Power overload",
+  "androidName": "OVERLOAD",
+  "swiftCase": "overload",
+  "textures": [],
+  "dimCenter": false,
+  "glow": [
+    0.6,
+    0.8,
+    1
+  ],
+  "params": []
+}

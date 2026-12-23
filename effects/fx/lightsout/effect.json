@@ -1,0 +1,14 @@
+{
+  "id": "lightsout",
+  "title": "Lights out",
+  "androidName": "LIGHTS_OUT",
+  "swiftCase": "lightsOut",
+  "textures": [],
+  "dimCenter": false,
+  "glow": [
+    0,
+    0,
+    0
+  ],
+  "params": []
+}

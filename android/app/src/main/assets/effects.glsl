@@ -252,29 +252,34 @@ vec4 darkmagic() {
     }
     motes *= smoothstep(0.25, 0.85, e) * grow;
 
-    // Dark orbs, like doom magic: deep green-black spheres of many sizes drifting up,
-    // soft-edged with a faint green rim and a dim highlight, so they read as particles.
+    // Dark orbs, like doom magic: few of them, each born big, drifting up while it
+    // shrinks and fades away, like the green fire's embers.
     float tar = 0.0, rim = 0.0, shine = 0.0;
-    for (int l = 0; l < 3; l++) {
-        float sc = 3.0 + float(l) * 2.6;
-        vec2 g = p * sc / fit + vec2(sin(p.y * 3.0 + t * 0.6 + float(l) * 2.0) * 0.25, t * (0.28 + float(l) * 0.16));
+    for (int l = 0; l < 2; l++) {
+        float sc = 2.4 + float(l) * 1.8;
+        vec2 g = p * sc / fit;
         vec2 cc = floor(g), f = fract(g) - 0.5;
-        vec2 o = (hash2(cc + float(l) * 7.0) - 0.5) * 0.4;
-        float alive = step(0.62 - 0.08 * float(l), hash(cc + 9.1 + float(l)));
-        float rad = 0.12 + 0.17 * hash(cc + 3.7);
+        float h = hash(cc + 9.1 + float(l) * 5.0);
+        float alive = step(0.78, h);
+        float life = fract(t * (0.12 + 0.08 * hash(cc + 2.2)) + hash(cc + 4.4));
+        float shrink = 1.0 - life;
+        float rad = (0.06 + 0.2 * hash(cc + 3.7)) * (0.15 + 0.85 * shrink);
+        vec2 o = (hash2(cc + float(l) * 7.0) - 0.5) * 0.3 + vec2(sin(life * 6.0 + h * 6.28) * 0.06, -life * 0.35 + 0.15);
         vec2 q = f - o;
         float d = length(q);
-        float body = smoothstep(rad, rad * 0.7, d) * (0.55 + 0.4 * hash(cc + 1.3));
+        float fade = smoothstep(0.0, 0.12, life) * smoothstep(1.0, 0.55, life);
+        float body = smoothstep(rad, rad * 0.7, d) * 0.85 * fade;
         tar = max(tar, alive * body);
-        rim += alive * exp(-sq((d - rad) / 0.014)) * 0.7;
-        shine += alive * exp(-dot(q - vec2(-rad * 0.35, -rad * 0.4), q - vec2(-rad * 0.35, -rad * 0.4)) / (rad * rad * 0.05)) * 0.35;
+        rim += alive * exp(-sq((d - rad) / 0.012)) * 0.7 * fade;
+        vec2 hl = q - vec2(-rad * 0.35, -rad * 0.4);
+        shine += alive * exp(-dot(hl, hl) / (rad * rad * 0.05 + 1e-4)) * 0.35 * fade;
     }
     tar = sat(tar) * smoothstep(0.5, 2.5, t);
     rim = sat(rim) * smoothstep(0.5, 2.5, t);
     shine = sat(shine) * smoothstep(0.5, 2.5, t);
 
     vec3 green = vec3(0.35, 1.0, 0.45);
-    vec3 magic = green * (circle + glow + rim * 0.4 + shine * 0.12) + vec3(0.5, 1.0, 0.5) * motes;
+    vec3 magic = green * (circle + glow) + vec3(0.5, 1.0, 0.5) * motes;
     if (uLive > 0.5) {
         float sw = 0.06 * grow * exp(-r * 3.0) * sin(t * 0.7);
         float cs = cos(sw), sn = sin(sw);

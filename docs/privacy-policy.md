@@ -4,6 +4,7 @@ Charge Alarm for Android does not collect, store off your device or share any pe
 
 - Your settings stay on your phone. Android's own backup may copy them to your Google account if you have backup turned on.
 - The app reads the battery level and charging state to decide when to ring.
+- It also reads what the phone reports about its battery, such as temperature, health and charge cycles, only to show it to you in the app. None of it is saved or sent anywhere.
 - If you choose your own sound file, the app only reads that file to play it.
 - "Display over other apps" is used only to draw the alarm's effect and its Snooze and Stop buttons. The app does not read what is on your screen.
 

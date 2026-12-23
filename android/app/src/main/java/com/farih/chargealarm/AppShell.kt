@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -24,7 +26,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 
 private enum class Tab(val label: String, val icon: ImageVector) {
-    HOME("Home", Icons.Filled.Home), EFFECTS("Effects", Icons.Filled.Star)
+    HOME("Home", Icons.Filled.Home), EFFECTS("Effects", Icons.Filled.Star),
+    ALERTS("Alerts", Icons.Filled.Notifications), SETTINGS("Settings", Icons.Filled.Settings)
 }
 
 /** The bottom bar and the tab it shows. Each tab reads the saved settings when it opens. */
@@ -33,8 +36,24 @@ fun AppShell(store: Store, resumes: Int, updates: UpdateChecker) {
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     // Keeps each tab's scroll position and filter while the other one is showing.
     val tabs = rememberSaveableStateHolder()
+    // Set while the user picks an effect for one alert, with the tab to go back to.
+    var choosing by rememberSaveable { mutableStateOf<AlertKind?>(null) }
+    var returnTo by rememberSaveable { mutableStateOf(Tab.HOME) }
+
+    fun choose(kind: AlertKind) {
+        returnTo = tab
+        choosing = kind
+        tabs.removeState(Tab.EFFECTS.name)      // start at the list, not at an effect left open earlier
+        tab = Tab.EFFECTS
+    }
+
+    fun leave(next: Tab) {
+        choosing = null
+        tab = next
+    }
+
     // Registered before the tab's own handler, so an open effect page closes first.
-    BackHandler(tab != Tab.HOME) { tab = Tab.HOME }
+    BackHandler(tab != Tab.HOME) { leave(if (choosing != null) returnTo else Tab.HOME) }
     Scaffold(
         // Each screen pads itself for the status bar; the bar below handles the navigation bar.
         contentWindowInsets = WindowInsets(0),
@@ -43,7 +62,7 @@ fun AppShell(store: Store, resumes: Int, updates: UpdateChecker) {
                 for (item in Tab.entries) {
                     NavigationBarItem(
                         selected = tab == item,
-                        onClick = { tab = item },
+                        onClick = { if (item != tab) leave(item) },
                         icon = { Icon(item.icon, contentDescription = null) },
                         label = { Text(item.label) },
                     )
@@ -55,8 +74,10 @@ fun AppShell(store: Store, resumes: Int, updates: UpdateChecker) {
         Box(Modifier.padding(padding).consumeWindowInsets(padding).imePadding()) {
             tabs.SaveableStateProvider(tab.name) {
                 when (tab) {
-                    Tab.HOME -> SettingsScreen(store, resumes, updates)
-                    Tab.EFFECTS -> EffectsScreen(store)
+                    Tab.HOME -> HomeScreen(store, resumes, updates, ::choose) { leave(Tab.ALERTS) }
+                    Tab.EFFECTS -> EffectsScreen(store, choosing) { leave(returnTo) }
+                    Tab.ALERTS -> AlertsScreen(store, resumes, ::choose)
+                    Tab.SETTINGS -> SettingsScreen(store, resumes)
                 }
             }
         }

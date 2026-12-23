@@ -45,6 +45,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,11 +75,14 @@ private enum class Target(val label: String, val kinds: List<AlertKind>) {
     BOTH("Both", AlertKind.entries),
 }
 
-/** Browse the effects, open one to try it on the real alarm screen, then use it for an alert. */
+/**
+ * Browse the effects, open one to try it on the real alarm screen, then use it for an alert.
+ * With [choosing], another tab sent the user here to pick one for that alert.
+ */
 @Composable
-fun EffectsScreen(store: Store) {
+fun EffectsScreen(store: Store, choosing: AlertKind?, onChosen: () -> Unit) {
     val context = LocalContext.current
-    var settings by remember { mutableStateOf(store.settings) }
+    val (settings, update) = rememberSettings(store)
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     var filter by rememberSaveable { mutableStateOf("All") }
     val grid = rememberLazyGridState()      // kept here so closing an effect returns to the same place
@@ -86,9 +90,7 @@ fun EffectsScreen(store: Store) {
     fun use(kinds: List<AlertKind>, effect: ScreenEffect?, speed: Float, intensity: Float) {
         var next = settings
         for (kind in kinds) next = next.withEffect(kind, effect, speed, intensity)
-        settings = next
-        store.settings = next
-        MonitorService.start(context)
+        update(next)
         val where = if (kinds.size == 2 || Section.LOOK !in next.separate) "both alerts" else kinds.first().label
         Toast.makeText(context, "${effect?.title ?: "No effect"} is set for $where", Toast.LENGTH_SHORT).show()
     }
@@ -98,12 +100,16 @@ fun EffectsScreen(store: Store) {
     if (shown != null) {
         val effect = ScreenEffect.entries.firstOrNull { it.name == shown }
         EffectDetail(
-            effect, settings,
-            onUse = { kinds, speed, intensity -> use(kinds, effect, speed, intensity); open = null },
+            effect, settings, choosing,
+            onUse = { kinds, speed, intensity ->
+                use(kinds, effect, speed, intensity)
+                open = null
+                if (choosing != null) onChosen()
+            },
             onBack = { open = null },
         )
     } else {
-        EffectGrid(grid, settings, filter, { filter = it }, { open = it })
+        EffectGrid(grid, settings, choosing, onChosen, filter, { filter = it }, { open = it })
     }
 }
 
@@ -112,7 +118,7 @@ private val topInsets @Composable get() =
 
 @Composable
 private fun EffectGrid(
-    state: LazyGridState, settings: AppSettings, filter: String, onFilter: (String) -> Unit, onOpen: (String) -> Unit,
+    state: LazyGridState, settings: AppSettings, choosing: AlertKind?, onCancel: () -> Unit, filter: String, onFilter: (String) -> Unit, onOpen: (String) -> Unit,
 ) {
     val categories = remember {
         val found = ScreenEffect.entries.map { it.category }.distinct()
@@ -131,6 +137,18 @@ private fun EffectGrid(
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Effects", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                if (choosing != null) {
+                    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                        Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                if (Section.LOOK in settings.separate) "Pick one for the ${choosing.label} alert"
+                                else "Pick one for both alerts",
+                                Modifier.weight(1f),
+                            )
+                            TextButton(onClick = onCancel) { Text("Cancel") }
+                        }
+                    }
+                }
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -155,7 +173,7 @@ private fun EffectCard(effect: ScreenEffect?, settings: AppSettings, onClick: ()
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Box {
-            Thumb(effect, Modifier.fillMaxWidth().aspectRatio(0.85f))
+            EffectPicture(effect, Modifier.fillMaxWidth().aspectRatio(0.85f))
             Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (name in using) {
                     Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.primaryContainer) {
@@ -179,7 +197,7 @@ private fun EffectCard(effect: ScreenEffect?, settings: AppSettings, onClick: ()
 
 /** A real render of the effect, made by tools/effects/thumbs.mjs. Without one the card shows the name. */
 @Composable
-private fun Thumb(effect: ScreenEffect?, modifier: Modifier) {
+fun EffectPicture(effect: ScreenEffect?, modifier: Modifier) {
     val context = LocalContext.current
     val picture = remember(effect) {
         effect?.let {
@@ -199,13 +217,14 @@ private fun Thumb(effect: ScreenEffect?, modifier: Modifier) {
 private fun EffectDetail(
     effect: ScreenEffect?,
     settings: AppSettings,
+    choosing: AlertKind?,
     onUse: (List<AlertKind>, Float, Float) -> Unit,
     onBack: () -> Unit,
 ) {
     val shared = Section.LOOK !in settings.separate
     // Start on the alerts that already use this effect, so "Use" does not change another one by surprise.
     var picked by rememberSaveable(effect) {
-        val using = AlertKind.entries.filter { settings[it].effect == effect }
+        val using = choosing?.let(::listOf) ?: AlertKind.entries.filter { settings[it].effect == effect }
         mutableStateOf(Target.entries.firstOrNull { it.kinds == using } ?: Target.CHARGED)
     }
     val target = if (shared) Target.BOTH else picked

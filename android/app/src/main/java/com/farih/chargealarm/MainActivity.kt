@@ -18,6 +18,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.mutableIntStateOf
 
 class MainActivity : ComponentActivity() {
+    private lateinit var updates: UpdateChecker
     private val resumes = mutableIntStateOf(0)    // makes the screen re-check permissions
     private val askNotifications =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { resumes.intValue++ }
@@ -26,6 +27,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         MonitorService.start(this)
+        updates = UpdateChecker(this)
+        updates.register()
         if (savedInstanceState == null && Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -41,7 +44,7 @@ class MainActivity : ComponentActivity() {
                 else -> lightColorScheme()
             }
             MaterialTheme(colors) {
-                Surface(color = MaterialTheme.colorScheme.surface) { SettingsScreen(store, resumes.intValue) }
+                Surface(color = MaterialTheme.colorScheme.surface) { SettingsScreen(store, resumes.intValue, updates) }
             }
         }
     }
@@ -49,5 +52,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumes.intValue++
+        updates.check()
+    }
+
+    override fun onDestroy() {
+        updates.unregister()
+        super.onDestroy()
     }
 }

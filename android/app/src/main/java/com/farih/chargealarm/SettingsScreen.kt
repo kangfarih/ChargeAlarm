@@ -77,7 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 
 @Composable
-fun SettingsScreen(store: Store, resumes: Int) {
+fun SettingsScreen(store: Store, resumes: Int, updates: UpdateChecker) {
     val context = LocalContext.current
     var settings by remember { mutableStateOf(store.settings) }
     // Which alert each separate section is showing.
@@ -108,6 +108,18 @@ fun SettingsScreen(store: Store, resumes: Int) {
     ) {
         Text("Charge Alarm", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         Gauge(battery, settings)
+        when (updates.state) {
+            UpdateState.AVAILABLE -> Panel {
+                Text("A new version is available.", style = MaterialTheme.typography.titleMedium)
+                Button(onClick = { updates.start() }) { Text("Update") }
+            }
+            UpdateState.DOWNLOADING -> Panel { Text("Downloading the update…") }
+            UpdateState.READY -> Panel {
+                Text("The update is ready.", style = MaterialTheme.typography.titleMedium)
+                Button(onClick = { updates.restart() }) { Text("Restart to install") }
+            }
+            UpdateState.NONE -> Unit
+        }
         // Always reachable, even when notifications are off.
         var active by remember { mutableStateOf(store.runtime.active) }
         DisposableEffect(Unit) {

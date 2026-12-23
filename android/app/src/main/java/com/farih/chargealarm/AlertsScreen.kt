@@ -1,6 +1,17 @@
 package com.farih.chargealarm
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.material3.RangeSlider
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,6 +52,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** When each alert rings, and how it looks, sounds and reads. */
@@ -54,10 +66,16 @@ fun AlertsScreen(store: Store, resumes: Int, onChooseEffect: (AlertKind) -> Unit
     TabPage("Alerts") {
         // Both alerts share one card, so the styles below are in view too.
         Panel {
-            for (kind in AlertKind.entries) {
-                AlertRows(kind, settings[kind]) { update(settings.with(kind, it)) }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                // Low is on the left, as it is on the bar.
+                for (kind in listOf(AlertKind.LOW, AlertKind.FULL)) {
+                    AlertColumn(kind, settings[kind], Modifier.weight(1f)) { update(settings.with(kind, it)) }
+                }
             }
+            LevelBar(settings.full, settings.low) { full, low ->
+                update(settings.with(AlertKind.FULL, full).with(AlertKind.LOW, low))
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             SwitchRow("Pause all alerts", settings.paused) { update(settings.copy(paused = it)) }
         }
 
@@ -139,37 +157,86 @@ private fun summary(section: Section, settings: AppSettings): String {
 }
 
 @Composable
-private fun AlertRows(kind: AlertKind, config: AlertConfig, onChange: (AlertConfig) -> Unit) {
+private fun AlertColumn(kind: AlertKind, config: AlertConfig, modifier: Modifier, onChange: (AlertConfig) -> Unit) {
     val context = LocalContext.current
-    Column {
+    Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(10.dp).background(Color(config.color), CircleShape))
             Text(
-                if (kind == AlertKind.FULL) "Charged at ${config.level}%" else "Low at ${config.level}%",
-                Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.titleMedium,
+                kind.label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            TextButton(
-                enabled = config.hasOutput,
-                onClick = { MonitorService.start(context, MonitorService.TEST, kind) },
-                modifier = Modifier.semantics { contentDescription = "Test ${kind.label} alarm" },
-            ) { Text("Test") }
             Switch(
                 config.enabled, { onChange(config.copy(enabled = it)) },
                 Modifier.semantics { contentDescription = "${kind.label} alert" },
             )
         }
-        val range = kind.levels
-        SlimSlider(
-            value = config.level.toFloat(),
-            enabled = config.enabled,
-            valueRange = range.first.toFloat()..range.last.toFloat(),
-            steps = (range.last - range.first) / 5 - 1,
-            onValueChange = {
-                val level = (it / 5).roundToInt() * 5
-                if (level != config.level) onChange(config.copy(level = level))
-            },
-            modifier = Modifier.semantics { contentDescription = "${kind.label} level" },
-        )
+        Text("${config.level}%", style = MaterialTheme.typography.headlineLarge)
+        TextButton(
+            enabled = config.hasOutput,
+            onClick = { MonitorService.start(context, MonitorService.TEST, kind) },
+            modifier = Modifier.semantics { contentDescription = "Test ${kind.label} alarm" },
+            contentPadding = PaddingValues(0.dp),
+        ) { Text("Test") }
+    }
+}
+
+/** Both alert levels on one bar: the low part fills from the left, the charged part to the right. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LevelBar(full: AlertConfig, low: AlertConfig, onChange: (full: AlertConfig, low: AlertConfig) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val lowColor = if (low.enabled) colors.tertiary else colors.outline
+    val fullColor = if (full.enabled) colors.primary else colors.outline
+
+    // A handle stays inside its alert's range, and does not move while the alert is off.
+    fun level(value: Float, kind: AlertKind, config: AlertConfig) =
+        if (config.enabled) ((value / 5).roundToInt() * 5).coerceIn(kind.levels) else config.level
+
+    @Composable
+    fun Handle(color: Color, name: String) = Box(
+        Modifier.size(22.dp).background(color, CircleShape).border(3.dp, colors.surface, CircleShape)
+            .semantics { contentDescription = name }
+    )
+
+    RangeSlider(
+        modifier = Modifier.keepSidewaysDrags(),
+        value = low.level.toFloat()..full.level.toFloat(),
+        onValueChange = {
+            val newLow = level(it.start, AlertKind.LOW, low)
+            val newFull = level(it.endInclusive, AlertKind.FULL, full)
+            if (newLow != low.level || newFull != full.level) {
+                onChange(full.copy(level = newFull), low.copy(level = newLow))
+            }
+        },
+        valueRange = 0f..100f,
+        steps = 19,
+        startThumb = { Handle(lowColor, "Low battery level") },
+        endThumb = { Handle(fullColor, "Charged level") },
+        track = {
+            Canvas(Modifier.fillMaxWidth().height(4.dp)) {
+                fun line(from: Float, to: Float, color: Color) = drawLine(
+                    color, Offset(size.width * from, center.y), Offset(size.width * to, center.y),
+                    strokeWidth = size.height, cap = StrokeCap.Round,
+                )
+                line(0f, 1f, colors.surfaceContainerHighest)
+                line(0f, low.level / 100f, lowColor)
+                line(full.level / 100f, 1f, fullColor)
+            }
+        },
+    )
+}
+
+/** Stops the tabs from swiping while a handle is dragged. The range slider alone lets the drag through. */
+private fun Modifier.keepSidewaysDrags() = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false)
+        do {
+            val event = awaitPointerEvent()
+            for (change in event.changes) {
+                val moved = change.positionChange()
+                if (abs(moved.x) > abs(moved.y)) change.consume()
+            }
+        } while (event.changes.any { it.pressed })
     }
 }
 

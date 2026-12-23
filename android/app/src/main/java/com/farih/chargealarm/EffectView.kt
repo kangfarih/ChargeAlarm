@@ -39,6 +39,8 @@ enum class ScreenEffect(val shader: String, val title: String, val textures: Lis
     LIGHTS_OUT("lightsout", "Lights out"),
     GLITCH("glitch", "Glitch"),
     DARK_MAGIC("darkmagic", "Dark magic"),
+    CHAOS_MAGIC("chaosmagic", "Chaos magic"),
+    SORCERER_MAGIC("sorcerermagic", "Sorcerer magic"),
 }
 
 /**

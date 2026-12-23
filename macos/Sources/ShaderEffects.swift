@@ -7,7 +7,7 @@ import MetalKit
 /// When Screen Recording is allowed, each shader also gets a live picture of the
 /// screen (texture 2) and can blur, bend or tear it. Without it, they paint on top.
 enum ShaderEffects {
-    static let supported: Set<ScreenEffect> = [.danger, .radiation, .frozen, .damaged, .oldTV, .overload, .water, .lightsOut, .glitch, .darkMagic]
+    static let supported: Set<ScreenEffect> = [.danger, .radiation, .frozen, .damaged, .oldTV, .overload, .water, .lightsOut, .glitch, .darkMagic, .chaosMagic, .sorcererMagic]
 
     static let source = """
     #include <metal_stdlib>
@@ -359,6 +359,199 @@ enum ShaderEffects {
         return out(lit, max(a + add, tar * 0.75), u);
     }
 
+    // ---- Chaos magic: crimson energy that coils in from the edges, turning hex sigils, red sparks. ----
+
+    float sq(float x) { return x * x; }
+    float2 rot2(float2 p, float a) { float c = cos(a), s = sin(a); return float2(p.x * c - p.y * s, p.x * s + p.y * c); }
+
+    // Distance to the outline of a regular hexagon (flat sides) with inner radius r.
+    float hexLine(float2 p, float r) {
+        p = abs(p);
+        float d = max(dot(p, float2(0.8660254, 0.5)), p.y);
+        return abs(d - r);
+    }
+
+    fragment float4 chaosmagic(V in [[stage_in]], constant U& u [[buffer(0)]], texture2d<float> s [[texture(2)]]) {
+        float2 uv = in.uv, asp = u.size / u.size.y;
+        float t = u.time;
+        float grow = smoothstep(0.0, 2.5, t);
+        float e = edge(uv);
+        float fit = min(asp.x, 1.0);
+        float2 c = (uv - 0.5) * asp / fit;
+        float r = length(c), ang = atan2(c.y, c.x);
+
+        // Plasma that curls around the middle and slowly turns.
+        float2 q = rot2(c, 0.5 * sin(t * 0.25) + r * 0.6) * 2.2;
+        float2 w = float2(fbm(q + float2(t * 0.22, 0.0)), fbm(q + float2(5.2, t * 0.27)));
+        float plasma = fbm(q + 2.4 * w + float2(0.0, -t * 0.18));
+        float rim = smoothstep(0.2, 1.0, e);
+        float mist = rim * (0.35 + 0.95 * plasma);
+
+        // Thin, bright energy threads where the plasma crosses a level.
+        float th1 = exp(-sq((plasma - 0.52) / 0.03));
+        float th2 = exp(-sq((fbm(q * 1.6 + 3.0 * w + float2(t * 0.3, 1.3)) - 0.5) / 0.028));
+        float threads = (th1 + 0.8 * th2) * (0.2 + 1.1 * rim);
+
+        // Turning hexagon sigils: three outlines, a tiny one and spokes.
+        float pulse = 0.75 + 0.25 * sin(t * 3.0);
+        float h1 = hexLine(rot2(c, t * 0.16), 0.33);
+        float h2 = hexLine(rot2(c, -t * 0.22 + 0.5236), 0.33);
+        float h3 = hexLine(rot2(c, t * 0.3), 0.18);
+        float sigil = 1.2 * exp(-sq(h1 / 0.004)) + 1.2 * exp(-sq(h2 / 0.004)) + 0.9 * exp(-sq(h3 / 0.003));
+        sigil += 0.7 * exp(-sq((r - 0.43) / 0.003)) + 0.5 * exp(-sq((r - 0.46) / 0.0022));
+        float spokes = pow(max(0.0, cos((ang + t * 0.12) * 6.0)), 40.0) * exp(-sq((r - 0.38) / 0.05));
+        sigil += 0.8 * spokes;
+        float sweep = fract(ang / 6.2831853 + 0.25);
+        sigil *= smoothstep(sweep - 0.02, sweep, t / 2.0) * pulse;
+        for (int k = 0; k < 2; k++) {
+            float ph = fract(t / 2.4 + float(k) * 0.5);
+            sigil += exp(-sq((r - (0.46 + ph * 0.7)) / (0.004 + 0.02 * ph))) * (1.0 - ph) * 0.5 * smoothstep(1.0, 2.5, t);
+        }
+
+        // Small hexagons breaking loose and floating up.
+        float hexes = 0.0;
+        for (int l = 0; l < 2; l++) {
+            float sc = 3.0 + float(l) * 2.2;
+            float2 g = c * sc + float2(0.0, t * (0.25 + float(l) * 0.15));
+            float2 cc = floor(g), f = fract(g) - 0.5;
+            float h = hash(cc + 7.0 + float(l) * 3.0);
+            float alive = step(0.82, h);
+            float tw = 0.5 + 0.5 * sin(t * 2.0 + h * 40.0);
+            float hs = 0.12 + 0.1 * hash(cc + 1.3);
+            hexes += alive * tw * exp(-sq(hexLine(rot2(f, h * 6.0 + t * 0.5), hs) / 0.012)) * rim;
+        }
+
+        // Red sparks orbiting inward.
+        float sparks = 0.0;
+        for (int k = 0; k < 30; k++) {
+            float h = hash(float2(float(k), 17.0));
+            float life = fract(t * (0.15 + 0.12 * h) + h);
+            float rad = mix(1.1, 0.3, life);
+            float an = h * 6.2831853 + life * 4.0;
+            float2 sp = float2(cos(an), sin(an)) * rad * float2(fit < 1.0 ? 0.62 : 1.0, 1.0);
+            float2 dd = c - sp;
+            sparks += exp(-dot(dd, dd) * 7000.0) * sin(life * 3.14159) * 1.5 + exp(-dot(dd, dd) * 700.0) * sin(life * 3.14159) * 0.12;
+        }
+        sparks *= smoothstep(0.4, 2.0, t);
+
+        float energy = (threads * 0.9 + hexes * 0.8) * grow;
+        float3 dark = float3(0.2, 0.0, 0.03), red = float3(0.95, 0.05, 0.14), hot = float3(1.0, 0.55, 0.68);
+        float3 fcol = dark + red * (mist * 0.9 + energy * 0.7) + hot * (energy * energy * 0.5);
+        float fireA = saturate(mist * 0.85 + energy * 0.8) * grow;
+        float3 glowc = red * 1.1 + hot * 0.35;
+        float lines = saturate(sigil + sparks);
+
+        if (u.live > 0.5) {
+            float k = 0.012 * grow * rim;
+            float3 base = scr(s, uv + k * float2(cos(ang + t * 0.6), sin(ang + t * 0.6)));
+            float lum = dot(base, float3(0.3, 0.59, 0.11));
+            base = mix(base, lum * float3(1.0, 0.35, 0.42), 0.7 * grow);
+            return outLive(saturate(mix(base, fcol, fireA * 0.9) + glowc * lines), max(grow, fireA), u);
+        }
+        float shade = smoothstep(0.3, 1.1, e) * 0.55 * grow;
+        float a = max(fireA, shade);
+        float3 col = mix(float3(0.06, 0.0, 0.01), fcol, fireA / max(a, 1e-3));
+        float3 lit = mix(col, glowc, lines / max(a + lines, 1e-3));
+        return out(lit, a + lines, u);
+    }
+
+    // ---- Sorcerer magic: golden-orange mandalas, a turning sigil and a shower of sling-ring sparks. ----
+
+    // Distance to the outline of a regular n-sided polygon with inner radius `rad`.
+    float polyLine(float2 c, float n, float rad, float rot) {
+        float r = length(c), a = atan2(c.y, c.x) - rot, sec = 6.2831853 / n;
+        float x = a + sec * 0.5;
+        x = sec * fract(x / sec) - sec * 0.5;
+        return abs(r * cos(x) - rad * cos(sec * 0.5));
+    }
+
+    // One mandala, radius about 0.47 around the origin.
+    float mandala(float2 c, float t, float seed) {
+        float r = length(c), ang = atan2(c.y, c.x);
+        float m = 1.2 * exp(-sq((r - 0.47) / 0.004)) + 0.8 * exp(-sq((r - 0.44) / 0.0025))
+                + 0.9 * exp(-sq((r - 0.31) / 0.003)) + 0.6 * exp(-sq((r - 0.12) / 0.003));
+        // Tick ring and a dashed ring turning the other way.
+        float tick = step(0.55, fract((ang + t * 0.1) * 48.0 / 6.2831853));
+        m += 0.7 * tick * exp(-sq((r - 0.415) / 0.011));
+        float dash = step(0.35, fract((ang - t * 0.22) * 12.0 / 6.2831853));
+        m += 0.9 * dash * exp(-sq((r - 0.345) / 0.005));
+        // Hexagram of two turning triangles, an octagon and a turning square in the heart.
+        float tri = min(polyLine(c, 3.0, 0.15, t * 0.2), polyLine(c, 3.0, 0.15, t * 0.2 + 1.0471976)) ;
+        m += 1.3 * exp(-sq(tri / 0.0035)) * step(r, 0.31);
+        m += 0.9 * exp(-sq(polyLine(c, 8.0, 0.2, -t * 0.3) / 0.003)) * step(r, 0.24);
+        m += 0.8 * exp(-sq(polyLine(c, 4.0, 0.07, t * 0.5) / 0.0025));
+        // Sigil marks in a band: an upright stroke with a crossbar at a changing height.
+        float seg = 24.0, pos = (fract(ang / 6.2831853 + t * 0.012) ) * seg;
+        float n = floor(pos), lx = fract(pos) - 0.5, ly = (r - 0.375) / 0.025;
+        if (ly > 0.0 && ly < 1.0) {
+            float h = hash(float2(n, seed));
+            float bar = exp(-sq(lx / 0.05)) * step(0.08, ly) * step(ly, 0.92);
+            float crossb = exp(-sq((ly - (0.25 + 0.5 * h)) / 0.09)) * step(abs(lx), 0.28);
+            float diag = exp(-sq((ly - 0.5 - lx * (h - 0.5) * 2.0) / 0.09)) * step(0.5, h) * step(abs(lx), 0.3);
+            m += 0.8 * (bar + crossb * 0.8 + diag * 0.7);
+        }
+        return m;
+    }
+
+    fragment float4 sorcerermagic(V in [[stage_in]], constant U& u [[buffer(0)]], texture2d<float> s [[texture(2)]]) {
+        float2 uv = in.uv, asp = u.size / u.size.y;
+        float t = u.time;
+        float grow = smoothstep(0.0, 2.5, t);
+        float e = edge(uv);
+        float fit = min(asp.x, 1.0);
+        float2 c = (uv - 0.5) * asp / fit;
+        float r = length(c);
+
+        // The big mandala behind the text, and two small ones turning the other way.
+        float draw = smoothstep(0.0, 2.0, t);
+        float sweep = fract(atan2(c.y, c.x) / 6.2831853 + 0.25);
+        float reveal = smoothstep(sweep - 0.02, sweep, t / 1.6);
+        float pulse = 0.8 + 0.2 * sin(t * 2.6);
+        float m = mandala(c, t, 3.0) * reveal * pulse;
+        float2 s1 = (float2(0.16, 0.12) - 0.5) * asp / fit, s2 = (float2(0.86, 0.88) - 0.5) * asp / fit;
+        float sm = 0.45 * mandala((c - s1) * 2.6, -t * 1.3, 8.0) + 0.45 * mandala((c - s2) * 2.2, -t, 5.0);
+        m += sm * draw;
+
+        // A warm glow behind the rings, and fire-lit edges.
+        float glow = exp(-sq((r - 0.4) / 0.14)) * 0.16 * draw;
+        float fl = fbm(c * 3.0 + float2(0.0, -t * 0.7));
+        float edgeFire = smoothstep(0.55, 1.1, e + (fl - 0.5) * 0.5) * (0.6 + 0.6 * fl) * grow;
+
+        // Sparks thrown off the turning ring, flying out with a short streak.
+        float sparks = 0.0;
+        for (int k = 0; k < 44; k++) {
+            float h = hash(float2(float(k), 29.0));
+            float life = fract(t * (0.35 + 0.4 * h) + hash(float2(float(k), 3.0)));
+            float a0 = h * 6.2831853 + t * 0.7;
+            float2 dir = float2(cos(a0 + 0.9), sin(a0 + 0.9)) * 0.55 + float2(cos(a0), sin(a0)) * 0.9 + float2(0.0, 0.25 * life);
+            float2 sp = float2(cos(a0), sin(a0)) * 0.46 + dir * life * 0.55;
+            float dd = segDist(c, sp, sp - normalize(dir) * (0.025 + 0.05 * (1.0 - life)));
+            sparks += exp(-dd * dd * 90000.0) * (1.0 - life) * 1.3 + exp(-dd * dd * 2500.0) * (1.0 - life) * 0.12;
+        }
+        sparks *= smoothstep(0.3, 1.6, t);
+
+        float3 orange = float3(1.0, 0.5, 0.06), gold = float3(1.0, 0.82, 0.32), ember = float3(0.85, 0.2, 0.02);
+        float3 fcol = mix(float3(0.12, 0.03, 0.0), ember, smoothstep(0.0, 0.5, edgeFire));
+        fcol = mix(fcol, orange, smoothstep(0.5, 1.0, edgeFire));
+        float fireA = saturate(edgeFire) * 0.85;
+        float3 lineCol = mix(orange, gold, saturate(m * 0.5)) * 1.1;
+        float lines = saturate(m + glow + sparks);
+
+        if (u.live > 0.5) {
+            float sw = 0.05 * grow * exp(-r * 3.0) * sin(t * 0.6);
+            float3 base = scr(s, uv + sw * float2(c.y, -c.x));
+            float lum = dot(base, float3(0.3, 0.59, 0.11));
+            base = mix(base, lum * float3(1.0, 0.72, 0.4), 0.7 * grow);
+            return outLive(saturate(mix(base, fcol, fireA) + lineCol * lines + gold * sparks * 0.3), max(grow, fireA), u);
+        }
+        float shade = smoothstep(0.3, 1.1, e) * 0.5 * grow;
+        float a = max(fireA, shade);
+        float3 col = mix(float3(0.07, 0.02, 0.0), fcol, fireA / max(a, 1e-3));
+        float3 lit = mix(col, lineCol, lines / max(a + lines, 1e-3));
+        return out(lit, a + lines, u);
+    }
+
+
     // Frozen: looking through a thick, uneven sheet of ice (in the style of
     // No Man's Sky's freezing storms). Icy cyan tint, smeared refraction,
     // a soft snowy rim and tiny ice specks.
@@ -703,6 +896,8 @@ final class ShaderEffectView: MTKView, MTKViewDelegate {
             case .lightsOut: name = "lightsout"
             case .glitch: name = "glitch"
             case .darkMagic: name = "darkmagic"
+            case .chaosMagic: name = "chaosmagic"
+            case .sorcererMagic: name = "sorcerermagic"
             default: name = "damaged"
             }
             let d = MTLRenderPipelineDescriptor()

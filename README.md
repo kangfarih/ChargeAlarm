@@ -14,7 +14,7 @@
 - **Charged alert** when the charger is connected and the battery reaches your level (default 80%)
 - **Low battery alert** when you are on battery and drop to your level (default 20%)
 - Popup window, alarm sound and notification, each switched on or off per alert
-- Full-screen effects (beta): Danger siren, Radiation, Frozen, Damaged, Old machine, Power overload, Water filling, Lights out, Glitch, Dark magic and Robot visitor. Drawn with Metal shaders; clicks pass through. Optionally bends the real screen (needs Screen Recording permission)
+- Full-screen effects (beta): Danger siren, Radiation, Frozen, Damaged, Old machine, Power overload, Water filling, Lights out, Glitch, Dark magic, Chaos magic, Sorcerer magic and Robot visitor. Drawn with Metal shaders; clicks pass through. Optionally bends the real screen (needs Screen Recording permission)
 - Both alerts on one tab: each settings section is shared, or switched to "Separate" to set it per alert
 - Custom title and message, with `{percent}` and `{level}` placeholders
 - Popup size (standard, large, full screen), position and color

@@ -121,7 +121,7 @@ class AlarmActivity : ComponentActivity() {
             // Keeps the white text readable on bright effects such as Frozen.
             if (config.effect != null) Box(Modifier.fillMaxSize().background(Color(0x40000000)))
             // The rune circle sits behind the text, so dim the middle to keep it readable.
-            if (config.effect == ScreenEffect.DARK_MAGIC) {
+            if (config.effect in listOf(ScreenEffect.DARK_MAGIC, ScreenEffect.CHAOS_MAGIC, ScreenEffect.SORCERER_MAGIC)) {
                 Box(
                     Modifier.fillMaxSize()
                         .background(Brush.radialGradient(listOf(Color(0xB0000000), Color.Transparent)))

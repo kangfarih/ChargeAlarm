@@ -12,6 +12,8 @@ enum ScreenEffect: String, Codable, CaseIterable, Identifiable {
     case lightsOut = "Lights out"
     case glitch = "Glitch"
     case darkMagic = "Dark magic"
+    case chaosMagic = "Chaos magic"
+    case sorcererMagic = "Sorcerer magic"
     case robot = "Robot visitor"
     var id: String { rawValue }
 }
@@ -50,6 +52,8 @@ enum EffectPainter {
         let color: Color
         switch f.effect {
         case .radiation, .darkMagic: color = .green
+        case .chaosMagic: color = Color(red: 0.9, green: 0.1, blue: 0.2)
+        case .sorcererMagic: color = .orange
         case .frozen, .water: color = .cyan
         case .overload: color = Color(red: 0.6, green: 0.8, blue: 1)
         case .lightsOut, .oldTV: color = .black

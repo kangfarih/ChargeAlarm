@@ -26,7 +26,7 @@ class BatteryFacts(
     /** Said under the percent, such as "Charging". */
     val status: String,
     /** The few worth showing on Home. */
-    val short: List<String>,
+    val short: List<Pair<String, String>>,
     /** Everything reported, as name and value. */
     val all: List<Pair<String, String>>,
 )
@@ -75,7 +75,8 @@ fun batteryFacts(context: Context, intent: Intent): BatteryFacts {
     return BatteryFacts(
         status,
         listOfNotNull(
-            untilFull?.let { "Full in $it" }, temperature, health?.let { "Health: $it" }, cycles?.let { "$it cycles" },
+            untilFull?.let { it to "Until full" }, temperature?.let { it to "Temperature" },
+            health?.let { it to "Health" }, cycles?.let { "$it" to "Cycles" },
         ),
         listOf(
             "Status" to status, "Time until full" to untilFull, "Charger" to charger, "Temperature" to temperature,

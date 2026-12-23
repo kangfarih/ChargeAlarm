@@ -13,6 +13,7 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.provider.Settings
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 
@@ -67,11 +68,20 @@ class MonitorService : Service() {
             }
             TEST -> intent.getStringExtra(KIND)?.let { name ->
                 val kind = AlertKind.valueOf(name)
-                val level = store.settings[kind].level
-                store.runtime = store.runtime.copy(active = Active(kind, isTest = true, percent = level))
-                ring(kind, level)
+                val trial = if (intent.hasExtra(EFFECT)) Trial(
+                    ScreenEffect.entries.firstOrNull { it.name == intent.getStringExtra(EFFECT) },
+                    intent.getFloatExtra(SPEED, 1f), intent.getFloatExtra(INTENSITY, 1f),
+                ) else null
+                val active = Active(kind, isTest = true, percent = store.settings[kind].level, trial)
+                store.runtime = store.runtime.copy(active = active)
+                ring(active)
+                // Without the overlay a phone in use shows only a banner. A test should show the look too.
+                val config = store.settings.ringing(active)
+                if (config.fullScreen && (config.effect == null || !Settings.canDrawOverlays(this))) {
+                    startActivity(Intent(this, AlarmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
             }
-            REPEAT -> store.runtime.active?.let { ring(it.kind, it.percent) }
+            REPEAT -> store.runtime.active?.let(::ring)
         }
         return START_STICKY
     }
@@ -93,16 +103,16 @@ class MonitorService : Service() {
         val (decision, runtime) = AlertEngine.decide(battery, store.settings, store.runtime, System.currentTimeMillis())
         if (runtime != store.runtime) store.runtime = runtime
         when (decision) {
-            is Decision.Fire -> ring(decision.kind, decision.percent)
+            is Decision.Fire -> runtime.active?.let(::ring)
             Decision.Dismiss -> dismiss()
             Decision.None -> Unit
         }
     }
 
-    private fun ring(kind: AlertKind, percent: Int) {
+    private fun ring(active: Active) {
         val settings = store.settings
-        val config = settings[kind]
-        alarm.start(kind, percent, config, settings.snoozeMinutes)
+        val config = settings.ringing(active)
+        alarm.start(active.kind, active.percent, config, settings.snoozeMinutes)
         cancel(REPEAT)
         if (config.repeatMinutes > 0) schedule(REPEAT, System.currentTimeMillis() + config.repeatMinutes * 60_000L)
     }
@@ -160,6 +170,9 @@ class MonitorService : Service() {
         const val TEST = "test"
         const val REPEAT = "repeat"
         const val KIND = "kind"
+        private const val EFFECT = "effect"
+        private const val SPEED = "speed"
+        private const val INTENSITY = "intensity"
         private const val CHANNEL = "monitor"
         private const val ID = 1
 
@@ -167,6 +180,15 @@ class MonitorService : Service() {
             val intent = Intent(context, MonitorService::class.java).setAction(action)
             if (kind != null) intent.putExtra(KIND, kind.name)
             context.startForegroundService(intent)
+        }
+
+        /** Rings [kind] for real with an effect that is not saved, so it can be tried first. */
+        fun test(context: Context, kind: AlertKind, trial: Trial) {
+            context.startForegroundService(
+                Intent(context, MonitorService::class.java).setAction(TEST).putExtra(KIND, kind.name)
+                    .putExtra(EFFECT, trial.effect?.name ?: "")
+                    .putExtra(SPEED, trial.speed).putExtra(INTENSITY, trial.intensity)
+            )
         }
 
         fun pending(context: Context, action: String, code: Int): PendingIntent =

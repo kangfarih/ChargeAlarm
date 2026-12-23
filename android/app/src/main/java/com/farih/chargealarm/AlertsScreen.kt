@@ -23,7 +23,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -155,7 +154,7 @@ private fun AlertCard(kind: AlertKind, config: AlertConfig, onChange: (AlertConf
             )
         }
         val range = kind.levels
-        Slider(
+        SlimSlider(
             value = config.level.toFloat(),
             enabled = config.enabled,
             valueRange = range.first.toFloat()..range.last.toFloat(),
@@ -166,13 +165,10 @@ private fun AlertCard(kind: AlertKind, config: AlertConfig, onChange: (AlertConf
             },
             modifier = Modifier.semantics { contentDescription = "${kind.label} level" },
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(
-                enabled = config.hasOutput,
-                onClick = { MonitorService.start(context, MonitorService.TEST, kind) },
-            ) { Text("Test alarm") }
-            TextButton(onClick = { AlarmActivity.preview(context, kind) }) { Text("Preview look") }
-        }
+        FilledTonalButton(
+            enabled = config.hasOutput,
+            onClick = { MonitorService.start(context, MonitorService.TEST, kind) },
+        ) { Text("Test alarm") }
     }
 }
 
@@ -228,7 +224,6 @@ private fun SectionRows(
                     )
                 }
             }
-            TextButton(onClick = { AlarmActivity.preview(context, kind) }) { Text("Preview look") }
             val overlay = remember(resumes) { phoneAccess(context).first { it.id == Access.OVERLAY } }
             if (config.effect != null && !overlay.allowed) {
                 Text(

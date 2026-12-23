@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -19,7 +22,7 @@ private const val PRIVACY_POLICY = "https://github.com/kangfarih/ChargeAlarm/blo
 
 /** What is not about one alert: snooze length, phone permissions, and the app itself. */
 @Composable
-fun SettingsScreen(store: Store, resumes: Int) {
+fun SettingsScreen(store: Store, resumes: Int, theme: ThemeMode, onTheme: (ThemeMode) -> Unit) {
     val context = LocalContext.current
     val (settings, update) = rememberSettings(store)
 
@@ -28,6 +31,16 @@ fun SettingsScreen(store: Store, resumes: Int) {
             ChoiceRow("Snooze for", "${settings.snoozeMinutes} minutes", listOf(5, 10, 15, 30, 60).map {
                 "$it minutes" to { update(settings.copy(snoozeMinutes = it)) }
             })
+        }
+
+        GroupTitle("Theme")
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            ThemeMode.entries.forEachIndexed { index, mode ->
+                SegmentedButton(
+                    selected = mode == theme, onClick = { onTheme(mode) },
+                    shape = SegmentedButtonDefaults.itemShape(index, ThemeMode.entries.size),
+                ) { Text(mode.label) }
+            }
         }
 
         GroupTitle("Phone permissions")

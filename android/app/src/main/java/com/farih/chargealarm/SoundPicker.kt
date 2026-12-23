@@ -11,7 +11,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -86,7 +85,7 @@ fun SoundRows(config: AlertConfig, onChange: (AlertConfig) -> Unit) {
         TextButton(onClick = { chooseFile.launch(arrayOf("audio/*")) }) { Text("Choose file…") }
     }
     Text("Volume (of the phone's alarm volume)")
-    Slider(
+    SlimSlider(
         value = config.volume, valueRange = 0.1f..1f,
         onValueChange = {
             player?.setVolume(it, it)

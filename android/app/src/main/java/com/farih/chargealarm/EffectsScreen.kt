@@ -17,9 +17,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
@@ -37,6 +39,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -46,10 +49,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -62,14 +65,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
+import androidx.compose.ui.unit.sp
+import kotlin.math.abs
 
 private val CATEGORY_ORDER = listOf("Magic", "Weather", "Alert", "Retro")
 
@@ -77,7 +88,7 @@ private const val NONE = "NONE"      // the "No effect" card; every other card i
 
 private enum class Target(val label: String, val kinds: List<AlertKind>) {
     CHARGED("Charged", listOf(AlertKind.FULL)),
-    LOW("Low battery", listOf(AlertKind.LOW)),
+    LOW("Low", listOf(AlertKind.LOW)),
     BOTH("Both", AlertKind.entries),
 }
 
@@ -145,7 +156,7 @@ private fun EffectGrid(
         GridCells.Fixed(2),
         topInsets.fillMaxSize(),
         state,
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -174,28 +185,29 @@ private fun EffectGrid(
                 }
             }
         }
-        if (filter == "All") item { EffectCard(null, settings) { onOpen(NONE) } }
-        items(list) { effect -> EffectCard(effect, settings) { onOpen(effect.name) } }
+        val kind = choosing ?: AlertKind.FULL
+        if (filter == "All") item { EffectCard(null, settings, kind) { onOpen(NONE) } }
+        items(list) { effect -> EffectCard(effect, settings, kind) { onOpen(effect.name) } }
     }
 }
 
 @Composable
-private fun EffectCard(effect: ScreenEffect?, settings: AppSettings, onClick: () -> Unit) {
+private fun EffectCard(effect: ScreenEffect?, settings: AppSettings, kind: AlertKind, onClick: () -> Unit) {
     // The alerts that use this effect right now.
     val using = AlertKind.entries.filter { settings[it].effect == effect }
     // The picture is the card: nothing around it competes with the effect.
     Column(Modifier.clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick)) {
         Box(Modifier.clip(RoundedCornerShape(24.dp))) {
-            EffectPicture(effect, Modifier.fillMaxWidth().aspectRatio(0.8f))
+            MiniAlarm(effect, settings[kind], Modifier.fillMaxWidth().aspectRatio(0.62f))
             Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (kind in using) {
-                    val low = kind == AlertKind.LOW
+                for (user in using) {
+                    val low = user == AlertKind.LOW
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = if (low) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer,
                     ) {
                         Text(
-                            kind.label, Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            user.label, Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             style = MaterialTheme.typography.labelMedium,
                         )
                     }
@@ -206,6 +218,38 @@ private fun EffectCard(effect: ScreenEffect?, settings: AppSettings, onClick: ()
             effect?.title ?: "No effect", Modifier.padding(start = 6.dp, top = 8.dp, bottom = 10.dp),
             style = MaterialTheme.typography.titleSmall, maxLines = 1,
         )
+    }
+}
+
+/** A still, small copy of [AlarmFace]: what the screen looks like when this effect rings. */
+@Composable
+private fun MiniAlarm(effect: ScreenEffect?, config: AlertConfig, modifier: Modifier) {
+    val shadow = TextStyle(shadow = Shadow(Color(0xB0000000), Offset(0f, 1f), 8f))
+    // Only a picture of an alarm, so a screen reader gets the card's name and not these words.
+    Box(modifier.background(Color(config.color)).clearAndSetSemantics {}) {
+        if (effect != null) {
+            EffectPicture(effect, Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().background(Color(0x30000000)))
+            if (effect.dimCenter) {
+                Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0x90000000), Color.Transparent))))
+            }
+        }
+        Column(
+            Modifier.align(Alignment.Center).padding(horizontal = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("${config.level}%", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Light, style = shadow)
+            Text(
+                config.filled(config.title, config.level), color = Color.White, fontSize = 12.sp, lineHeight = 15.sp,
+                fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, style = shadow,
+            )
+        }
+        // Stand-ins for Snooze and Stop.
+        Column(Modifier.align(Alignment.BottomCenter).padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            for (color in listOf(Color.White, Color(0x73000000))) {
+                Box(Modifier.fillMaxWidth().height(16.dp).background(color, CircleShape))
+            }
+        }
     }
 }
 
@@ -235,6 +279,7 @@ private fun EffectDetail(
     onUse: (List<AlertKind>, Float, Float) -> Unit,
     onBack: () -> Unit,
 ) {
+    val context = LocalContext.current
     val shared = Section.LOOK !in settings.separate
     // Start on the alerts that already use this effect, so "Use" does not change another one by surprise.
     var picked by rememberSaveable(effect) {
@@ -252,54 +297,77 @@ private fun EffectDetail(
     val intensity = newIntensity ?: saved?.intensity ?: 1f
     val config = settings[kind].copy(effect = effect, speed = speed, intensity = intensity)
 
-    Column(topInsets.fillMaxSize().verticalScroll(rememberScrollState())) {
+    Column(topInsets.fillMaxSize()) {
         Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
             Text(effect?.title ?: "No effect", style = MaterialTheme.typography.titleLarge)
         }
-        // The same screen the alarm shows, so what you see here is what rings.
-        Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(400.dp).clip(RoundedCornerShape(28.dp))) {
-            AlarmFace(
-                config, kind, settings[kind].level, settings.snoozeMinutes,
-                onSnooze = {}, onStop = {}, compact = true,
-            )
-        }
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                if (effect == null) "A plain colour screen" else "${effect.category} effect",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (effect != null) {
-                SliderRow("Speed", speed, 0.2f..3f) { newSpeed = (it * 20).roundToInt() / 20f }
-                SliderRow("Intensity", intensity, 0.2f..1f) { newIntensity = (it * 20).roundToInt() / 20f }
-            }
-            Text(
-                if (shared) "Both alerts share one look" else "Use for", Modifier.padding(top = 8.dp),
-                style = MaterialTheme.typography.labelLarge,
-            )
-            if (!shared) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                Target.entries.forEachIndexed { index, item ->
-                    SegmentedButton(
-                        selected = item == target, onClick = { picked = item },
-                        shape = SegmentedButtonDefaults.itemShape(index, Target.entries.size),
-                    ) { Text(item.label) }
+        BoxWithConstraints(Modifier.weight(1f)) {
+            // The preview takes what the choices below it leave, so most phones need no scrolling here.
+            val previewHeight = (maxHeight - if (effect == null) 16.dp else 136.dp).coerceAtLeast(300.dp)
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+                // The same screen the alarm shows, so what you see here is what rings.
+                Box(Modifier.fillMaxWidth().height(previewHeight).clip(RoundedCornerShape(28.dp))) {
+                    AlarmFace(
+                        config, kind, settings[kind].level, settings.snoozeMinutes,
+                        onSnooze = {}, onStop = {}, compact = true,
+                    )
+                }
+                if (effect != null) {
+                    Spacer(Modifier.height(12.dp))
+                    PresetRow("Speed", SPEEDS, speed) { newSpeed = it }
+                    PresetRow("Intensity", INTENSITIES, intensity) { newIntensity = it }
                 }
             }
-            Button(
-                onClick = { onUse(target.kinds, speed, intensity) },
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(52.dp),
-            ) { Text("Use this effect") }
+        }
+        // Always in reach, however long the page above gets.
+        Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)) {
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (shared) {
+                    Text("Both alerts share one look", style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    Text("Use for", style = MaterialTheme.typography.labelLarge)
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        Target.entries.forEachIndexed { index, item ->
+                            SegmentedButton(
+                                selected = item == target, onClick = { picked = item },
+                                shape = SegmentedButtonDefaults.itemShape(index, Target.entries.size),
+                            ) { Text(item.label) }
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // Rings for real with what is on screen now, without saving it.
+                    OutlinedButton(
+                        onClick = { MonitorService.test(context, kind, Trial(effect, speed, intensity)) },
+                        modifier = Modifier.height(48.dp),
+                    ) { Text("Test") }
+                    Button(
+                        onClick = { onUse(target.kinds, speed, intensity) },
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    ) { Text("Use this effect") }
+                }
+            }
         }
     }
 }
 
+private val SPEEDS = listOf("Slow" to 0.5f, "Normal" to 1f, "Fast" to 2f)
+private val INTENSITIES = listOf("Soft" to 0.4f, "Medium" to 0.7f, "Full" to 1f)
+
+/** A few named choices. A saved value between two of them shows as the nearest, and stays until one is tapped. */
 @Composable
-private fun SliderRow(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
-    Column {
-        Row(Modifier.fillMaxWidth()) {
-            Text(label, Modifier.weight(1f))
-            Text("${(value * 100).roundToInt()}%", color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun PresetRow(label: String, choices: List<Pair<String, Float>>, value: Float, onChange: (Float) -> Unit) {
+    val nearest = choices.minBy { abs(it.second - value) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (choice in choices) {
+                FilterChip(
+                    selected = choice == nearest, onClick = { onChange(choice.second) }, label = { Text(choice.first) },
+                    modifier = Modifier.semantics { contentDescription = "$label ${choice.first}" },
+                )
+            }
         }
-        Slider(value, onChange, valueRange = range, modifier = Modifier.semantics { contentDescription = label })
     }
 }

@@ -84,9 +84,18 @@ data class AppSettings(
         val other = if (kind == AlertKind.FULL) AlertKind.LOW else AlertKind.FULL
         return if (Section.LOOK in separate) next else next.with(other, next[other].adopt(Section.LOOK, config))
     }
+
+    /** What an alarm that is ringing should use: the saved alert, with the effect being tried if there is one. */
+    fun ringing(active: Active): AlertConfig = this[active.kind].let { saved ->
+        val trial = active.trial ?: return saved
+        saved.copy(effect = trial.effect, speed = trial.speed, intensity = trial.intensity, fullScreen = true)
+    }
 }
 
-data class Active(val kind: AlertKind, val isTest: Boolean, val percent: Int)
+/** An effect being tried from its page, not saved to the alert. */
+data class Trial(val effect: ScreenEffect?, val speed: Float, val intensity: Float)
+
+data class Active(val kind: AlertKind, val isTest: Boolean, val percent: Int, val trial: Trial? = null)
 
 data class Runtime(
     val snoozedUntil: Map<AlertKind, Long> = emptyMap(),

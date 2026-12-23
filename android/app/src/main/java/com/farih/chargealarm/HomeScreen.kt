@@ -32,7 +32,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,6 +58,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlin.math.cos
@@ -169,14 +169,14 @@ private fun Gauge(battery: BatteryState?, status: String, settings: AppSettings,
             Modifier.size(272.dp, 236.dp).clip(RoundedCornerShape(48.dp))
                 .clickable(enabled = battery != null, onClickLabel = "Battery details", onClick = onClick)
         ) {
-            val stroke = Stroke(22.dp.toPx(), cap = StrokeCap.Round)
-            val radius = size.width / 2 - 30.dp.toPx()      // leaves room for the level numbers outside
+            val stroke = Stroke(10.dp.toPx(), cap = StrokeCap.Round)
+            val radius = size.width / 2 - 26.dp.toPx()      // leaves room for the level numbers outside
             val middle = Offset(size.width / 2, size.width / 2)
             val corner = middle - Offset(radius, radius)
             val arc = Size(radius * 2, radius * 2)
             fun angle(at: Float) = 135f + at * 2.7f
             // Space between the parts: the round end of each side, and a small gap.
-            val end = Math.toDegrees((stroke.width / 2 / radius).toDouble()).toFloat() + 1.2f
+            val end = Math.toDegrees((stroke.width / 2 / radius).toDouble()).toFloat() + 0.9f
             // Three parts: where the low alert rings, the quiet middle, and where the charged alert rings.
             val parts = listOf(
                 Triple(0, low, colors.tertiaryContainer), Triple(low, full, colors.surfaceContainerHighest),
@@ -194,7 +194,7 @@ private fun Gauge(battery: BatteryState?, status: String, settings: AppSettings,
                 if (at == 0 || at == 100) continue
                 val turn = Math.toRadians(angle(at.toFloat()).toDouble())
                 val text = measurer.measure("$at", labels)
-                val spot = middle + Offset(cos(turn).toFloat(), sin(turn).toFloat()) * (radius + 22.dp.toPx())
+                val spot = middle + Offset(cos(turn).toFloat(), sin(turn).toFloat()) * (radius + 17.dp.toPx())
                 drawText(text, topLeft = spot - Offset(text.size.width / 2f, text.size.height / 2f))
             }
         }
@@ -209,18 +209,20 @@ private fun Gauge(battery: BatteryState?, status: String, settings: AppSettings,
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FactsRow(facts: BatteryFacts, onClick: () -> Unit) {
+    if (facts.short.isEmpty()) return
+    // Wraps to a second line when large text leaves no room.
     FlowRow(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = "Battery details", onClick = onClick)
+            .padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly, verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        for (fact in facts.short + "Details") {
-            val link = fact == "Details"
-            Surface(
-                onClick, shape = RoundedCornerShape(12.dp),
-                color = if (link) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-            ) {
-                Text(fact, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge)
+        for ((value, name) in facts.short) {
+            Column(Modifier.padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(value, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                Text(
+                    name, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

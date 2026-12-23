@@ -1,6 +1,5 @@
 package com.farih.chargealarm
 
-import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Build
@@ -15,16 +14,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 
-/** The full-screen alarm, shown over the lock screen. Also used to preview an alert's look. */
+/** The full-screen alarm, shown over the lock screen. */
 class AlarmActivity : ComponentActivity() {
-    private data class Shown(val kind: AlertKind, val percent: Int, val preview: Boolean)
-
     private lateinit var store: Store
-    private var shown by mutableStateOf<Shown?>(null)
+    private var shown by mutableStateOf<Active?>(null)
 
     // Kept in a field: SharedPreferences holds listeners only weakly.
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        if (shown?.preview == false && store.runtime.active == null) finish()
+        if (shown != null && store.runtime.active == null) finish()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,15 +51,9 @@ class AlarmActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        val preview = intent.getStringExtra(PREVIEW)?.let(AlertKind::valueOf)
-        val active = store.runtime.active
-        shown = when {
-            preview != null -> Shown(preview, store.settings[preview].level, true)
-            active != null -> Shown(active.kind, active.percent, false)
-            else -> return finish()
-        }
+        shown = store.runtime.active ?: return finish()
         AlarmOverlay.screenShowing = true
-        if (preview == null) AlarmOverlay.hide()
+        AlarmOverlay.hide()
     }
 
     override fun onPause() {
@@ -76,19 +67,12 @@ class AlarmActivity : ComponentActivity() {
     }
 
     @androidx.compose.runtime.Composable
-    private fun Screen(state: Shown) {
+    private fun Screen(active: Active) {
         val settings = store.settings
-        // A preview looks exactly like the alarm; its buttons just close it.
-        val snooze = if (state.preview) ({ finish() }) else ({ MonitorService.start(this@AlarmActivity, MonitorService.SNOOZE) })
-        val stop = if (state.preview) ({ finish() }) else ({ MonitorService.start(this@AlarmActivity, MonitorService.STOP) })
-        AlarmFace(settings[state.kind], state.kind, state.percent, settings.snoozeMinutes, snooze, stop)
-    }
-
-    companion object {
-        private const val PREVIEW = "preview"
-
-        fun preview(context: Context, kind: AlertKind) {
-            context.startActivity(Intent(context, AlarmActivity::class.java).putExtra(PREVIEW, kind.name))
-        }
+        AlarmFace(
+            settings.ringing(active), active.kind, active.percent, settings.snoozeMinutes,
+            onSnooze = { MonitorService.start(this, MonitorService.SNOOZE) },
+            onStop = { MonitorService.start(this, MonitorService.STOP) },
+        )
     }
 }

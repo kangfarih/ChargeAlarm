@@ -1,4 +1,4 @@
-// Puts a see-through effect picture over a dark backdrop and saves it as a small JPEG.
+// Saves a rendered effect picture as a small JPEG of the given height.
 //   flatten <in.png> <out.jpg> <height>      (used by tools/effects/thumbs.mjs)
 import AppKit
 
@@ -9,8 +9,6 @@ guard a.count == 4, let height = Int(a[3]), let image = NSImage(contentsOfFile: 
 let width = cg.width * height / cg.height
 let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-ctx.setFillColor(CGColor(red: 0.09, green: 0.10, blue: 0.13, alpha: 1))
-ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
 ctx.interpolationQuality = .high
 ctx.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
 let rep = NSBitmapImageRep(cgImage: ctx.makeImage()!)

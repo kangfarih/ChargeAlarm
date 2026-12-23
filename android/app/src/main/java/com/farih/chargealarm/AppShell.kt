@@ -2,23 +2,29 @@ package com.farih.chargealarm
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,17 +33,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 
-private enum class Tab(val label: String, val icon: ImageVector) {
-    HOME("Home", Icons.Filled.Home), EFFECTS("Effects", Icons.Filled.Star),
-    ALERTS("Alerts", Icons.Filled.Notifications), SETTINGS("Settings", Icons.Filled.Settings)
+private enum class Tab(val label: String, val icon: LineIcon) {
+    HOME("Home", LineIcon.Home), EFFECTS("Effects", LineIcon.Effects),
+    ALERTS("Alerts", LineIcon.Alerts), SETTINGS("Settings", LineIcon.Settings)
 }
 
 /** The bottom bar and the tab it shows. Each tab reads the saved settings when it opens. */
 @Composable
-fun AppShell(store: Store, resumes: Int, updates: UpdateChecker) {
+fun AppShell(store: Store, resumes: Int, updates: UpdateChecker, theme: ThemeMode, onTheme: (ThemeMode) -> Unit) {
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     // Keeps each tab's scroll position and filter while the other one is showing.
     val tabs = rememberSaveableStateHolder()
@@ -63,16 +71,7 @@ fun AppShell(store: Store, resumes: Int, updates: UpdateChecker) {
         // Each screen pads itself for the status bar; the bar below handles the navigation bar.
         contentWindowInsets = WindowInsets(0),
         bottomBar = {
-            NavigationBar {
-                for (item in Tab.entries) {
-                    NavigationBarItem(
-                        selected = tab == item,
-                        onClick = { if (item != tab) leave(item) },
-                        icon = { Icon(item.icon, contentDescription = null) },
-                        label = { Text(item.label) },
-                    )
-                }
-            }
+            BottomBar(tab) { if (it != tab) leave(it) }
         },
     ) { padding ->
         // imePadding keeps the text field being edited above the keyboard.
@@ -87,8 +86,31 @@ fun AppShell(store: Store, resumes: Int, updates: UpdateChecker) {
                         Tab.HOME -> HomeScreen(store, resumes, updates, ::choose) { leave(Tab.ALERTS) }
                         Tab.EFFECTS -> EffectsScreen(store, picking) { leave(returnTo) }
                         Tab.ALERTS -> AlertsScreen(store, resumes, ::choose)
-                        Tab.SETTINGS -> SettingsScreen(store, resumes)
+                        Tab.SETTINGS -> SettingsScreen(store, resumes, theme, onTheme)
                     }
+                }
+            }
+        }
+    }
+}
+
+/** A slim bar: a thin line on top, and the selected tab shown by colour alone. */
+@Composable
+private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.background(colors.surface)) {
+        HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant)
+        Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).selectableGroup()) {
+            for (tab in Tab.entries) {
+                val on = tab == selected
+                val color by animateColorAsState(if (on) colors.primary else colors.onSurfaceVariant, label = "tab")
+                Column(
+                    Modifier.weight(1f).heightIn(min = 60.dp).selectable(on, role = Role.Tab) { onSelect(tab) }.padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+                ) {
+                    Icon(if (on) tab.icon.selected else tab.icon.normal, contentDescription = null, tint = color)
+                    Text(tab.label, color = color, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 }
             }
         }

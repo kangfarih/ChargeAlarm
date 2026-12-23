@@ -52,10 +52,14 @@ fun AlertsScreen(store: Store, resumes: Int, onChooseEffect: (AlertKind) -> Unit
     var expanded by rememberSaveable { mutableStateOf<Section?>(null) }
 
     TabPage("Alerts") {
-        for (kind in AlertKind.entries) {
-            AlertCard(kind, settings[kind]) { update(settings.with(kind, it)) }
+        // Both alerts share one card, so the styles below are in view too.
+        Panel {
+            for (kind in AlertKind.entries) {
+                AlertRows(kind, settings[kind]) { update(settings.with(kind, it)) }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+            SwitchRow("Pause all alerts", settings.paused) { update(settings.copy(paused = it)) }
         }
-        Panel { SwitchRow("Pause all alerts", settings.paused) { update(settings.copy(paused = it)) } }
 
         GroupTitle("Alert style")
         Panel {
@@ -135,19 +139,20 @@ private fun summary(section: Section, settings: AppSettings): String {
 }
 
 @Composable
-private fun AlertCard(kind: AlertKind, config: AlertConfig, onChange: (AlertConfig) -> Unit) {
+private fun AlertRows(kind: AlertKind, config: AlertConfig, onChange: (AlertConfig) -> Unit) {
     val context = LocalContext.current
-    Panel {
+    Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(12.dp).background(Color(config.color), CircleShape))
-            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text("${kind.label} alert", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    if (kind == AlertKind.FULL) "Rings when charged to ${config.level}%"
-                    else "Rings when down to ${config.level}%",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
+            Box(Modifier.size(10.dp).background(Color(config.color), CircleShape))
+            Text(
+                if (kind == AlertKind.FULL) "Charged at ${config.level}%" else "Low at ${config.level}%",
+                Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.titleMedium,
+            )
+            TextButton(
+                enabled = config.hasOutput,
+                onClick = { MonitorService.start(context, MonitorService.TEST, kind) },
+                modifier = Modifier.semantics { contentDescription = "Test ${kind.label} alarm" },
+            ) { Text("Test") }
             Switch(
                 config.enabled, { onChange(config.copy(enabled = it)) },
                 Modifier.semantics { contentDescription = "${kind.label} alert" },
@@ -165,10 +170,6 @@ private fun AlertCard(kind: AlertKind, config: AlertConfig, onChange: (AlertConf
             },
             modifier = Modifier.semantics { contentDescription = "${kind.label} level" },
         )
-        FilledTonalButton(
-            enabled = config.hasOutput,
-            onClick = { MonitorService.start(context, MonitorService.TEST, kind) },
-        ) { Text("Test alarm") }
     }
 }
 

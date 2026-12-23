@@ -57,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -97,7 +98,7 @@ private enum class Target(val label: String, val kinds: List<AlertKind>) {
  * With [choosing], another tab sent the user here to pick one for that alert.
  */
 @Composable
-fun EffectsScreen(store: Store, choosing: AlertKind?, onChosen: () -> Unit) {
+fun EffectsScreen(store: Store, choosing: AlertKind?, onDetail: (Boolean) -> Unit, onChosen: () -> Unit) {
     val context = LocalContext.current
     val (settings, update) = rememberSettings(store)
     var open by rememberSaveable { mutableStateOf<String?>(null) }
@@ -113,6 +114,7 @@ fun EffectsScreen(store: Store, choosing: AlertKind?, onChosen: () -> Unit) {
     }
 
     BackHandler(open != null) { open = null }
+    LaunchedEffect(open) { onDetail(open != null) }
     // An effect grows out of the grid when it opens, and shrinks back into it when it closes.
     AnimatedContent(
         open, label = "effect",

@@ -1,15 +1,9 @@
 package com.farih.chargealarm
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -20,6 +14,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.HorizontalDivider
@@ -28,8 +24,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -37,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
 private enum class Tab(val label: String, val icon: LineIcon) {
     HOME("Home", LineIcon.Home), EFFECTS("Effects", LineIcon.Effects),
@@ -46,24 +46,38 @@ private enum class Tab(val label: String, val icon: LineIcon) {
 /** The bottom bar and the tab it shows. Each tab reads the saved settings when it opens. */
 @Composable
 fun AppShell(store: Store, resumes: Int, updates: UpdateChecker, theme: ThemeMode, onTheme: (ThemeMode) -> Unit) {
-    var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
-    // Keeps each tab's scroll position and filter while the other one is showing.
+    val pager = rememberPagerState { Tab.entries.size }
+    // Follows a swipe as soon as it is past halfway, so the bottom bar keeps up with the finger.
+    val tab = Tab.entries[pager.targetPage]
+    val scope = rememberCoroutineScope()
+    // Keeps each tab's scroll position and filter while another one is showing.
     val tabs = rememberSaveableStateHolder()
     // Set while the user picks an effect for one alert, with the tab to go back to.
     var choosing by rememberSaveable { mutableStateOf<AlertKind?>(null) }
     var returnTo by rememberSaveable { mutableStateOf(Tab.HOME) }
+    // An open effect page has a preview to touch, so swiping is off there.
+    var detailOpen by remember { mutableStateOf(false) }
+
+    fun go(next: Tab) {
+        scope.launch { pager.animateScrollToPage(next.ordinal) }
+    }
 
     fun choose(kind: AlertKind) {
-        returnTo = tab
+        // Read from the pager: a screen may still hold this function from before the tab changed.
+        returnTo = Tab.entries[pager.targetPage]
         choosing = kind
         tabs.removeState(Tab.EFFECTS.name)      // start at the list, not at an effect left open earlier
-        tab = Tab.EFFECTS
+        detailOpen = false
+        go(Tab.EFFECTS)
     }
 
     fun leave(next: Tab) {
         choosing = null
-        tab = next
+        go(next)
     }
+
+    // Swiping away from the list gives up picking an effect for an alert.
+    LaunchedEffect(pager.settledPage) { if (pager.settledPage != Tab.EFFECTS.ordinal) choosing = null }
 
     // Registered before the tab's own handler, so an open effect page closes first.
     BackHandler(tab != Tab.HOME) { leave(if (choosing != null) returnTo else Tab.HOME) }
@@ -75,19 +89,17 @@ fun AppShell(store: Store, resumes: Int, updates: UpdateChecker, theme: ThemeMod
         },
     ) { padding ->
         // imePadding keeps the text field being edited above the keyboard.
-        Box(Modifier.padding(padding).consumeWindowInsets(padding).imePadding()) {
-            // The tab fading out keeps the state it had, so its layout does not jump on the way.
-            AnimatedContent(
-                tab to choosing, contentKey = { it.first }, label = "tab",
-                transitionSpec = { fadeIn(tween(220, delayMillis = 60)) togetherWith fadeOut(tween(90)) },
-            ) { (shown, picking) ->
-                tabs.SaveableStateProvider(shown.name) {
-                    when (shown) {
-                        Tab.HOME -> HomeScreen(store, resumes, updates, ::choose) { leave(Tab.ALERTS) }
-                        Tab.EFFECTS -> EffectsScreen(store, picking) { leave(returnTo) }
-                        Tab.ALERTS -> AlertsScreen(store, resumes, ::choose)
-                        Tab.SETTINGS -> SettingsScreen(store, resumes, theme, onTheme)
-                    }
+        HorizontalPager(
+            pager, Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
+            userScrollEnabled = !(tab == Tab.EFFECTS && detailOpen),
+        ) { page ->
+            val shown = Tab.entries[page]
+            tabs.SaveableStateProvider(shown.name) {
+                when (shown) {
+                    Tab.HOME -> HomeScreen(store, resumes, updates, ::choose) { leave(Tab.ALERTS) }
+                    Tab.EFFECTS -> EffectsScreen(store, choosing, { detailOpen = it }) { leave(returnTo) }
+                    Tab.ALERTS -> AlertsScreen(store, resumes, ::choose)
+                    Tab.SETTINGS -> SettingsScreen(store, resumes, theme, onTheme)
                 }
             }
         }

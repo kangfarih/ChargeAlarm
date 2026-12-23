@@ -15,6 +15,17 @@ import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
 
+private const val SHORT_SOUND_MS = 3_000
+private const val GAP_MS = 1_000L
+
+/** A beep repeated back to back is one long noise, so it pauses between plays. */
+private fun repeatWithGap(player: MediaPlayer) {
+    val handler = Handler(Looper.getMainLooper())
+    player.isLooping = false
+    // start() fails on a player released during the pause, which is how the sound is stopped.
+    player.setOnCompletionListener { handler.postDelayed({ runCatching { it.start() } }, GAP_MS) }
+}
+
 /**
  * A ready-to-start player on the alarm stream. A sound that cannot be opened
  * falls back to a system sound, so the alarm is never silent.
@@ -37,6 +48,7 @@ fun openPlayer(context: Context, soundUri: String?, volume: Float, loop: Boolean
             player.isLooping = loop
             player.setVolume(volume, volume)
             player.prepare()
+            if (loop && player.duration in 1..SHORT_SOUND_MS) repeatWithGap(player)
             return player
         } catch (e: Exception) {
             Log.w("ChargeAlarm", "Cannot play $uri", e)

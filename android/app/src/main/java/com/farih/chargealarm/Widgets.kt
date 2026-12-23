@@ -16,10 +16,13 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -35,7 +38,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 /** The saved settings, and a function that saves a change and tells the monitor about it. */
@@ -59,7 +61,7 @@ fun TabPage(title: String, content: @Composable ColumnScope.() -> Unit) {
             .verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        Text(title, style = MaterialTheme.typography.headlineSmall)
         content()
     }
 }
@@ -98,7 +100,10 @@ fun ChoiceRow(label: String, value: String, choices: List<Pair<String, () -> Uni
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
         Box {
-            TextButton(onClick = { open = true }) { Text("$value ▾") }
+            TextButton(onClick = { open = true }) {
+                Text(value)
+                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null)
+            }
             DropdownMenu(open, onDismissRequest = { open = false }) {
                 for ((name, choose) in choices) {
                     DropdownMenuItem(text = { Text(name) }, onClick = { open = false; choose() })

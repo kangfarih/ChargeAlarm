@@ -136,17 +136,20 @@ To check what the app reads from your battery:
 macos/dist/ChargeAlarm.app/Contents/MacOS/ChargeAlarm --status
 ```
 
-## Android (early, not on the Play Store yet)
+## Android
+
+[Get it on Google Play](https://play.google.com/store/apps/details?id=com.farih.chargealarm). New versions reach the store after Google's review, so it can be behind this repository.
 
 <p>
-  <img src="docs/android-main.jpg" width="240" alt="Android settings screen with battery level and both alerts">
+  <img src="docs/android-main.jpg" width="240" alt="Android Home tab: battery gauge with the alert levels marked, battery facts and both alerts">
+  <img src="docs/android-effects.jpg" width="240" alt="Android Effects tab: a grid of screen effects">
   <img src="docs/android-charged.jpg" width="240" alt="Android full-screen alarm: Unplug your charger, water effect">
   <img src="docs/android-low.jpg" width="240" alt="Android full-screen alarm: Plug in your charger, danger effect">
 </p>
 
 Screenshots from an Android emulator with a simulated battery level.
 
-A first Android version with the two alerts is in `android/`. It rings with the app closed, shows a full-screen alarm when the phone is locked or off (a banner while you are using it), and keeps a small notification while it watches the battery. It has the Mac app's screen effects except Robot visitor: on the full-screen alarm, and, if you allow "Display over other apps", over whatever you are doing (dimmed underneath, touches pass through, with Snooze and Stop at the bottom, until you snooze or stop the alarm). No battery history yet. Checked on an emulator only.
+The Android app is in `android/`, with four tabs: Home (battery facts and both alerts), Effects (browse, preview, and set speed and intensity), Alerts and Settings. It rings with the app closed, shows a full-screen alarm when the phone is locked or off (a banner while you are using it), and keeps a small notification while it watches the battery. It has the Mac app's screen effects except Robot visitor: on the full-screen alarm, and, if you allow "Display over other apps", over whatever you are doing (dimmed underneath, touches pass through, with Snooze and Stop at the bottom, until you snooze or stop the alarm). No battery history yet. Checked on an emulator only.
 
 Build with Android Studio, or from the repository root with its bundled Java:
 

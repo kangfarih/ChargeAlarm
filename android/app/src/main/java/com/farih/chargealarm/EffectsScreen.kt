@@ -3,12 +3,22 @@ package com.farih.chargealarm
 import android.graphics.BitmapFactory
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -17,14 +27,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
@@ -33,8 +42,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,7 +67,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -96,20 +102,29 @@ fun EffectsScreen(store: Store, choosing: AlertKind?, onChosen: () -> Unit) {
     }
 
     BackHandler(open != null) { open = null }
-    val shown = open
-    if (shown != null) {
-        val effect = ScreenEffect.entries.firstOrNull { it.name == shown }
-        EffectDetail(
-            effect, settings, choosing,
-            onUse = { kinds, speed, intensity ->
-                use(kinds, effect, speed, intensity)
-                open = null
-                if (choosing != null) onChosen()
-            },
-            onBack = { open = null },
-        )
-    } else {
-        EffectGrid(grid, settings, choosing, onChosen, filter, { filter = it }, { open = it })
+    // An effect grows out of the grid when it opens, and shrinks back into it when it closes.
+    AnimatedContent(
+        open, label = "effect",
+        transitionSpec = {
+            val opening = targetState != null
+            (fadeIn(tween(240)) + scaleIn(tween(320, easing = FastOutSlowInEasing), if (opening) 0.9f else 1.04f)) togetherWith
+                (fadeOut(tween(140)) + scaleOut(tween(240), if (opening) 1.04f else 0.9f))
+        },
+    ) { shown ->
+        if (shown != null) {
+            val effect = ScreenEffect.entries.firstOrNull { it.name == shown }
+            EffectDetail(
+                effect, settings, choosing,
+                onUse = { kinds, speed, intensity ->
+                    use(kinds, effect, speed, intensity)
+                    open = null
+                    if (choosing != null) onChosen()
+                },
+                onBack = { open = null },
+            )
+        } else {
+            EffectGrid(grid, settings, choosing, onChosen, filter, { filter = it }, { open = it })
+        }
     }
 }
 
@@ -135,8 +150,8 @@ private fun EffectGrid(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Effects", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Effects", style = MaterialTheme.typography.headlineSmall)
                 if (choosing != null) {
                     Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
                         Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -167,31 +182,30 @@ private fun EffectGrid(
 @Composable
 private fun EffectCard(effect: ScreenEffect?, settings: AppSettings, onClick: () -> Unit) {
     // The alerts that use this effect right now.
-    val using = AlertKind.entries.filter { settings[it].effect == effect }.map { it.label }
-    Card(
-        onClick, shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        Box {
-            EffectPicture(effect, Modifier.fillMaxWidth().aspectRatio(0.85f))
-            Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (name in using) {
-                    Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+    val using = AlertKind.entries.filter { settings[it].effect == effect }
+    // The picture is the card: nothing around it competes with the effect.
+    Column(Modifier.clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick)) {
+        Box(Modifier.clip(RoundedCornerShape(24.dp))) {
+            EffectPicture(effect, Modifier.fillMaxWidth().aspectRatio(0.8f))
+            Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (kind in using) {
+                    val low = kind == AlertKind.LOW
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (low) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer,
+                    ) {
                         Text(
-                            name, Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            kind.label, Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelMedium,
                         )
                     }
                 }
             }
         }
-        Column(Modifier.padding(12.dp)) {
-            Text(effect?.title ?: "No effect", style = MaterialTheme.typography.titleSmall, maxLines = 1)
-            Text(
-                effect?.category ?: "Plain colour", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Text(
+            effect?.title ?: "No effect", Modifier.padding(start = 6.dp, top = 8.dp, bottom = 10.dp),
+            style = MaterialTheme.typography.titleSmall, maxLines = 1,
+        )
     }
 }
 
@@ -241,7 +255,7 @@ private fun EffectDetail(
     Column(topInsets.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
-            Text(effect?.title ?: "No effect", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Text(effect?.title ?: "No effect", style = MaterialTheme.typography.titleLarge)
         }
         // The same screen the alarm shows, so what you see here is what rings.
         Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(400.dp).clip(RoundedCornerShape(28.dp))) {
@@ -252,7 +266,7 @@ private fun EffectDetail(
         }
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                if (effect == null) "A plain colour screen" else "${effect.category} · built in",
+                if (effect == null) "A plain colour screen" else "${effect.category} effect",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (effect != null) {

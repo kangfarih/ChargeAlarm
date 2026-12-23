@@ -1,6 +1,11 @@
 package com.farih.chargealarm
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -72,12 +77,18 @@ fun AppShell(store: Store, resumes: Int, updates: UpdateChecker) {
     ) { padding ->
         // imePadding keeps the text field being edited above the keyboard.
         Box(Modifier.padding(padding).consumeWindowInsets(padding).imePadding()) {
-            tabs.SaveableStateProvider(tab.name) {
-                when (tab) {
-                    Tab.HOME -> HomeScreen(store, resumes, updates, ::choose) { leave(Tab.ALERTS) }
-                    Tab.EFFECTS -> EffectsScreen(store, choosing) { leave(returnTo) }
-                    Tab.ALERTS -> AlertsScreen(store, resumes, ::choose)
-                    Tab.SETTINGS -> SettingsScreen(store, resumes)
+            // The tab fading out keeps the state it had, so its layout does not jump on the way.
+            AnimatedContent(
+                tab to choosing, contentKey = { it.first }, label = "tab",
+                transitionSpec = { fadeIn(tween(220, delayMillis = 60)) togetherWith fadeOut(tween(90)) },
+            ) { (shown, picking) ->
+                tabs.SaveableStateProvider(shown.name) {
+                    when (shown) {
+                        Tab.HOME -> HomeScreen(store, resumes, updates, ::choose) { leave(Tab.ALERTS) }
+                        Tab.EFFECTS -> EffectsScreen(store, picking) { leave(returnTo) }
+                        Tab.ALERTS -> AlertsScreen(store, resumes, ::choose)
+                        Tab.SETTINGS -> SettingsScreen(store, resumes)
+                    }
                 }
             }
         }

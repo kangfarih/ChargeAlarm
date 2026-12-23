@@ -5,7 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,15 +20,14 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -36,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,19 +46,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlin.math.cos
+import kotlin.math.min
 import kotlin.math.sin
 
 /** The battery now, what is ringing, and what each alert will do. */
@@ -65,7 +72,7 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     val (settings, update) = rememberSettings(store)
-    var battery by remember { mutableStateOf<BatteryState?>(null) }
+    var battery by remember { mutableStateOf(currentBattery(context)) }
     var facts by remember { mutableStateOf<BatteryFacts?>(null) }
     var details by rememberSaveable { mutableStateOf(false) }
     DisposableEffect(Unit) {
@@ -141,38 +148,59 @@ fun HomeScreen(
 /** The battery now, with marks where the two alerts ring. */
 @Composable
 private fun Gauge(battery: BatteryState?, status: String, settings: AppSettings, onClick: () -> Unit) {
-    val track = MaterialTheme.colorScheme.surfaceContainerHighest
-    val fill = MaterialTheme.colorScheme.primary
-    val mark = MaterialTheme.colorScheme.onSurfaceVariant
-    val sweep by animateFloatAsState((battery?.percent ?: 0) / 100f * 270f, label = "battery")
-    Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+    val colors = MaterialTheme.colorScheme
+    val percent = battery?.percent ?: 0
+    val low = if (settings.low.enabled) settings.low.level else 0
+    val full = if (settings.full.enabled) settings.full.level.coerceAtLeast(low) else 100
+    val fill by animateColorAsState(if (battery != null && percent <= low) colors.tertiary else colors.primary, label = "fill")
+    // Fills up once when the app opens, then only moves with the battery.
+    var opened by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { opened = true }
+    val level by animateFloatAsState(
+        if (opened) percent.toFloat() else 0f, tween(900, easing = FastOutSlowInEasing), label = "battery",
+    )
+    val measurer = rememberTextMeasurer()
+    val labels = MaterialTheme.typography.labelLarge.copy(color = colors.onSurfaceVariant)
+        // Sized to the ring, not to the text setting: there is no room to grow beside it.
+        .copy(fontSize = with(LocalDensity.current) { 14.dp.toSp() })
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Canvas(
-            Modifier.size(196.dp).clip(CircleShape)
+            // Shorter than wide: the ring is open at the bottom.
+            Modifier.size(272.dp, 236.dp).clip(RoundedCornerShape(48.dp))
                 .clickable(enabled = battery != null, onClickLabel = "Battery details", onClick = onClick)
         ) {
-            val stroke = Stroke(14.dp.toPx(), cap = StrokeCap.Round)
-            val corner = Offset(stroke.width / 2, stroke.width / 2)
-            val arc = size.copy(width = size.width - stroke.width, height = size.height - stroke.width)
-            drawArc(track, 135f, 270f, false, corner, arc, style = stroke)
-            drawArc(fill, 135f, sweep, false, corner, arc, style = stroke)
-            val radius = (size.width - stroke.width) / 2
-            for (config in listOf(settings.full, settings.low)) {
-                if (!config.enabled) continue
-                val angle = Math.toRadians(135 + config.level / 100.0 * 270)
-                val direction = Offset(cos(angle).toFloat(), sin(angle).toFloat())
-                drawLine(
-                    mark, center + direction * (radius - 13.dp.toPx()), center + direction * (radius - 21.dp.toPx()),
-                    3.dp.toPx(), StrokeCap.Round,
-                )
+            val stroke = Stroke(22.dp.toPx(), cap = StrokeCap.Round)
+            val radius = size.width / 2 - 30.dp.toPx()      // leaves room for the level numbers outside
+            val middle = Offset(size.width / 2, size.width / 2)
+            val corner = middle - Offset(radius, radius)
+            val arc = Size(radius * 2, radius * 2)
+            fun angle(at: Float) = 135f + at * 2.7f
+            // Space between the parts: the round end of each side, and a small gap.
+            val end = Math.toDegrees((stroke.width / 2 / radius).toDouble()).toFloat() + 1.2f
+            // Three parts: where the low alert rings, the quiet middle, and where the charged alert rings.
+            val parts = listOf(
+                Triple(0, low, colors.tertiaryContainer), Triple(low, full, colors.surfaceContainerHighest),
+                Triple(full, 100, colors.primaryContainer),
+            )
+            for ((from, to, empty) in parts) {
+                if (from == to) continue
+                val start = angle(from.toFloat()) + if (from > 0) end else 0f
+                val stop = angle(to.toFloat()) - if (to < 100) end else 0f
+                drawArc(empty, start, (stop - start).coerceAtLeast(0.1f), false, corner, arc, style = stroke)
+                val filled = min(angle(level), stop)
+                if (level > from && filled > start) drawArc(fill, start, filled - start, false, corner, arc, style = stroke)
+            }
+            for (at in listOf(low, full)) {
+                if (at == 0 || at == 100) continue
+                val turn = Math.toRadians(angle(at.toFloat()).toDouble())
+                val text = measurer.measure("$at", labels)
+                val spot = middle + Offset(cos(turn).toFloat(), sin(turn).toFloat()) * (radius + 22.dp.toPx())
+                drawText(text, topLeft = spot - Offset(text.size.width / 2f, text.size.height / 2f))
             }
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(battery?.let { "${it.percent}%" } ?: "–", fontSize = 48.sp, fontWeight = FontWeight.Light)
-            Text(
-                status,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        Column(Modifier.padding(top = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(battery?.let { "${it.percent}%" } ?: "–", style = MaterialTheme.typography.displayLarge)
+            Text(status, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
         }
     }
 }
@@ -203,7 +231,7 @@ private fun FactsRow(facts: BatteryFacts, onClick: () -> Unit) {
 private fun BatterySheet(battery: BatteryState?, facts: BatteryFacts, onClose: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onClose) {
         Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp).verticalScroll(rememberScrollState())) {
-            Text("Battery details", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Text("Battery details", style = MaterialTheme.typography.titleLarge)
             val level = battery?.let { listOf("Level" to "${it.percent}%") }.orEmpty()
             for ((name, value) in level + facts.all) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 14.dp)) {
@@ -220,31 +248,44 @@ private fun BatterySheet(battery: BatteryState?, facts: BatteryFacts, onClose: (
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AlertSummary(
     kind: AlertKind, config: AlertConfig, onEnabled: (Boolean) -> Unit, onEffect: () -> Unit, onEdit: () -> Unit,
 ) {
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)).background(Color(config.color))) {
-                if (config.effect != null) EffectPicture(config.effect, Modifier.fillMaxSize())
+            // A small copy of the screen that will ring.
+            Box(
+                Modifier.size(84.dp, 124.dp).alpha(if (config.enabled) 1f else 0.4f).clip(RoundedCornerShape(16.dp))
+                    .background(Color(config.color)).clickable(onClickLabel = "Change effect", onClick = onEffect),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (config.effect != null) {
+                    EffectPicture(config.effect, Modifier.fillMaxSize())
+                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
+                }
+                Text("${config.level}%", style = MaterialTheme.typography.titleLarge, color = Color.White)
             }
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text("${kind.label} alert", style = MaterialTheme.typography.titleMedium)
+            Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${kind.label} alert", Modifier.weight(1f).padding(end = 8.dp), style = MaterialTheme.typography.titleMedium)
+                    Switch(config.enabled, onEnabled, Modifier.semantics { contentDescription = "${kind.label} alert" })
+                }
                 Text(
-                    (if (kind == AlertKind.FULL) "Rings when charged to " else "Rings when down to ") + "${config.level}%",
-                    style = MaterialTheme.typography.bodySmall,
+                    if (!config.enabled) "Off"
+                    else (if (kind == AlertKind.FULL) "Rings when charged to " else "Rings when down to ") + "${config.level}%",
+                    style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
-                    config.effect?.title ?: "No effect", style = MaterialTheme.typography.bodySmall,
+                    config.effect?.title ?: "No effect", style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                FlowRow(Modifier.offset(x = (-12).dp)) {
+                    TextButton(onClick = onEffect) { Text("Change effect") }
+                    TextButton(onClick = onEdit) { Text("Edit alert") }
+                }
             }
-            Switch(config.enabled, onEnabled, Modifier.semantics { contentDescription = "${kind.label} alert" })
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(onClick = onEffect) { Text("Change effect") }
-            TextButton(onClick = onEdit) { Text("Edit alert") }
         }
     }
 }

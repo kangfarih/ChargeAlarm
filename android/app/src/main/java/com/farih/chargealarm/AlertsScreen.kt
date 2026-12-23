@@ -1,6 +1,7 @@
 package com.farih.chargealarm
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,8 +13,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -32,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -81,7 +86,11 @@ fun AlertsScreen(store: Store, resumes: Int, onChooseEffect: (AlertKind) -> Unit
                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
                         )
                     }
-                    Text(if (open) "▴" else "▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val turn by animateFloatAsState(if (open) 180f else 0f, label = "arrow")
+                    Icon(
+                        Icons.Filled.KeyboardArrowDown, contentDescription = null, Modifier.rotate(turn),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 AnimatedVisibility(open) {
                     Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

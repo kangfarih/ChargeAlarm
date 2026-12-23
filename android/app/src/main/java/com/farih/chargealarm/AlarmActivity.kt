@@ -129,7 +129,6 @@ class AlarmActivity : ComponentActivity() {
             }
             Column(
                 Modifier.fillMaxSize()
-                    .then(if (state.preview) Modifier.clickable { finish() } else Modifier)
                     .safeDrawingPadding().padding(32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -148,23 +147,22 @@ class AlarmActivity : ComponentActivity() {
                     textAlign = TextAlign.Center, style = shadow,
                 )
                 Spacer(Modifier.weight(1f))
-                if (state.preview) {
-                    Text("Preview. Tap anywhere to close.", color = Color.White, style = shadow)
-                } else {
-                    Button(
-                        onClick = { MonitorService.start(this@AlarmActivity, MonitorService.SNOOZE) },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-                        modifier = Modifier.fillMaxWidth().height(60.dp),
-                    ) { Text("Snooze ${settings.snoozeMinutes} min", fontSize = 18.sp) }
-                    Spacer(Modifier.height(8.dp))
-                    TextButton(
-                        onClick = { MonitorService.start(this@AlarmActivity, MonitorService.STOP) },
-                        colors = ButtonDefaults.textButtonColors(
-                            containerColor = Color(0x59000000), contentColor = Color.White,
-                        ),
-                        modifier = Modifier.fillMaxWidth().height(60.dp),
-                    ) { Text(state.kind.stopTitle, fontSize = 17.sp) }
-                }
+                // A preview looks exactly like the alarm; its buttons just close it.
+                val snooze = if (state.preview) ({ finish() }) else ({ MonitorService.start(this@AlarmActivity, MonitorService.SNOOZE) })
+                val stop = if (state.preview) ({ finish() }) else ({ MonitorService.start(this@AlarmActivity, MonitorService.STOP) })
+                Button(
+                    onClick = snooze,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                    modifier = Modifier.fillMaxWidth().height(60.dp),
+                ) { Text("Snooze ${settings.snoozeMinutes} min", fontSize = 18.sp) }
+                Spacer(Modifier.height(8.dp))
+                TextButton(
+                    onClick = stop,
+                    colors = ButtonDefaults.textButtonColors(
+                        containerColor = Color(0x59000000), contentColor = Color.White,
+                    ),
+                    modifier = Modifier.fillMaxWidth().height(60.dp),
+                ) { Text(state.kind.stopTitle, fontSize = 17.sp) }
             }
         }
     }

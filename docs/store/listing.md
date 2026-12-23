@@ -16,7 +16,8 @@ TWO ALERTS
 • Low battery: rings when the battery drops to your level (default 20%)
 
 MAKE IT YOURS
-• 10 screen effects, such as water filling, danger siren, frozen and glitch
+• 10 screen effects, such as dark magic, water filling, danger siren, frozen and glitch
+• The effect stays until you snooze or stop, even while you use other apps
 • 6 colours
 • Your own alert title and message
 • Choose the alarm sound, volume and how long it rings

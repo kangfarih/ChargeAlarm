@@ -252,8 +252,29 @@ vec4 darkmagic() {
     }
     motes *= smoothstep(0.25, 0.85, e) * grow;
 
+    // Dark orbs, like doom magic: deep green-black spheres of many sizes drifting up,
+    // soft-edged with a faint green rim and a dim highlight, so they read as particles.
+    float tar = 0.0, rim = 0.0, shine = 0.0;
+    for (int l = 0; l < 3; l++) {
+        float sc = 3.0 + float(l) * 2.6;
+        vec2 g = p * sc / fit + vec2(sin(p.y * 3.0 + t * 0.6 + float(l) * 2.0) * 0.25, t * (0.28 + float(l) * 0.16));
+        vec2 cc = floor(g), f = fract(g) - 0.5;
+        vec2 o = (hash2(cc + float(l) * 7.0) - 0.5) * 0.4;
+        float alive = step(0.62 - 0.08 * float(l), hash(cc + 9.1 + float(l)));
+        float rad = 0.12 + 0.17 * hash(cc + 3.7);
+        vec2 q = f - o;
+        float d = length(q);
+        float body = smoothstep(rad, rad * 0.7, d) * (0.55 + 0.4 * hash(cc + 1.3));
+        tar = max(tar, alive * body);
+        rim += alive * exp(-sq((d - rad) / 0.014)) * 0.7;
+        shine += alive * exp(-dot(q - vec2(-rad * 0.35, -rad * 0.4), q - vec2(-rad * 0.35, -rad * 0.4)) / (rad * rad * 0.05)) * 0.35;
+    }
+    tar = sat(tar) * smoothstep(0.5, 2.5, t);
+    rim = sat(rim) * smoothstep(0.5, 2.5, t);
+    shine = sat(shine) * smoothstep(0.5, 2.5, t);
+
     vec3 green = vec3(0.35, 1.0, 0.45);
-    vec3 magic = green * (circle + glow) + vec3(0.5, 1.0, 0.5) * motes;
+    vec3 magic = green * (circle + glow + rim * 0.4 + shine * 0.12) + vec3(0.5, 1.0, 0.5) * motes;
     if (uLive > 0.5) {
         float sw = 0.06 * grow * exp(-r * 3.0) * sin(t * 0.7);
         float cs = cos(sw), sn = sin(sw);
@@ -262,13 +283,18 @@ vec4 darkmagic() {
         float lum = dot(base, vec3(0.3, 0.59, 0.11));
         vec3 cursed = lum * vec3(0.35, 0.85, 0.45) * (1.0 - 0.55 * smoothstep(0.4, 1.1, e));
         base = mix(base, cursed, 0.8 * grow);
-        return liveOut(sat(mix(base, fcol, fireA) + magic), max(grow, fireA));
+        return liveOut(sat(mix(mix(base, fcol, fireA), vec3(0.0, 0.025, 0.01), tar * 0.8) + magic), max(grow, max(fireA, tar * 0.88)));
     }
     float shade = smoothstep(0.3, 1.1, e) * 0.55 * grow;
     float a = max(fireA, shade);
     vec3 col = mix(vec3(0.0, 0.05, 0.01), fcol, fireA / max(a, 1e-3));
     float add = sat(circle + glow + motes);
-    return paint(mix(col, green * 1.1, add / max(a + add, 1e-3)), a + add);
+    vec3 lit = mix(col, green * 1.1, add / max(a + add, 1e-3));
+    float cover = a + add;
+    // Tar sits under the glowing lines: darken what is behind, then keep the lines on top.
+    lit = mix(lit, vec3(0.0, 0.025, 0.01), tar * 0.8 * (1.0 - sat(add)));
+    cover = max(cover, tar * 0.75);
+    return paint(lit, cover);
 }
 
 // Frozen: looking through a thick, uneven sheet of ice. uTex0 = frost, uTex1 = ice normals.

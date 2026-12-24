@@ -42,16 +42,17 @@ fun AlarmFace(
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    onEffectFailed: () -> Unit = {},
 ) {
     val color = Color(config.color)
     val shadow = TextStyle(shadow = Shadow(Color(0xB0000000), Offset(0f, 2f), 18f))
 
     Box(modifier.fillMaxSize().background(color)) {
         config.effect?.let { effect ->
-            key(effect, kind, percent) {
+            key(effect, effect.version, kind, percent) {
                 AndroidView(
                     factory = {
-                        EffectView(it, effect, kind, percent, backdrop = config.color)
+                        EffectView(it, effect, kind, percent, backdrop = config.color, onFailed = onEffectFailed)
                     },
                     update = {
                         it.speed = config.speed

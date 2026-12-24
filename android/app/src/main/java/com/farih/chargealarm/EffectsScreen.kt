@@ -45,6 +45,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,6 +61,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -69,6 +71,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -81,6 +84,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 private val CATEGORY_ORDER = listOf("Magic", "Weather", "Alert", "Retro")
@@ -105,6 +110,11 @@ fun EffectsScreen(store: Store, choosing: AlertKind?, onDetail: (Boolean) -> Uni
     var filter by rememberSaveable { mutableStateOf("All") }
     val grid = rememberLazyGridState()      // kept here so closing an effect returns to the same place
 
+    // Published effects, looked up each time the tab is shown. The saved list is used without a connection.
+    val published by produceState(emptyList<CatalogEntry>()) {
+        value = withContext(Dispatchers.IO) { Catalog.refresh(context) }
+    }
+
     fun use(kinds: List<AlertKind>, effect: ScreenEffect?, speed: Float, intensity: Float) {
         var next = settings
         for (kind in kinds) next = next.withEffect(kind, effect, speed, intensity)
@@ -124,8 +134,11 @@ fun EffectsScreen(store: Store, choosing: AlertKind?, onDetail: (Boolean) -> Uni
                 (fadeOut(tween(140)) + scaleOut(tween(240), if (opening) 1.04f else 0.9f))
         },
     ) { shown ->
-        if (shown != null) {
-            val effect = Effects.find(shown)
+        val effect = shown?.let(Effects::find)
+        if (shown != null && shown != NONE && effect == null) {
+            // Not on this phone yet.
+            EffectDownload(published.firstOrNull { it.id == shown }, onBack = { open = null })
+        } else if (shown != null) {
             EffectDetail(
                 effect, settings, choosing,
                 onUse = { kinds, speed, intensity ->
@@ -136,7 +149,7 @@ fun EffectsScreen(store: Store, choosing: AlertKind?, onDetail: (Boolean) -> Uni
                 onBack = { open = null },
             )
         } else {
-            EffectGrid(grid, settings, choosing, onChosen, filter, { filter = it }, { open = it })
+            EffectGrid(grid, settings, choosing, onChosen, published, filter, { filter = it }, { open = it })
         }
     }
 }
@@ -146,11 +159,13 @@ private val topInsets @Composable get() =
 
 @Composable
 private fun EffectGrid(
-    state: LazyGridState, settings: AppSettings, choosing: AlertKind?, onCancel: () -> Unit, filter: String, onFilter: (String) -> Unit, onOpen: (String) -> Unit,
+    state: LazyGridState, settings: AppSettings, choosing: AlertKind?, onCancel: () -> Unit, published: List<CatalogEntry>,
+    filter: String, onFilter: (String) -> Unit, onOpen: (String) -> Unit,
 ) {
     val effects = Effects.all
-    val categories = remember(effects) {
-        val found = effects.map { it.category }.distinct()
+    val new = published.filter { entry -> effects.none { it.shader == entry.id } }
+    val categories = remember(effects, new) {
+        val found = (effects.map { it.category } + new.map { it.category }).distinct()
         // The familiar groups first, in this order; anything a new effect adds comes after.
         listOf("All") + CATEGORY_ORDER.filter { it in found } + found.filter { it !in CATEGORY_ORDER }
     }
@@ -190,6 +205,7 @@ private fun EffectGrid(
         }
         val kind = choosing ?: AlertKind.FULL
         if (filter == "All") item { EffectCard(null, settings, kind) { onOpen(NONE) } }
+        items(new.filter { filter == "All" || it.category == filter }) { entry -> NewCard(entry) { onOpen(entry.id) } }
         items(list) { effect -> EffectCard(effect, settings, kind) { onOpen(effect.key) } }
     }
 }
@@ -221,6 +237,64 @@ private fun EffectCard(effect: ScreenEffect?, settings: AppSettings, kind: Alert
             effect?.title ?: "No effect", Modifier.padding(start = 6.dp, top = 8.dp, bottom = 10.dp),
             style = MaterialTheme.typography.titleSmall, maxLines = 1,
         )
+    }
+}
+
+/** A published effect that is not on this phone yet: its picture, marked New. */
+@Composable
+private fun NewCard(entry: CatalogEntry, onClick: () -> Unit) {
+    val context = LocalContext.current
+    val picture by produceState<ImageBitmap?>(null, entry.id, entry.version) {
+        value = withContext(Dispatchers.IO) {
+            Catalog.thumb(context, entry)?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() }
+        }
+    }
+    Column(Modifier.clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick)) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(0.62f).clip(RoundedCornerShape(24.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        ) {
+            picture?.let { Image(it, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            Surface(
+                Modifier.padding(10.dp), shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.primaryContainer,
+            ) { Text("New", Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium) }
+        }
+        Text(
+            entry.title, Modifier.padding(start = 6.dp, top = 8.dp, bottom = 10.dp),
+            style = MaterialTheme.typography.titleSmall, maxLines = 1,
+        )
+    }
+}
+
+/** Fetches an effect before its page can show it. */
+@Composable
+private fun EffectDownload(entry: CatalogEntry?, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var attempt by remember { mutableStateOf(0) }
+    var failed by remember { mutableStateOf(false) }
+    // A finished download adds the effect to the list, and the page replaces this one by itself.
+    LaunchedEffect(entry?.id, attempt) {
+        failed = false
+        failed = entry == null || withContext(Dispatchers.IO) { Catalog.install(context, entry) } == null
+    }
+    Column(topInsets.fillMaxSize()) {
+        Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+            Text(entry?.title.orEmpty(), style = MaterialTheme.typography.titleLarge)
+        }
+        Column(
+            Modifier.fillMaxSize().padding(32.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (failed) {
+                Text("Could not download. Check your connection.", textAlign = TextAlign.Center)
+                Button(onClick = { attempt++ }) { Text("Retry") }
+            } else {
+                CircularProgressIndicator()
+                Text("Downloading")
+            }
+        }
     }
 }
 
@@ -303,6 +377,7 @@ private fun EffectDetail(
     val speed = newSpeed ?: saved?.speed ?: 1f
     val intensity = newIntensity ?: saved?.intensity ?: 1f
     val config = settings[kind].copy(effect = effect, speed = speed, intensity = intensity)
+    var failed by remember(effect?.key, effect?.version) { mutableStateOf(false) }
 
     Column(topInsets.fillMaxSize()) {
         Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -317,8 +392,12 @@ private fun EffectDetail(
                 Box(Modifier.fillMaxWidth().height(previewHeight).clip(RoundedCornerShape(28.dp))) {
                     AlarmFace(
                         config, kind, settings[kind].level, settings.snoozeMinutes,
-                        onSnooze = {}, onStop = {}, compact = true,
+                        onSnooze = {}, onStop = {}, compact = true, onEffectFailed = { failed = true },
                     )
+                }
+                if (failed) {
+                    Spacer(Modifier.height(12.dp))
+                    Text("This effect does not run on this phone.", color = MaterialTheme.colorScheme.error)
                 }
                 if (effect != null) {
                     Spacer(Modifier.height(12.dp))

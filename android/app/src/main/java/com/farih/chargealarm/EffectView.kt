@@ -213,7 +213,10 @@ class EffectView(
             val (w, h) = size
             if (w != wantedW || h != wantedH) texture.setDefaultBufferSize(wantedW, wantedH)
             GLES30.glViewport(0, 0, w, h)
-            GLES30.glClearColor(0f, 0f, 0f, 0f)
+            // An effect that cannot run leaves the plain alert colour on the alarm screen, not black.
+            val plain = backdrop?.takeIf { program == 0 }?.toInt()
+            if (plain == null) GLES30.glClearColor(0f, 0f, 0f, 0f)
+            else GLES30.glClearColor((plain shr 16 and 0xFF) / 255f, (plain shr 8 and 0xFF) / 255f, (plain and 0xFF) / 255f, 1f)
             GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
             if (program != 0) {
                 fun location(name: String) = GLES30.glGetUniformLocation(program, name)

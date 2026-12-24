@@ -1,6 +1,7 @@
 // The effects: drafts, submissions, and what is published.
 import library from '../generated/library.json' with { type: 'json' };
-import { checkManifest, checkOnline, ID } from '../shared/rules.mjs';
+import { effectGlsl } from '../shared/assemble.mjs';
+import { checkManifest, checkOnline, ID, idFromTitle } from '../shared/rules.mjs';
 import { query, tx } from './db.mjs';
 import { Refused } from './http.mjs';
 import { entryFor, nextVersion, signList } from './publishing.mjs';
@@ -13,6 +14,9 @@ export function clean(id, manifest, glsl) {
   if (!m || typeof m !== 'object' || typeof glsl !== 'string') throw new Refused(400, 'The effect is incomplete.');
   const list = x => (Array.isArray(x) ? x : []);
   const word = (x, most) => String(x ?? '').slice(0, most);
+  // Such characters can break the database, or hide lines from whoever reviews the effect.
+  const texts = [m.title, ...list(m.params).flatMap(p => [p?.name, p?.label])].filter(t => typeof t === 'string');
+  if (texts.some(t => /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(t) || !t.isWellFormed()) || glsl.includes('\0') || !glsl.isWellFormed()) throw new Refused(400, 'The effect contains characters that are not allowed.');
   const result = {
     id, title: typeof m.title === 'string' ? m.title.trim() : '', category: m.category, dimCenter: m.dimCenter === true, glow: list(m.glow),
     textures: list(m.textures).map(t => ({ file: word(t?.file, 80), wrap: word(t?.wrap ?? 'repeat', 10) })),
@@ -21,6 +25,7 @@ export function clean(id, manifest, glsl) {
   try {
     checkManifest({ ...result, version: 1 }, glsl, library.textureFiles);
     checkOnline(result, glsl);
+    effectGlsl(result, glsl);   // fails on brackets that do not match
   } catch (e) { throw new Refused(400, e.message); }
   return result;
 }
@@ -55,6 +60,7 @@ export async function saveDraft(person, id, { manifest, glsl, revision }) {
       if (!rows.length) throw new Refused(409, 'This effect was changed or deleted somewhere else. Copy your code, then reload the page.');
       return rows[0];
     }
+    if (id !== idFromTitle(m.title) && !(person.admin && builtIn(id))) throw new Refused(400, 'The name does not fit this effect. Please make it again.');
     const { rows: [{ count }] } = await client.query('select count(*)::int from drafts where owner = $1', [person.githubId]);
     if (count >= 50) throw new Refused(409, 'You have 50 effects, which is the most. Delete one first.');
     const { rows } = await client.query(
@@ -72,7 +78,7 @@ const ownDraft = async (client, person, id) => {
 
 export const deleteDraft = (person, id) => tx(async client => {
   await ownDraft(client, person, id);
-  await client.query(`update submissions set status = 'withdrawn' where id = $1 and owner = $2 and status = 'submitted'`, [id, person.githubId]);
+  await client.query(`delete from submissions where id = $1 and owner = $2 and status <> 'published'`, [id, person.githubId]);
   await client.query('delete from drafts where id = $1', [id]);
 });
 
@@ -107,7 +113,7 @@ export async function publishInto(client, { id, manifest, glsl, picture, owner }
   const m = clean(id, manifest, glsl), image = readPicture(picture);
   const list = await lockList(client);
   const { rows: [{ last }] } = await client.query('select max(version) as last from versions where id = $1', [id]);
-  const version = nextVersion({ published: last ?? 0, retired: list.retired[id], builtIn: builtIn(id)?.manifest.version });
+  const version = nextVersion({ published: last ?? 0, retired: Object.hasOwn(list.retired, id) ? list.retired[id] : 0, builtIn: builtIn(id)?.manifest.version });
   const { entry, code } = entryFor(m, glsl, image, version);
   await client.query('update versions set listed = false where id = $1 and listed', [id]);
   await client.query('insert into versions (id, version, entry, code, picture, manifest, source, listed, owner) values ($1,$2,$3,$4,$5,$6,$7,true,$8)',
@@ -141,12 +147,14 @@ export const submit = (person, id) => tx(async client => {
   const { rows: waiting } = await client.query(`select id from submissions where owner = $1 and status = 'submitted'`, [person.githubId]);
   if (waiting.some(w => w.id === id)) throw new Refused(409, 'This effect is already waiting for review. Withdraw it first to send a newer one.');
   if (waiting.length >= 5) throw new Refused(409, 'You have 5 effects waiting for review, which is the most.');
+  // Only the latest answer about an effect is kept, so old copies cannot pile up.
+  await client.query(`delete from submissions where id = $1 and owner = $2 and status = 'rejected'`, [id, person.githubId]);
   const { rows } = await client.query('insert into submissions (id, owner, manifest, glsl) values ($1, $2, $3, $4) returning number', [id, person.githubId, JSON.stringify(m), d.glsl]);
   return rows[0];
 });
 
 export async function withdraw(person, number) {
-  const rows = await query(`update submissions set status = 'withdrawn' where number = $1 and owner = $2 and status = 'submitted' returning number`, [number, person.githubId]);
+  const rows = await query(`delete from submissions where number = $1 and owner = $2 and status = 'submitted' returning number`, [number, person.githubId]);
   if (!rows.length) throw new Refused(409, 'That submission is no longer waiting.');
 }
 
@@ -203,7 +211,7 @@ export const setBlocked = (githubId, blocked) => tx(async client => {
   if (githubId === process.env.ADMIN_GITHUB_ID) throw new Refused(400, 'You cannot block yourself.');
   const { rows } = await client.query('update people set blocked = $2 where github_id = $1 returning github_id', [githubId, blocked]);
   if (!rows.length) throw new Refused(404, 'There is no such person.');
-  if (blocked) await client.query(`update submissions set status = 'withdrawn' where owner = $1 and status = 'submitted'`, [githubId]);
+  if (blocked) await client.query(`delete from submissions where owner = $1 and status = 'submitted'`, [githubId]);
 });
 
 /** Removes a person. What they published stays, without their name. */

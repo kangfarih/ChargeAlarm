@@ -20,7 +20,7 @@ create table if not exists submissions (
   owner      bigint references people,
   manifest   json not null,
   glsl       text not null,
-  status     text not null default 'submitted' check (status in ('submitted', 'published', 'rejected', 'withdrawn')),
+  status     text not null default 'submitted' check (status in ('submitted', 'published', 'rejected')),
   note       text not null default '',
   created_at timestamptz not null default now()
 );

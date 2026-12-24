@@ -69,7 +69,7 @@ export const effectGlsl = (m, glsl) => paramDecls(m, 'baked') + prepareEffect(m,
 export function assembleGlsl({ common, platform, effects, mode, banner = '', markStart = false }) {
   const out = [banner, GLSL_UNIFORMS, common, '', platform, ''];
   for (const { manifest: m, glsl } of effects) {
-    out.push(`// ======== ${m.title} (${m.id}) ========`, paramDecls(m, mode) + (markStart ? '//@@EFFECT_START\n' : '') + prepareEffect(m, glsl), '');
+    out.push(`// ======== ${m.title.replace(/[\r\n]+/g, ' ')} (${m.id}) ========`, paramDecls(m, mode) + (markStart ? '//@@EFFECT_START\n' : '') + prepareEffect(m, glsl), '');
   }
   out.push(GLSL_MAIN);
   return out.join('\n');

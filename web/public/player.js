@@ -62,7 +62,9 @@ export function createPlayer(canvas, { common, platform, backdrop = alarmBackdro
 
   /** Compiles an effect. Errors carry the line number in the effect's own code, or null for the shared code. */
   function load(m, glsl) {
-    const src = assembleGlsl({ common, platform, effects: [{ manifest: m, glsl }], mode: 'web', markStart: true });
+    let src;
+    try { src = assembleGlsl({ common, platform, effects: [{ manifest: m, glsl }], mode: 'web', markStart: true }); }
+    catch (e) { program = null; return { ok: false, errors: [{ line: null, text: `Check the brackets of paint( and liveOut(: ${e.message}` }] }; }
     const full = `#version 300 es\n#define EFFECT ${m.id}\n${still ? '#define FX_ONLY\n' : ''}${src}`;
     const start = full.split('\n').findIndex(l => l.startsWith('//@@EFFECT_START')) + 1;
     const fail = (...errors) => { program = null; return { ok: false, errors }; };

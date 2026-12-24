@@ -1,7 +1,7 @@
 // Every address the server answers, and who may use it.
 import * as auth from './auth.mjs';
 import * as store from './store.mjs';
-import { json, Refused, site } from './http.mjs';
+import { CACHED, emptyCache, json, Refused, site } from './http.mjs';
 
 const ROLES = ['anyone', 'person', 'admin'];
 const routes = [];
@@ -14,28 +14,30 @@ function route(method, pattern, role, handler, { blockedToo = false } = {}) {
 const text = (value, most, what) => {
   const t = typeof value === 'string' ? value.trim() : '';
   if (!t || t.length > most) throw new Refused(400, `${what} needs 1 to ${most} characters.`);
+  if (t.includes('\0') || !t.isWellFormed()) throw new Refused(400, `${what} contains characters that are not allowed.`);
   return t;
 };
 const done = async work => { await work; return json({ ok: true }); };
-const download = (body, type, cache) => {
+/** For everything that changes what is published. */
+const publicly = async work => { const result = await work; await emptyCache(); return json(result ?? { ok: true }); };
+const download = (body, type, headers = CACHED) => {
   if (body === undefined) throw new Refused(404, 'Not found');
-  return new Response(body, { headers: { 'Content-Type': type, 'Cache-Control': cache, 'X-Content-Type-Options': 'nosniff' } });
+  return new Response(body, { headers: { 'Content-Type': type, ...headers, 'X-Content-Type-Options': 'nosniff' } });
 };
-const SHORT = 'public, max-age=0, s-maxage=60';
-const FILE = 'public, max-age=3600, s-maxage=300';   // short enough that something taken down is soon gone
+const FILE = { ...CACHED, 'Cache-Control': 'public, max-age=3600' };   // a file never changes, so browsers may keep it a while
 const NAME = '([a-z][a-z0-9]*)', NUMBER = '([0-9]{1,9})';
 
 // What the Android app downloads. Version 0.1.18 depends on these addresses.
-route('GET', '/catalog\\.json', 'anyone', async () => download((await store.signedList())?.text, 'application/json', SHORT));
-route('GET', '/catalog\\.sig', 'anyone', async () => download((await store.signedList())?.signature, 'text/plain', SHORT));
+route('GET', '/catalog\\.json', 'anyone', async () => download((await store.signedList())?.text, 'application/json'));
+route('GET', '/catalog\\.sig', 'anyone', async () => download((await store.signedList())?.signature, 'text/plain'));
 route('GET', `/fx/${NAME}-${NUMBER}\\.glsl`, 'anyone', async ({ params: [id, v] }) => download(await store.file('code', id, v), 'text/plain; charset=utf-8', FILE));
 route('GET', `/thumb/${NAME}-${NUMBER}\\.jpg`, 'anyone', async ({ params: [id, v] }) => download(await store.file('picture', id, v), 'image/jpeg', FILE));
 
-route('GET', '/api/discover', 'anyone', async () => json(await store.discover()));
+route('GET', '/api/discover', 'anyone', async () => json(await store.discover(), 200, CACHED));
 route('GET', `/api/effects/${NAME}/source`, 'anyone', async ({ params: [id] }) => {
   const s = await store.source(id);
   if (!s) throw new Refused(404, 'That effect is not published.');
-  return json(s);
+  return json(s, 200, CACHED);
 });
 
 route('GET', '/api/auth/start', 'anyone', ({ request }) => auth.start(request));
@@ -44,7 +46,7 @@ route('POST', '/api/auth/signout', 'anyone', () => auth.signOut());
 route('GET', '/api/me', 'anyone', ({ person }) => json(person));
 
 route('POST', '/api/terms', 'person', ({ person }) => done(store.acceptTerms(person)));
-route('DELETE', '/api/me', 'person', async ({ person }) => { await store.forget(person); return auth.signOut(); }, { blockedToo: true });
+route('DELETE', '/api/me', 'person', async ({ person }) => { await store.forget(person); await emptyCache(); return auth.signOut(); }, { blockedToo: true });
 route('GET', '/api/drafts', 'person', async ({ person }) => json(await store.drafts(person)));
 route('PUT', `/api/drafts/${NAME}`, 'person', async ({ person, params: [id], body }) => json(await store.saveDraft(person, id, body)));
 route('DELETE', `/api/drafts/${NAME}`, 'person', ({ person, params: [id] }) => done(store.deleteDraft(person, id)));
@@ -53,10 +55,10 @@ route('POST', `/api/submissions/${NUMBER}/withdraw`, 'person', ({ person, params
 route('POST', '/api/reports', 'person', ({ person, body }) => done(store.report(person, text(body.id, 40, 'The effect'), text(body.reason, 1000, 'The reason'))));
 
 route('GET', '/api/admin/submissions', 'admin', async () => json(await store.queue()));
-route('POST', `/api/admin/submissions/${NUMBER}/approve`, 'admin', async ({ params: [n], body }) => json(await store.approve(n, body.picture)));
+route('POST', `/api/admin/submissions/${NUMBER}/approve`, 'admin', ({ params: [n], body }) => publicly(store.approve(n, body.picture)));
 route('POST', `/api/admin/submissions/${NUMBER}/reject`, 'admin', ({ params: [n], body }) => done(store.reject(n, text(body.note, 1000, 'The note'))));
-route('POST', '/api/admin/publish', 'admin', async ({ person, body }) => json(await store.publishDraft(person, text(body.id, 40, 'The effect'), body.picture)));
-route('POST', '/api/admin/unpublish', 'admin', ({ body }) => done(store.unpublish(text(body.id, 40, 'The effect'))));
+route('POST', '/api/admin/publish', 'admin', ({ person, body }) => publicly(store.publishDraft(person, text(body.id, 40, 'The effect'), body.picture)));
+route('POST', '/api/admin/unpublish', 'admin', ({ body }) => publicly(store.unpublish(text(body.id, 40, 'The effect'))));
 route('GET', '/api/admin/reports', 'admin', async () => json(await store.reports()));
 route('POST', `/api/admin/reports/${NUMBER}/close`, 'admin', ({ params: [n] }) => done(store.closeReport(n)));
 route('GET', '/api/admin/people', 'admin', async () => json(await store.blockedPeople()));

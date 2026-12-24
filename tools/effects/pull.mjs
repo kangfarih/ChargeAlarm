@@ -5,7 +5,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { EFFECTS, ROOT, load } from './load.mjs';
+import { EFFECTS, ROOT, load, titleToAndroid, titleToSwift } from './load.mjs';
 import { writeAll } from './build.mjs';
 import { effectGlsl } from './assemble.mjs';
 import { checkManifest, checkOnline } from './rules.mjs';
@@ -20,6 +20,9 @@ const key = crypto.createPublicKey({ key: Buffer.from(trusted, 'base64'), format
 if (!crypto.verify('sha256', Buffer.from(text), key, Buffer.from(signature, 'base64'))) throw new Error('the signature of the list is wrong, so nothing was copied');
 
 const here = new Map(load().effects.map(e => [e.manifest.id, e.manifest]));
+// Names have to be different in the apps' code too, or nothing here would build any more.
+const names = m => [m.title, m.androidName || titleToAndroid(m.title), m.swiftCase || titleToSwift(m.title)];
+const taken = [...here.values()].map(m => [m.id, names(m)]);
 const textureFiles = fs.readdirSync(path.join(ROOT, 'shared/textures'));
 const indexFile = path.join(EFFECTS, 'index.json'), index = JSON.parse(fs.readFileSync(indexFile, 'utf8'));
 for (const entry of JSON.parse(text).effects) {
@@ -31,6 +34,9 @@ for (const entry of JSON.parse(text).effects) {
   checkManifest(full, glsl, textureFiles); checkOnline(full, glsl);
   // The list only covers the finished shader, so the source has to give exactly that.
   if (full.id !== entry.id || crypto.createHash('sha256').update(effectGlsl(full, glsl)).digest('hex') !== entry.glslSha256) throw new Error(`${entry.id}: the source does not match the list`);
+  const mine = /[a-z]/i.test(full.title) ? names(full) : null;
+  if (!mine || taken.some(([id, theirs]) => id !== full.id && theirs.some((n, i) => n === mine[i]))) { console.log(`${entry.id}: its title "${full.title}" is unusable or already used here, left out`); continue; }
+  taken.push([full.id, mine]);
   const dir = path.join(EFFECTS, 'fx', entry.id);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'effect.json'), JSON.stringify(full, null, 2) + '\n');

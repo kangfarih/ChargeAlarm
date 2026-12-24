@@ -38,7 +38,28 @@ It writes three files. Do not edit them:
 | `android/app/src/main/java/com/farih/chargealarm/ScreenEffects.kt` | Android effect list |
 | `macos/Sources/GeneratedEffects.swift` | Mac effect list and the Metal source (translated from the GLSL) |
 
-Then build and release the apps as usual. A new effect ships with the next release; the apps do not download effects.
+It also writes `assets/engine_head.glsl` and `engine_main.glsl`, the shared code the Android app puts around a
+downloaded effect.
+
+Then build and release the apps as usual. An effect with `"bundled": true` ships with the next release.
+
+## Publish an effect online
+
+The Android app downloads published effects without a new release. (The Mac app does not yet.)
+
+1. Once: `node tools/effects/publish.mjs keygen` creates the signing key in `~/.config/chargealarm/`.
+   **Back it up.** The app holds the matching public key, so a lost key means a new app release with a new one.
+2. In the Studio, press **Publish** (or `node tools/effects/publish.mjs publish <id>`). It checks the effect,
+   renders its picture and writes the signed list into `catalog/site/`. A changed effect gets a higher `version`.
+3. Try it on a real phone, then press **Deploy online** (Vercel CLI; it asks you to sign in once).
+4. Commit `catalog/site/`: it is the record of what is published.
+
+**Unpublish** takes an effect off the list; phones that already use it keep it. If you change
+`lib/common.glsl`, `lib/platform.glsl` or the uniforms in a way published effects depend on, raise `ENGINE` in
+`tools/effects/assemble.mjs` and in `Catalog.kt`.
+
+A debug build can use a catalog on your machine: serve `catalog/site` with `python3 -m http.server 8000`
+and build with `-PcatalogUrl=http://10.0.2.2:8000` (the emulator's address for your computer).
 
 ## Writing an effect
 

@@ -1,10 +1,10 @@
 # Play Store listing (English)
 
 ## App name
-Charge Alarm: Battery Alert
+Battery Alarm: Screen Effects
 
 ## Short description
-Alarm when your battery is charged or low, with full-screen effects.
+Full and low battery alarms with 12 fullscreen magic effects. No ads.
 
 ## Full description
 Charge Alarm tells you when to unplug your charger and when to plug it in.
@@ -18,6 +18,7 @@ TWO ALERTS
 SCREEN EFFECTS
 • 12 effects, including dark magic, chaos magic, sorcerer magic, water filling, frozen, danger siren and glitch
 • Browse them by category and see each one on the real alarm screen
+• New effects arrive online, without waiting for an app update
 • Pick speed and intensity, then test it before you use it
 • The effect stays until you snooze or stop, even while you use other apps
 
@@ -42,7 +43,7 @@ STAY IN CONTROL
 • Pause all alerts with one switch
 
 PRIVATE BY DESIGN
-No account, no ads, no data collected. The app has no internet access. It is open source.
+No account, no ads, no data collected. The internet is used only to download new effects. It is open source.
 
 GOOD TO KNOW
 Showing the effect over other apps needs the "Display over other apps" permission. Some phones stop background apps to save power. If alarms get missed, set Charge Alarm to unrestricted battery use.

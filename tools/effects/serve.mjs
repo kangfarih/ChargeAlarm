@@ -7,7 +7,6 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { load, ROOT, EFFECTS } from './load.mjs';
 import { writeAll } from './build.mjs';
-import { publish, unpublish, SITE } from './publish.mjs';
 
 const PORT = Number(process.argv[2] || 5177);
 export const renderStatus = new Map();   // filled by the render page, read by check.mjs
@@ -25,21 +24,6 @@ function staticFile(url) {
   else if (u.startsWith('/textures/')) file = path.join(ROOT, 'shared/textures', path.basename(u));
   else if (/^\/[\w.-]+$/.test(u)) file = path.join(STUDIO, u.slice(1));
   return file && fs.existsSync(file) && fs.statSync(file).isFile() ? file : null;
-}
-
-const PROJECT = 'battery-alarm-studio-effects';
-
-/** Puts catalog/site online. The Vercel CLI asks the owner to sign in if needed. */
-function deploy() {
-  if (!fs.existsSync(path.join(SITE, 'catalog.json'))) throw new Error('nothing has been published yet');
-  const vercel = args => {
-    const r = spawnSync('vercel', args, { cwd: SITE, encoding: 'utf8', timeout: 180000 });
-    if (r.status !== 0) throw new Error(`vercel ${args[0]} failed:\n${[r.error?.message, (r.stdout + r.stderr).trim()].filter(Boolean).join('\n')}`);
-    return (r.stdout + r.stderr).trim();
-  };
-  // Without this the folder name would become the project name.
-  if (!fs.existsSync(path.join(SITE, '.vercel/project.json'))) vercel(['link', '--yes', '--project', PROJECT]);
-  return vercel(['deploy', '--prod', '--yes']);
 }
 
 export function saveEffect({ id, manifest, glsl }) {
@@ -81,9 +65,6 @@ const server = http.createServer((req, res) => {
         const data = body ? JSON.parse(body) : {};
         if (req.url === '/api/save') { saveEffect(data); return send(res, 200, { ok: true }); }
         if (req.url === '/api/render-status') { renderStatus.set(`${data.id}-${data.t}`, data); return send(res, 200, { ok: true }); }
-        if (req.url === '/api/publish') { return send(res, 200, { ok: true, output: publish(data.id) }); }
-        if (req.url === '/api/unpublish') { return send(res, 200, { ok: true, output: unpublish(data.id) }); }
-        if (req.url === '/api/deploy') { return send(res, 200, { ok: true, output: deploy() }); }
         if (req.url === '/api/build') { return send(res, 200, { ok: true, wrote: writeAll() }); }
         if (req.url === '/api/check') {
           const r = spawnSync('node', ['tools/effects/check.mjs', '--metal-only'], { cwd: ROOT, encoding: 'utf8', timeout: 120000 });

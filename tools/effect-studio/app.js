@@ -206,18 +206,6 @@ $('saveBuild').onclick = async () => {
 };
 $('check').onclick = async () => { show('Checking the Metal version (needs a Mac)…'); try { const r = await api('/api/check'); show((r.ok ? 'OK\n' : 'FAILED\n') + r.output); } catch (e) { show(e.message); } };
 $('revert').onclick = () => select(cur.manifest.id);
-// Publishing changes catalog/site on this computer; only Deploy puts it online.
-async function run(message, work) {
-  show(message);
-  try { show((await work()).output); data = await (await fetch('/api/effects')).json(); if (!dirty()) select(cur.manifest.id); }
-  catch (e) { show(e.message); }
-}
-$('publish').onclick = () => run('Checking and publishing…', async () => { await save(); return api('/api/publish', { id: cur.manifest.id }); });
-$('unpublish').onclick = () => run('Unpublishing…', () => api('/api/unpublish', { id: cur.manifest.id }));
-$('deploy').onclick = () => {
-  if (!confirm('Put everything published on this computer online now?')) return;
-  run('Deploying…', () => api('/api/deploy'));
-};
 $('new').onclick = () => {
   const title = prompt('Name of the new effect:');
   if (!title) return;

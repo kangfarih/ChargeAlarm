@@ -46,23 +46,15 @@ Then build and release the apps as usual. An effect with `"bundled": true` ships
 ## Publish an effect online
 
 The Android app downloads published effects without a new release. (The Mac app does not yet.)
+Publishing happens in the [online Studio](https://battery-alarm-studio-effects.vercel.app/studio): people sign in and
+submit, the admin approves. Its database is the only record of what is published; see [web/README.md](../web/README.md).
 
-1. Once: `node tools/effects/publish.mjs keygen` creates the signing key in `~/.config/chargealarm/`.
-   **Back it up.** The app holds the matching public key, so a lost key means a new app release with a new one.
-2. In the Studio, press **Publish** (or `node tools/effects/publish.mjs publish <id>`). It checks the effect,
-   renders its picture and writes the signed list into `catalog/site/`. A changed effect gets a higher `version`.
-3. Try it on a real phone, then press **Deploy online** (Vercel CLI; it asks you to sign in once).
-4. Commit `catalog/site/`: it is the record of what is published.
+`node tools/effects/pull.mjs` copies what is published into `effects/fx/` as a backup. Commit the result.
+It leaves the effects built into the apps alone.
 
-The project is at https://battery-alarm-studio-effects.vercel.app. Linking a fresh clone can connect the Vercel
-project to the GitHub repository; keep it disconnected, or a push would deploy the repository over the catalog.
-
-**Unpublish** takes an effect off the list; phones that already use it keep it. If you change
-`lib/common.glsl`, `lib/platform.glsl` or the uniforms in a way published effects depend on, raise `ENGINE` in
-`tools/effects/assemble.mjs` and in `Catalog.kt`.
-
-A debug build can use a catalog on your machine: serve `catalog/site` with `python3 -m http.server 8000`
-and build with `-PcatalogUrl=http://10.0.2.2:8000` (the emulator's address for your computer).
+If you change `lib/common.glsl`, `lib/platform.glsl` or the uniforms in a way published effects depend on, raise `ENGINE` in
+`assemble.mjs` and `Effects.kt`; older apps then skip the effects made for the new engine. Effects published before
+the change have to be published again.
 
 ## Writing an effect
 

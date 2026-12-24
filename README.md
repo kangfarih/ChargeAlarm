@@ -98,7 +98,7 @@ Battery history is stored in `~/Library/Application Support/local.chargealarm/hi
 
 ## Editing screen effects
 
-Effects are written once in `effects/` and generated for Android and Mac. The Android app can also download effects published from the Studio (Battery Alarm Studio Effects), without a new release. To add or change one:
+Effects are written once in `effects/` and generated for Android and Mac. The Android app can also download effects published in the online Studio, [Battery Alarm Studio Effects](https://battery-alarm-studio-effects.vercel.app) (its code is in [web/](web/README.md)), without a new release. To add or change one:
 
 ```bash
 node tools/effects/serve.mjs

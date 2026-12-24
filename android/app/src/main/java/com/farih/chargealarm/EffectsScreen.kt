@@ -209,7 +209,8 @@ private fun EffectGrid(
     filter: String, onFilter: (String) -> Unit, onOpen: (String) -> Unit,
 ) {
     // The familiar groups first, in this order; anything a new effect adds comes after.
-    val chips = SORTS + CATEGORY_ORDER.filter { it in found } + found.filter { it !in CATEGORY_ORDER }
+    // Without any likes yet there is nothing to sort by.
+    val chips = SORTS.filter { it != POPULAR || Likes.counts.isNotEmpty() } + CATEGORY_ORDER.filter { it in found } + found.filter { it !in CATEGORY_ORDER }
     val updates = Catalog.updates
     LazyVerticalGrid(
         GridCells.Fixed(2),
@@ -294,6 +295,7 @@ private fun CardTitle(title: String, id: String) {
 private fun Hearts(id: String, size: Dp) {
     val liked = id in Likes.mine
     val count = Likes.counts[id] ?: 0
+    if (!Likes.available && count == 0) return      // an empty heart would look like a button
     Row(
         Modifier.clearAndSetSemantics { contentDescription = if (count == 1) "1 like" else "$count likes" },
         Arrangement.spacedBy(4.dp), Alignment.CenterVertically,

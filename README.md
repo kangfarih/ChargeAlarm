@@ -141,7 +141,7 @@ macos/dist/ChargeAlarm.app/Contents/MacOS/ChargeAlarm --status
 [Get it on Google Play](https://play.google.com/store/apps/details?id=com.farih.chargealarm). New versions reach the store after Google's review, so it can be behind this repository.
 
 <p>
-  <img src="docs/android-main.jpg" width="240" alt="Android Home tab: battery gauge with the alert levels marked, battery facts and both alerts">
+  <img src="docs/android-main.jpg" width="240" alt="Android Home tab: battery gauge and facts, with a card to drag both alert levels and change their effects">
   <img src="docs/android-effects.jpg" width="240" alt="Android Effects tab: a grid of screen effects">
   <img src="docs/android-charged.jpg" width="240" alt="Android full-screen alarm: Unplug your charger, water effect">
   <img src="docs/android-low.jpg" width="240" alt="Android full-screen alarm: Plug in your charger, danger effect">

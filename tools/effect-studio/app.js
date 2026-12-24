@@ -297,12 +297,24 @@ $('saveBuild').onclick = async () => {
 };
 $('check').onclick = async () => { show('Checking the Metal version (needs a Mac)…'); try { const r = await api('/api/check'); show((r.ok ? 'OK\n' : 'FAILED\n') + r.output); } catch (e) { show(e.message); } };
 $('revert').onclick = () => select(cur.manifest.id);
+// Publishing changes catalog/site on this computer; only Deploy puts it online.
+async function run(message, work) {
+  show(message);
+  try { show((await work()).output); data = await (await fetch('/api/effects')).json(); if (!dirty()) select(cur.manifest.id); }
+  catch (e) { show(e.message); }
+}
+$('publish').onclick = () => run('Checking and publishing…', async () => { await save(); return api('/api/publish', { id: cur.manifest.id }); });
+$('unpublish').onclick = () => run('Unpublishing…', () => api('/api/unpublish', { id: cur.manifest.id }));
+$('deploy').onclick = () => {
+  if (!confirm('Put everything published on this computer online now?')) return;
+  run('Deploying…', () => api('/api/deploy'));
+};
 $('new').onclick = () => {
   const title = prompt('Name of the new effect:');
   if (!title) return;
   const id = title.toLowerCase().replace(/[^a-z0-9]/g, '');
   if (!/^[a-z][a-z0-9]*$/.test(id) || data.effects.some(e => e.manifest.id === id)) return alert('Pick a name made of letters and digits that is not used yet.');
-  const manifest = { id, title, textures: [], category: 'Magic', dimCenter: false, glow: [0.2, 0.6, 1], params: [{ name: 'amount', label: 'Amount', min: 0, max: 1.5, default: 1, step: 0.01 }] };
+  const manifest = { id, title, textures: [], category: 'Magic', bundled: false, dimCenter: false, glow: [0.2, 0.6, 1], params: [{ name: 'amount', label: 'Amount', min: 0, max: 1.5, default: 1, step: 0.01 }] };
   const glsl = `vec4 ${id}() {\n    vec2 uv = vUv;\n    float e = edge(uv);\n    float pulse = 0.6 + 0.4 * sin(uTime * 3.0);\n    float glow = smoothstep(0.45, 1.1, e) * pulse * p_amount;\n    vec3 col = vec3(0.2, 0.6, 1.0);\n    if (uLive > 0.5) {\n        // Alarm screen: show a changed copy of the picture behind.\n        return liveOut(mix(scr(uv), col, glow), 1.0);\n    }\n    return paint(col, glow);\n}\n`;
   data.effects.splice(data.effects.length - 1, 0, { manifest, glsl });
   cur = null; select(id); cur.manifest.title = title; saved = ''; mark();

@@ -136,10 +136,10 @@ object Catalog {
     private fun checked(path: String, sha: String) =
         download(path).also { require(sha256(it) == sha) { "$path does not match the list" } }
 
-    private fun sha256(bytes: ByteArray) =
+    fun sha256(bytes: ByteArray) =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
-    private fun download(path: String): ByteArray {
+    fun download(path: String): ByteArray {
         val connection = URL("${BuildConfig.CATALOG_URL}/$path").openConnection() as HttpURLConnection
         connection.connectTimeout = 10_000
         connection.readTimeout = 10_000

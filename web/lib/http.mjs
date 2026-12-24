@@ -8,6 +8,8 @@ export const site = () => process.env.SITE_URL || 'https://battery-alarm-studio-
  * empties it at once; the hour is only a safety net.
  */
 export const CACHED = { 'Cache-Control': 'public, max-age=0', 'Vercel-CDN-Cache-Control': 'public, max-age=3600', 'Vercel-Cache-Tag': 'published' };
+/** For the like counts: a minute late is fine, and the database is asked at most once a minute. */
+export const BRIEFLY = { 'Cache-Control': 'public, max-age=0', 'Vercel-CDN-Cache-Control': 'public, max-age=60' };
 export async function emptyCache() {
   // Deleted, not refreshed in the background: the list and its signature must never be from different moments.
   if (process.env.VERCEL) await dangerouslyDeleteByTag('published').catch(e => console.error('cache not emptied:', e));

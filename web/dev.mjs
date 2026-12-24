@@ -14,7 +14,15 @@ process.env.SESSION_SECRET ||= 'only-for-this-computer-0123456789-abcdef';
 process.env.ADMIN_GITHUB_ID = '1';
 writeLibrary(path.join(HERE, 'generated/library.json'));
 const { handle } = await import('./lib/routes.mjs');
+const { useStandIn } = await import('./lib/integrity.mjs');
 const { remember, sessionCookie } = await import('./lib/auth.mjs');
+
+// A debug build of the app cannot get a real proof from Google, so it sends "stand-in:<hash>". Only this computer accepts that.
+useStandIn(async token => token.startsWith('stand-in:') ? {
+  requestDetails: { requestPackageName: 'com.farih.chargealarm', requestHash: token.slice(9), timestampMillis: String(Date.now()) },
+  appIntegrity: { appRecognitionVerdict: 'PLAY_RECOGNIZED' }, accountDetails: { appLicensingVerdict: 'LICENSED' },
+  deviceIntegrity: { deviceRecognitionVerdict: ['MEETS_DEVICE_INTEGRITY'] },
+} : null);
 
 const headers = Object.fromEntries(JSON.parse(fs.readFileSync(path.join(HERE, 'vercel.json'))).headers[0].headers.map(h => [h.key, h.value]));
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.json': 'application/json' };

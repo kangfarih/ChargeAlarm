@@ -19,6 +19,9 @@ node web/import.mjs admin
 node web/dev.mjs
 ```
 
+To publish effects that are in `effects/fx/`, name them after the admin: `node web/import.mjs admin blackhole lava` copies
+them into the admin's drafts, and leaves a draft that is already there alone.
+
 Open http://127.0.0.1:5180/dev/sign-in?as=1 for the admin; any other number is another person.
 A debug build of the app uses it with `-PcatalogUrl=http://10.0.2.2:5180` (the emulator's address for your computer).
 The app refuses a list signed with a throwaway key, unless you temporarily put its public key in `Catalog.kt`.
@@ -39,6 +42,7 @@ Settings of the Vercel project, for Production only, marked sensitive:
 |---|---|
 | `DATABASE_URL` | set by the Neon database when it is connected to the project |
 | `EFFECTS_SIGNING_KEY` | the contents of `~/.config/chargealarm/effects-signing.pem` |
+| `PLAY_INTEGRITY_KEY` | only for likes: a Google service account key, see [docs/likes.md](../docs/likes.md) |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | from the GitHub OAuth app; its callback is `<site>/api/auth/callback` |
 | `SESSION_SECRET` | at least 32 random characters, from `openssl rand -base64 48` |
 | `ADMIN_GITHUB_ID` | the admin's GitHub number, from `gh api user -q .id` |

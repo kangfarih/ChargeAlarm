@@ -1,10 +1,14 @@
 package com.farih.chargealarm
 
 import android.graphics.BitmapFactory
+import android.icu.text.CompactDecimalFormat
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -29,11 +33,12 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -42,10 +47,13 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -71,6 +79,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -79,19 +88,30 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Locale
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.abs
+
+/** Ways to sort all effects. The other chips are categories. */
+private const val FOR_YOU = "For you"
+private const val POPULAR = "Popular"
+private const val RANDOM = "Random"
+private const val ALL = "All"
+private val SORTS = listOf(FOR_YOU, POPULAR, RANDOM, ALL)
+private val PINK = Color(0xFFEC4899)
 
 private val CATEGORY_ORDER = listOf("Magic", "Weather", "Alert", "Retro")
 
@@ -110,12 +130,29 @@ fun EffectsScreen(store: Store, choosing: AlertKind?, onDetail: (Boolean) -> Uni
     val context = LocalContext.current
     val (settings, update) = rememberSettings(store)
     var open by rememberSaveable { mutableStateOf<String?>(null) }
-    var filter by rememberSaveable { mutableStateOf("All") }
+    var filter by rememberSaveable { mutableStateOf(FOR_YOU) }
+    var shuffle by rememberSaveable { mutableStateOf(kotlin.random.Random.nextInt()) }
     val grid = rememberLazyGridState()      // kept here so closing an effect returns to the same place
 
     // Looked up when the app opens, and again each time this tab is shown.
     val published = Catalog.published
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Catalog.refresh(context) } }
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Likes.refresh(context) } }
+
+    val installed = Effects.all
+    val items = published.filter { entry -> installed.none { it.shader == entry.id } }.map { EffectItem(it.id, it.category, entry = it) } +
+        installed.map { EffectItem(it.shader, it.category, effect = it) }
+    // Kept while this tab is open, so nothing moves away under the finger after a like or a download.
+    val order = remember(filter, shuffle, items.map { it.id }.toSet(), Likes.counts.isEmpty()) {
+        when (filter) {
+            FOR_YOU -> recommended(items, settings, Likes.mine, Likes.counts)
+            POPULAR -> items.sortedByDescending { Likes.counts[it.id] ?: 0 }
+            RANDOM -> items.sortedBy { it.id }.shuffled(kotlin.random.Random(shuffle))
+            ALL -> items
+            else -> items.filter { it.category == filter }
+        }.map { it.id }
+    }
+    val shownItems = order.mapNotNull { id -> items.firstOrNull { it.id == id } }
 
     fun use(kinds: List<AlertKind>, effect: ScreenEffect, speed: Float, intensity: Float) {
         var next = settings
@@ -151,7 +188,14 @@ fun EffectsScreen(store: Store, choosing: AlertKind?, onDetail: (Boolean) -> Uni
                 onBack = { open = null },
             )
         } else {
-            EffectGrid(grid, settings, choosing, onChosen, published, filter, { filter = it }, { open = it })
+            EffectGrid(
+                grid, settings, choosing, onChosen, items.map { it.category }.distinct(), shownItems, filter,
+                onFilter = {
+                    if (it == RANDOM) shuffle++      // a new order each time
+                    filter = it
+                },
+                onOpen = { open = it },
+            )
         }
     }
 }
@@ -161,18 +205,12 @@ private val topInsets @Composable get() =
 
 @Composable
 private fun EffectGrid(
-    state: LazyGridState, settings: AppSettings, choosing: AlertKind?, onCancel: () -> Unit, published: List<CatalogEntry>,
+    state: LazyGridState, settings: AppSettings, choosing: AlertKind?, onCancel: () -> Unit, found: List<String>, items: List<EffectItem>,
     filter: String, onFilter: (String) -> Unit, onOpen: (String) -> Unit,
 ) {
-    val effects = Effects.all
-    val new = published.filter { entry -> effects.none { it.shader == entry.id } }
-    val categories = remember(effects, new) {
-        val found = (effects.map { it.category } + new.map { it.category }).distinct()
-        // The familiar groups first, in this order; anything a new effect adds comes after.
-        listOf("All") + CATEGORY_ORDER.filter { it in found } + found.filter { it !in CATEGORY_ORDER }
-    }
+    // The familiar groups first, in this order; anything a new effect adds comes after.
+    val chips = SORTS + CATEGORY_ORDER.filter { it in found } + found.filter { it !in CATEGORY_ORDER }
     val updates = Catalog.updates
-    val list = effects.filter { filter == "All" || it.category == filter }
     LazyVerticalGrid(
         GridCells.Fixed(2),
         topInsets.fillMaxSize(),
@@ -181,7 +219,7 @@ private fun EffectGrid(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
+        item(key = "top", span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Effects", style = MaterialTheme.typography.headlineSmall)
                 if (choosing != null) {
@@ -206,15 +244,20 @@ private fun EffectGrid(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    for (category in categories) {
+                    for (category in chips) {
                         FilterChip(selected = filter == category, onClick = { onFilter(category) }, label = { Text(category) })
                     }
                 }
             }
         }
         val kind = choosing ?: AlertKind.FULL
-        items(new.filter { filter == "All" || it.category == filter }) { entry -> NewCard(entry, settings[kind]) { onOpen(entry.id) } }
-        items(list) { effect -> EffectCard(effect, settings, kind, updates.any { it.id == effect.shader }) { onOpen(effect.key) } }
+        items(items, key = { it.id }) { item ->
+            if (item.effect != null) {
+                EffectCard(item.effect, settings, kind, updates.any { it.id == item.id }) { onOpen(item.effect.key) }
+            } else if (item.entry != null) {
+                NewCard(item.entry, settings[kind]) { onOpen(item.id) }
+            }
+        }
     }
 }
 
@@ -234,11 +277,58 @@ private fun EffectCard(effect: ScreenEffect, settings: AppSettings, kind: AlertK
                 if (update) Tag("Update", MaterialTheme.colorScheme.primary)
             }
         }
-        Text(
-            effect.title, Modifier.padding(start = 6.dp, top = 8.dp, bottom = 10.dp),
-            style = MaterialTheme.typography.titleSmall, maxLines = 1,
-        )
+        CardTitle(effect.title, effect.shader)
     }
+}
+
+@Composable
+private fun CardTitle(title: String, id: String) {
+    Row(Modifier.padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Hearts(id, 16.dp)
+    }
+}
+
+/** A heart with the number of likes, filled when this phone likes the effect. */
+@Composable
+private fun Hearts(id: String, size: Dp) {
+    val liked = id in Likes.mine
+    val count = Likes.counts[id] ?: 0
+    Row(
+        Modifier.clearAndSetSemantics { contentDescription = if (count == 1) "1 like" else "$count likes" },
+        Arrangement.spacedBy(4.dp), Alignment.CenterVertically,
+    ) {
+        Icon(if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, contentDescription = null, Modifier.size(size), PINK)
+        if (count > 0) Text(short(count), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** 950, then 1.2K. */
+private fun short(count: Int): String =
+    CompactDecimalFormat.getInstance(Locale.getDefault(), CompactDecimalFormat.CompactStyle.SHORT).format(count)
+
+/** Likes an effect, or takes the like back. */
+@Composable
+private fun LikeButton(id: String) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember(id) { mutableStateOf(false) }
+    val liked = id in Likes.mine
+    val scale by animateFloatAsState(if (busy) 0.8f else 1f, spring(Spring.DampingRatioMediumBouncy), label = "heart")
+    Box(
+        Modifier.clip(RoundedCornerShape(24.dp))
+            .toggleable(liked, enabled = !busy, role = Role.Switch) { on ->
+                busy = true
+                scope.launch {
+                    val problem = withContext(Dispatchers.IO) { Likes.set(context, id, on) }
+                    busy = false
+                    if (problem != null) Toast.makeText(context, problem, Toast.LENGTH_LONG).show()
+                }
+            }
+            .semantics { contentDescription = "Like" }
+            .heightIn(min = 48.dp).widthIn(min = 48.dp).padding(horizontal = 12.dp).scale(scale),
+        contentAlignment = Alignment.Center,
+    ) { Hearts(id, 26.dp) }
 }
 
 /** A published effect that is not on this phone yet: its picture, marked New. */
@@ -249,10 +339,7 @@ private fun NewCard(entry: CatalogEntry, config: AlertConfig, onClick: () -> Uni
             MiniAlarm(config, entry.dimCenter) { OnlinePicture(entry) }
             Tag("New", MaterialTheme.colorScheme.primaryContainer, Modifier.padding(10.dp))
         }
-        Text(
-            entry.title, Modifier.padding(start = 6.dp, top = 8.dp, bottom = 10.dp),
-            style = MaterialTheme.typography.titleSmall, maxLines = 1,
-        )
+        CardTitle(entry.title, entry.id)
     }
 }
 
@@ -317,7 +404,7 @@ private fun EffectDownload(entry: CatalogEntry?, config: AlertConfig, onBack: ()
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     EffectPage(
-        entry?.title.orEmpty(), onBack, choicesHeight = 16.dp,
+        entry?.title.orEmpty(), entry?.id, onBack, choicesHeight = 16.dp,
         preview = {
             if (entry != null) {
                 OnlinePicture(entry)
@@ -404,13 +491,14 @@ fun EffectPicture(chosen: ScreenEffect?, modifier: Modifier) {
 /** One effect: a large preview, [choices] below it, and [actions] that always stay in reach. */
 @Composable
 private fun EffectPage(
-    title: String, onBack: () -> Unit, choicesHeight: Dp, preview: @Composable () -> Unit,
+    title: String, id: String?, onBack: () -> Unit, choicesHeight: Dp, preview: @Composable () -> Unit,
     choices: @Composable ColumnScope.() -> Unit = {}, actions: @Composable ColumnScope.() -> Unit,
 ) {
     Column(topInsets.fillMaxSize()) {
         Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
-            Text(title, style = MaterialTheme.typography.titleLarge)
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            if (id != null && Likes.available) LikeButton(id)
         }
         BoxWithConstraints(Modifier.weight(1f)) {
             // The preview takes what the choices below it leave, so most phones need no scrolling here.
@@ -457,7 +545,7 @@ private fun EffectDetail(
     var failed by remember(effect.key, effect.version) { mutableStateOf(false) }
 
     EffectPage(
-        effect.title, onBack, choicesHeight = 136.dp,
+        effect.title, effect.shader, onBack, choicesHeight = 136.dp,
         // The same effect the alarm shows, so what you see here is what rings.
         preview = { AlarmFace(config, kind, settings[kind].level, compact = true, onEffectFailed = { failed = true }) },
         choices = {

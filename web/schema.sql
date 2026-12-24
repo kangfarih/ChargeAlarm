@@ -57,3 +57,10 @@ create table if not exists reports (
   created_at timestamptz not null default now()
 );
 create unique index if not exists one_open_report on reports (id, reporter) where open;
+-- One row is one like: the key allows only one for each effect and device. Taking a like back deletes the row.
+create table if not exists likes (
+  id         text not null,
+  device     text not null,
+  created_at timestamptz not null default now(),
+  primary key (id, device)
+);

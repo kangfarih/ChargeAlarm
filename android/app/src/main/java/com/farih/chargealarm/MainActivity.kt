@@ -31,6 +31,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         MonitorService.start(this)
+        Likes.load(this)
         updates = UpdateChecker(this)
         updates.register()
         if (savedInstanceState == null && Build.VERSION.SDK_INT >= 33 &&
@@ -63,6 +64,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // Finds new and updated effects. The Effects tab shows them; the user decides what to download.
         lifecycleScope.launch(Dispatchers.IO) { Catalog.refresh(applicationContext) }
+        lifecycleScope.launch(Dispatchers.IO) { Likes.refresh(applicationContext) }
     }
 
     override fun onResume() {

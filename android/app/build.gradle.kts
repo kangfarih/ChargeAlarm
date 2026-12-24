@@ -23,6 +23,8 @@ android {
         // Where published effects are listed. Debug builds can point elsewhere: -PcatalogUrl=http://10.0.2.2:8000
         buildConfigField("String", "CATALOG_URL", "\"https://battery-alarm-studio-effects.vercel.app\"")
     }
+    // The number of the Google Cloud project linked in Play Console, not a secret. Likes stay off while it is 0: docs/likes.md
+    defaultConfig.buildConfigField("long", "PLAY_PROJECT", "0L")
     if (keystore != null) {
         signingConfigs.create("release") {
             storeFile = file(keystore)
@@ -61,6 +63,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.core:core-ktx:1.18.0")
     implementation("com.google.android.play:app-update:2.1.0")
+    implementation("com.google.android.play:integrity:1.7.0")     // proves that a like comes from this app
     // The Play library brings an old Fragment that breaks registerForActivityResult.
     implementation("androidx.fragment:fragment:1.8.9")
 }

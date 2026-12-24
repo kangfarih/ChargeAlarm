@@ -1,14 +1,18 @@
 // Every address the server answers, and who may use it.
 import * as auth from './auth.mjs';
+import { likes, setLike } from './likes.mjs';
 import * as store from './store.mjs';
-import { CACHED, emptyCache, json, Refused, site } from './http.mjs';
+import { BRIEFLY, CACHED, emptyCache, json, Refused, site } from './http.mjs';
 
 const ROLES = ['anyone', 'person', 'admin'];
 const routes = [];
-/** [role] is required on purpose: an address without one stops the server from starting. */
-function route(method, pattern, role, handler, { blockedToo = false } = {}) {
+/**
+ * [role] is required on purpose: an address without one stops the server from starting.
+ * [fromApp] is for the Android app, which has no website address to show; it must prove itself another way.
+ */
+function route(method, pattern, role, handler, { blockedToo = false, fromApp = false } = {}) {
   if (!ROLES.includes(role) || typeof handler !== 'function') throw new Error(`${method} ${pattern} needs a role`);
-  routes.push({ method, pattern: new RegExp(`^${pattern}$`), role, handler, blockedToo });
+  routes.push({ method, pattern: new RegExp(`^${pattern}$`), role, handler, blockedToo, fromApp });
 }
 
 const text = (value, most, what) => {
@@ -39,6 +43,9 @@ route('GET', `/api/effects/${NAME}/source`, 'anyone', async ({ params: [id] }) =
   if (!s) throw new Refused(404, 'That effect is not published.');
   return json(s, 200, CACHED);
 });
+
+route('GET', '/api/likes', 'anyone', async () => json(await likes(), 200, BRIEFLY));
+route('POST', '/api/likes', 'anyone', async ({ request, body }) => json(await setLike(request.headers.get('x-real-ip') ?? '', body)), { fromApp: true });
 
 route('GET', '/api/auth/start', 'anyone', ({ request }) => auth.start(request));
 route('GET', '/api/auth/callback', 'anyone', ({ request }) => auth.callback(request));
@@ -79,7 +86,7 @@ export async function handle(request) {
     const found = routes.find(r => r.method === method && r.pattern.test(path));
     if (!found) throw new Refused(404, 'Not found');
     const changes = method !== 'GET';
-    if (changes && request.headers.get('origin') !== site()) throw new Refused(403, 'That did not come from this site.');
+    if (changes && !found.fromApp && request.headers.get('origin') !== site()) throw new Refused(403, 'That did not come from this site.');
     const needsPerson = found.role !== 'anyone' || path === '/api/me';
     const person = needsPerson ? await auth.currentPerson(request) : null;
     if (found.role !== 'anyone') {

@@ -1,6 +1,6 @@
-# Charge Alarm privacy policy
+# Battery Alarm privacy policy
 
-Charge Alarm for Android has no ads, no analytics and no accounts. It collects nothing about you, except when you like a screen effect.
+Battery Alarm: Screen Effects for Android (called Charge Alarm before) has no ads, no analytics and no accounts. It collects nothing about you, except when you like a screen effect.
 
 - The app uses the internet only to download screen effects: when the Effects tab is shown, or passed on the way to another tab, it fetches the list of published effects, their pictures and the ones you open. It also fetches how many likes each effect has. These requests send nothing about you or your settings. As with any web request, the hosting provider (Vercel) sees your IP address and may keep it in its server logs.
 - When you like a screen effect, the app sends which effect it is, and a scrambled form of an ID that Android gives this app on your phone. It is used only to count one like for each phone. It cannot be used to follow you in other apps, and it is not shared or sold. The database is hosted by Neon.

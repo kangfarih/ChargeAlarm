@@ -69,7 +69,7 @@ fun phoneAccess(context: Context): List<Access> {
             Access(
                 "battery", "Unrestricted battery use", "Keeps the phone from stopping the app",
                 context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName),
-                "Some phones stop background apps. If alarms get missed, set Charge Alarm to unrestricted battery use.",
+                "Some phones stop background apps. If alarms get missed, set Battery Alarm to unrestricted battery use.",
                 Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
             )
         )

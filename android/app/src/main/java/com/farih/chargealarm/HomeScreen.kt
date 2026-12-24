@@ -109,7 +109,7 @@ fun HomeScreen(
         onDispose { context.unregisterReceiver(receiver) }
     }
 
-    TabPage("Charge Alarm") {
+    TabPage("Battery Alarm") {
         val status = when {
             battery == null -> "No battery found"
             settings.paused -> "Alerts paused"

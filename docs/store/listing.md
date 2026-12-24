@@ -4,10 +4,10 @@
 Battery Alarm: Screen Effects
 
 ## Short description
-Full and low battery alarms with 12 fullscreen magic effects. No ads.
+Battery alarm with screen effects for full and low battery. No ads.
 
 ## Full description
-Charge Alarm tells you when to unplug your charger and when to plug it in.
+Battery Alarm tells you when to unplug your charger and when to plug it in.
 
 Set the level you want. When your battery reaches it, you get an alarm you will notice: sound, a full-screen alert and a screen effect.
 
@@ -16,9 +16,10 @@ TWO ALERTS
 • Low battery: rings when the battery drops to your level (default 20%)
 
 SCREEN EFFECTS
-• 12 effects, including dark magic, chaos magic, sorcerer magic, water filling, frozen, danger siren and glitch
+• 12 effects built in, including dark magic, chaos magic, sorcerer magic, water filling, frozen, danger siren and glitch
 • Browse them by category and see each one on the real alarm screen
-• New effects arrive online, without waiting for an app update
+• Download more effects for free, without waiting for an app update
+• Like the ones you enjoy
 • Pick speed and intensity, then test it before you use it
 • The effect stays until you snooze or stop, even while you use other apps
 
@@ -43,7 +44,7 @@ STAY IN CONTROL
 • Pause all alerts with one switch
 
 PRIVATE BY DESIGN
-No account, no ads, no data collected. The internet is used only to download new effects. It is open source.
+No account, no ads and no analytics. The internet is used only for screen effects: to show and download them, and to count likes. If you like an effect, the app sends that like and a scrambled ID, so each phone counts once. It is open source.
 
 GOOD TO KNOW
-Showing the effect over other apps needs the "Display over other apps" permission. Some phones stop background apps to save power. If alarms get missed, set Charge Alarm to unrestricted battery use.
+Showing the effect over other apps needs the "Display over other apps" permission. Some phones stop background apps to save power. If alarms get missed, set Battery Alarm to unrestricted battery use.

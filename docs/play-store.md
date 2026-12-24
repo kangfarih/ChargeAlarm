@@ -1,6 +1,6 @@
 # Publishing the Android app on Google Play
 
-Package ID: `com.farih.chargealarm`. Store title: **Charge Alarm: Battery Alert**.
+Package ID: `com.farih.chargealarm`. Store title: **Battery Alarm: Screen Effects** (30 characters at most).
 
 ## 1. Before anything else
 
@@ -41,7 +41,7 @@ Open the run under **Actions** on GitHub and download the `chargealarm-0.1.0` ar
 
 ## 5. Create the app in Play Console
 
-1. **Create app**: name "Charge Alarm: Battery Alert", App, Free.
+1. **Create app**: name "Battery Alarm: Screen Effects", App, Free.
 2. **Test and release → Internal testing → Create new release**, upload the `.aab`, keep Play App Signing on, and roll it out to yourself. The first upload must be by hand.
 
 ## 6. Fill in the store listing
@@ -60,7 +60,7 @@ Short description idea: `Alarm when your battery is charged or low, with full-sc
 
 ## 7. Complete "App content"
 
-- **Data safety:** without likes, no data is collected. With [likes](likes.md) on, declare as collected, not shared, encrypted in transit and optional: *Device or other IDs* (purpose: fraud prevention and security, app functionality) and *App activity → Other user-generated content or other actions* (the like; app functionality). Check the form's current wording when you fill it in.
+- **Data safety:** without likes, no data is collected. With [likes](likes.md) on, declare as collected, not shared, encrypted in transit and optional: *Device or other IDs* (purpose: fraud prevention and security, app functionality) and *App activity → Other actions* (the like; app functionality). Saved in Play Console on 25 December 2026.
 - **Ads:** none. **Content rating** and **target audience:** answer the questionnaires.
 - **Foreground service (special use):** "Watches the battery level while the app is closed, so it can ring at the level the user chose." Attach a short video: set a level, close the app, plug in, the alarm rings.
 - **Full-screen intent:** alarm use. "The user sets a battery alarm that must show on a locked phone."

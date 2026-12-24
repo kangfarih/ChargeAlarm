@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <gradient android:angle="270" android:startColor="#FF46CF7A" android:endColor="#FF1B9E5E" />
-</shape>
+<!-- Deep green with a glow behind the battery. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.36" android:scaleY="0.36" android:translateX="18" android:translateY="18">
+        <path android:pathData="M-60,-60H260V260H-60z"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="100" android:startY="0" android:endX="100" android:endY="200"><item android:offset="0" android:color="#FF0F6B45" /><item android:offset="1" android:color="#FF032417" /></gradient></aapt:attr></path>
+        <path android:pathData="M-60,-60H260V260H-60z"><aapt:attr name="android:fillColor"><gradient android:type="radial" android:centerX="100" android:centerY="110" android:gradientRadius="95"><item android:offset="0" android:color="#733DFFA8" /><item android:offset="1" android:color="#003DFFA8" /></gradient></aapt:attr></path>
+    </group>
+</vector>

@@ -17,6 +17,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private lateinit var updates: UpdateChecker
@@ -54,6 +57,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Effects on this phone follow their published version, also for someone who never opens the Effects tab.
+        lifecycleScope.launch(Dispatchers.IO) { Catalog.refresh(applicationContext) }
     }
 
     override fun onResume() {

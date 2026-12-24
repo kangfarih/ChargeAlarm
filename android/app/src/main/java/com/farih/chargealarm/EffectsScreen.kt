@@ -333,8 +333,9 @@ private fun MiniAlarm(effect: ScreenEffect?, config: AlertConfig, modifier: Modi
 
 /** A real render of the effect, made by tools/effects/thumbs.mjs. Without one the card shows the name. */
 @Composable
-fun EffectPicture(effect: ScreenEffect?, modifier: Modifier) {
+fun EffectPicture(chosen: ScreenEffect?, modifier: Modifier) {
     val context = LocalContext.current
+    val effect = chosen?.let { Effects.find(it.key) ?: it }     // it may have been updated since it was chosen
     val picture = remember(effect, effect?.version) {
         effect?.let {
             runCatching {

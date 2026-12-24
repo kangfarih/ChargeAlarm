@@ -32,9 +32,9 @@ export function publicKey() {
 }
 
 /** Saves the list with a higher sequence number and signs those exact bytes. */
-function writeCatalog(effects) {
+function writeCatalog(effects, retired) {
   if (!fs.existsSync(KEY)) throw new Error(`no signing key: run node tools/effects/publish.mjs keygen`);
-  const bytes = Buffer.from(JSON.stringify({ schema: 1, seq: readCatalog().seq + 1, effects }, null, 2) + '\n');
+  const bytes = Buffer.from(JSON.stringify({ schema: 1, seq: readCatalog().seq + 1, effects, retired }, null, 2) + '\n');
   const signature = crypto.sign('sha256', bytes, fs.readFileSync(KEY)).toString('base64');
   fs.mkdirSync(SITE, { recursive: true });
   fs.writeFileSync(catalogPath, bytes);
@@ -57,12 +57,19 @@ export function publish(id) {
     engine: ENGINE, title: m.title, category: m.category, dimCenter: !!m.dimCenter,
     textures: (m.textures || []).map(t => ({ file: t.file, wrap: t.wrap || 'repeat' })), glslSha256: sha(code),
   };
+  // Phones keep what was taken down, so it can never come back under a number they already have.
+  const retired = { ...catalog.retired };
   const same = old && Object.entries(info).every(([k, v]) => JSON.stringify(old[k]) === JSON.stringify(v));
   // A first publish of a built-in effect is an update to it, so it has to outrank the built-in one.
-  const version = same ? old.version : Math.max(old ? old.version + 1 : m.bundled ? m.version + 1 : 1, m.version);
+  const last = old?.version ?? retired[id];
+  const version = same ? old.version : Math.max(last ? last + 1 : 1, m.bundled ? m.version + 1 : m.version);
+  delete retired[id];
   const glsl = `fx/${id}-${version}.glsl`, thumb = `thumb/${id}-${version}.jpg`;
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'effect-publish-'));
+  // Phones compile the GLSL, which Metal does not check, so the web renderer has to accept it too.
+  const web = spawnSync('node', ['tools/effects/render-web.mjs', tmp, id], { cwd: ROOT, encoding: 'utf8', timeout: 180000 });
+  if (web.status !== 0) throw new Error('not published, it does not run as GLSL:\n' + (web.stdout + web.stderr).trim());
   renderThumbs([id], tmp);
   const picture = fs.readFileSync(path.join(tmp, id + '.jpg'));
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -72,7 +79,7 @@ export function publish(id) {
     fs.writeFileSync(path.join(SITE, file), data);
   }
   const entry = { id, version, ...info, glsl, thumb, thumbSha256: sha(picture) };
-  writeCatalog([...catalog.effects.filter(e => e.id !== id), entry].sort((a, b) => a.id.localeCompare(b.id)));
+  writeCatalog([...catalog.effects.filter(e => e.id !== id), entry].sort((a, b) => a.id.localeCompare(b.id)), retired);
 
   // Keep the number with the effect, so a later app release does not ship it as older than the download.
   if (version !== m.version) {
@@ -87,7 +94,7 @@ export function unpublish(id) {
   const catalog = readCatalog();
   const old = catalog.effects.find(e => e.id === id);
   if (!old) throw new Error(`"${id}" is not published`);
-  writeCatalog(catalog.effects.filter(e => e.id !== id));
+  writeCatalog(catalog.effects.filter(e => e.id !== id), { ...catalog.retired, [id]: old.version });
   remove(old);
   return `unpublished ${id} (not online until deployed)`;
 }

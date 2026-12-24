@@ -112,6 +112,7 @@ fun EffectsScreen(store: Store, choosing: AlertKind?, onDetail: (Boolean) -> Uni
 
     // Published effects, looked up each time the tab is shown. The saved list is used without a connection.
     val published by produceState(emptyList<CatalogEntry>()) {
+        value = withContext(Dispatchers.IO) { Catalog.cached(context) }
         value = withContext(Dispatchers.IO) { Catalog.refresh(context) }
     }
 

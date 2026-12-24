@@ -34,8 +34,6 @@ class CatalogEntry(val json: JSONObject) {
  * so call it off the main thread. Nothing here runs while an alarm rings.
  */
 object Catalog {
-    /** Goes up when the shared shader code in the app changes in a way downloads depend on. */
-    private const val ENGINE = 1
     private const val LIMIT = 1_000_000
 
     // Only the owner's Studio holds the matching private key, so a changed list is refused.
@@ -50,7 +48,7 @@ object Catalog {
     fun refresh(context: Context): List<CatalogEntry> {
         val entries = runCatching { fetch(context) }
             .onFailure { Log.w("ChargeAlarm", "Effect list not updated: $it") }
-            .getOrElse { runCatching { saved(context) }.getOrDefault(emptyList()) }
+            .getOrElse { cached(context) }
         // Effects already on the phone follow their published version.
         val have = Effects.all.associateBy { it.shader }
         for (entry in entries) {
@@ -73,6 +71,9 @@ object Catalog {
         return entries
     }
 
+    /** The list from last time, to show while [refresh] is still on its way. */
+    fun cached(context: Context) = runCatching { saved(context) }.getOrDefault(emptyList())
+
     private fun saved(context: Context) =
         open(context, File(context.filesDir, "catalog.json").readBytes(), File(context.filesDir, "catalog.sig").readBytes()).second
 
@@ -88,7 +89,7 @@ object Catalog {
         val entries = (0 until list.length())
             .mapNotNull { runCatching { CatalogEntry(list.getJSONObject(it)) }.getOrNull() }
             .filter { entry ->
-                entry.engine <= ENGINE && ID.matches(entry.id) && PATH.matches(entry.glsl) && PATH.matches(entry.thumb) &&
+                entry.engine == Effects.ENGINE && ID.matches(entry.id) && PATH.matches(entry.glsl) && PATH.matches(entry.thumb) &&
                     textures.containsAll(entry.textures) &&
                     // Not newer than the one that came with the app: nothing to offer.
                     builtInEffects.none { it.shader == entry.id && it.version >= entry.version }
@@ -113,9 +114,15 @@ object Catalog {
         File(next, "effect.glsl").writeBytes(checked(entry.glsl, entry.glslSha256))
         File(next, "thumb.jpg").writeBytes(checked(entry.thumb, entry.thumbSha256))
         File(next, "entry.json").writeText(entry.json.toString())
+        // Move the old one aside first, so a failure here does not lose it.
         val target = File(folder, entry.id)
-        target.deleteRecursively()
-        check(next.renameTo(target)) { "could not save the effect" }
+        val old = File(folder, ".old").apply { deleteRecursively() }
+        if (target.exists()) check(target.renameTo(old)) { "could not replace the effect" }
+        if (!next.renameTo(target)) {
+            old.renameTo(target)
+            error("could not save the effect")
+        }
+        old.deleteRecursively()
         Effects.reload(context)
         Effects.all.first { it.shader == entry.id }
     }.onFailure { Log.w("ChargeAlarm", "Effect ${entry.id} not downloaded: $it") }.getOrNull()

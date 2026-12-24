@@ -33,7 +33,7 @@ function deploy() {
   if (!fs.existsSync(path.join(SITE, 'catalog.json'))) throw new Error('nothing has been published yet');
   const vercel = args => {
     const r = spawnSync('vercel', args, { cwd: SITE, encoding: 'utf8', timeout: 180000 });
-    if (r.status !== 0) throw new Error(`vercel ${args[0]} failed:\n${r.error?.message || (r.stdout + r.stderr).trim()}`);
+    if (r.status !== 0) throw new Error(`vercel ${args[0]} failed:\n${[r.error?.message, (r.stdout + r.stderr).trim()].filter(Boolean).join('\n')}`);
     return (r.stdout + r.stderr).trim();
   };
   // Without this the folder name would become the project name.

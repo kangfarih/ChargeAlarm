@@ -155,11 +155,14 @@ class EffectView(
 
         private fun build(): Int {
             val wanted = Effects.find(effect.key) ?: effect      // the newest download of it
-            val next = build(wanted)
+            // Nothing wrong with a download may take the alarm down with it.
+            fun attempt(effect: ScreenEffect) = runCatching { build(effect) }
+                .onFailure { Log.e("ChargeAlarm", "Effect ${effect.shader} failed: $it") }.getOrDefault(0)
+            val next = attempt(wanted)
             if (next != 0 || wanted.source == null) return next
             post(onFailed)
             // An update that does not run here: show the effect that came with the app.
-            return builtInEffects.firstOrNull { it.shader == wanted.shader }?.let(::build) ?: 0
+            return builtInEffects.firstOrNull { it.shader == wanted.shader }?.let(::attempt) ?: 0
         }
 
         private fun asset(name: String) = context.assets.open(name).bufferedReader().use { it.readText() }

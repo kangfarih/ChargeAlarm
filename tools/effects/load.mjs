@@ -44,6 +44,7 @@ function validate(effects) {
   for (const { manifest: m, glsl } of effects) {
     if (!/^[a-z][a-z0-9]*$/.test(m.id)) throw new Error(`bad effect id "${m.id}" (lowercase letters and digits)`);
     if (!Number.isInteger(m.version) || m.version < 1) throw new Error(`${m.id}: version must be a whole number from 1`);
+    if (['water', 'danger'].includes(m.id) && m.bundled === false) throw new Error(`${m.id}: it is an alert default, so it must stay bundled`);
     if (!m.title) throw new Error(`${m.id}: missing title`);
     dup(seen.id, m.id, 'id'); dup(seen.s, m.swiftCase, 'Swift case'); dup(seen.t, m.title, 'title');
     if (!m.native) dup(seen.a, m.androidName, 'Android name');

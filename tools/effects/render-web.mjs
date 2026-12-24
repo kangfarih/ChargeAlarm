@@ -16,14 +16,14 @@ const run = (cmd, args, ms) => new Promise(done => {
   p.on('exit', () => { clearTimeout(timer); done(); });
 });
 
-export async function renderWeb(outDir) {
+export async function renderWeb(outDir, only) {
   if (!CHROME) throw new Error('Chrome not found (set CHROME=/path/to/chrome)');
   fs.mkdirSync(outDir, { recursive: true });
   await new Promise(ok => server.listen(0, '127.0.0.1', ok));
   const port = server.address().port, failed = [];
   try {
     for (const { manifest: m } of load().effects) {
-      if (m.native) continue;
+      if (m.native || (only && m.id !== only)) continue;
       for (const t of TIMES) {
         const file = path.join(outDir, `${m.id}-${t}.png`);
         fs.rmSync(file, { force: true });
@@ -41,7 +41,7 @@ export async function renderWeb(outDir) {
 if (process.argv[1] === new URL(import.meta.url).pathname) {
   const out = process.argv[2];
   if (!out) { console.error('usage: node tools/effects/render-web.mjs <outdir>'); process.exit(2); }
-  const failed = await renderWeb(out);
+  const failed = await renderWeb(out, process.argv[3]);
   console.log(failed.length ? 'no picture for: ' + failed.join(', ') : 'rendered into ' + out);
   process.exit(failed.length ? 1 : 0);
 }

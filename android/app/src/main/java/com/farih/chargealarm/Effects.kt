@@ -3,6 +3,7 @@ package com.farih.chargealarm
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.setValue
 import org.json.JSONObject
 import java.io.File
@@ -34,9 +35,12 @@ class ScreenEffect(
 
 /** The built-in effects together with the ones downloaded to this phone. */
 object Effects {
+    /** The version of the shared shader code. A download made for another one is not used. */
+    const val ENGINE = 1
     private var loaded = false
     // Compose redraws the lists when a download changes this.
-    private var downloaded by mutableStateOf<List<ScreenEffect>>(emptyList())
+    // Effects are equal by key, so a new version of one would otherwise look like no change at all.
+    private var downloaded by mutableStateOf<List<ScreenEffect>>(emptyList(), neverEqualPolicy())
 
     fun folder(context: Context) = File(context.filesDir, "effects")
 
@@ -46,15 +50,19 @@ object Effects {
 
     @Synchronized
     fun reload(context: Context) {
+        val assets = context.assets.list("").orEmpty().toSet()
         downloaded = folder(context).listFiles().orEmpty()
             .filter { it.isDirectory && !it.name.startsWith(".") }
             .sortedBy { it.name }
             .mapNotNull(::read)
+            // A later version of the app may no longer carry a texture an old download needs.
+            .filter { assets.containsAll(it.textures) }
         loaded = true
     }
 
     private fun read(dir: File): ScreenEffect? = runCatching {
         val o = JSONObject(File(dir, "entry.json").readText())
+        if (o.getInt("engine") != ENGINE) return null
         val textures = o.getJSONArray("textures").let { list -> (0 until list.length()).map { list.getJSONObject(it) } }
         val source = File(dir, "effect.glsl").takeIf { it.isFile } ?: return null
         ScreenEffect(
@@ -81,5 +89,6 @@ object Effects {
             return builtIn + downloaded.filter { it.shader !in names }
         }
 
-    fun find(key: String) = all.firstOrNull { it.key == key }
+    // The second match is for an alert saved with a download that a later app version builds in.
+    fun find(key: String) = all.let { list -> list.firstOrNull { it.key == key } ?: list.firstOrNull { it.shader == key } }
 }

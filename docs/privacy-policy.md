@@ -2,7 +2,7 @@
 
 Charge Alarm for Android does not collect or share any personal data. It has no ads, no analytics and no accounts.
 
-- The app uses the internet only to download screen effects: when you open the Effects tab it fetches the list of published effects, their pictures and the ones you open. The request sends nothing about you or your settings. As with any web request, the hosting provider (Vercel) sees your IP address and may keep it in its server logs.
+- The app uses the internet only to download screen effects: when the Effects tab is shown, or passed on the way to another tab, it fetches the list of published effects, their pictures and the ones you open. The request sends nothing about you or your settings. As with any web request, the hosting provider (Vercel) sees your IP address and may keep it in its server logs.
 - Your settings stay on your phone. Android's own backup may copy them to your Google account if you have backup turned on.
 - The app reads the battery level and charging state to decide when to ring.
 - It also reads what the phone reports about its battery, such as temperature, health and charge cycles, only to show it to you in the app. None of it is saved or sent anywhere.

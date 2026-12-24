@@ -1,62 +1,16 @@
 // Effect Studio: preview and edit screen effects. Runs the same shader text the apps get.
-import { assembleGlsl, paramsOf, paramUniform } from '/assemble.mjs';
+import { paramsOf } from '/shared/assemble.mjs';
+import { createPlayer } from '/player.js';
 
 const $ = id => document.getElementById(id);
 const q = new URLSearchParams(location.search);
 const RENDER = q.has('render');            // used by tools/effects/render-web.mjs: one still frame
 if (RENDER) { document.body.classList.add('render'); document.documentElement.style.background = 'transparent'; }
 
-const VERT = `#version 300 es
-out vec2 vUv;
-void main() {
-    vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
-    vUv = vec2(p.x, 1.0 - p.y);
-    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-}`;
-
-let data, cur, saved, program, uni = {}, errorLines = [];
-const values = {};                 // parameter name -> current slider value
+let data, cur, saved, errorLines = [];
 const state = { playing: true, time: 0, last: 0, fade: 1, fadeFrom: null, cursor: null };
-const gl = $('gl').getContext('webgl2', { premultipliedAlpha: true, alpha: true, antialias: false, preserveDrawingBuffer: RENDER });
-if (!gl) document.body.textContent = 'This browser has no WebGL2.';
-
-// ---------------------------------------------------------------- textures
-const textures = [makeTex(), makeTex(), makeTex()];
-function makeTex(rgba = [0, 0, 0, 255]) {
-  const t = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, t);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(rgba));
-  return t;
-}
-function setTexture(unit, source, wrap) {
-  const mode = { repeat: gl.REPEAT, mirror: gl.MIRRORED_REPEAT, clamp: gl.CLAMP_TO_EDGE }[wrap || 'repeat'];
-  gl.activeTexture(gl.TEXTURE0 + unit);
-  gl.bindTexture(gl.TEXTURE_2D, textures[unit]);
-  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, mode);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, mode);
-}
-const imageCache = {};
-function loadImage(file) {
-  return imageCache[file] ||= new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('texture ' + file)); i.src = '/textures/' + file; });
-}
-async function bindEffectTextures() {
-  for (let u = 0; u < 2; u++) { // grey placeholder until the images load
-    gl.activeTexture(gl.TEXTURE0 + u); gl.bindTexture(gl.TEXTURE_2D, textures[u]);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 128, 255]));
-  }
-  const list = cur.manifest.textures || [];
-  await Promise.all(list.map(async (t, u) => { try { setTexture(u, await loadImage(t.file), t.wrap); } catch (e) { log(e.message); } }));
-}
-
 // A stand-in for "whatever is on the screen", used behind the effect.
-const sample = document.createElement('canvas');
-function drawSample(w, h) {
-  sample.width = w; sample.height = h;
-  const c = sample.getContext('2d');
+function drawSample(c, w, h) {
   c.fillStyle = '#eef1f6'; c.fillRect(0, 0, w, h);
   c.fillStyle = '#2f6fed'; c.fillRect(0, 0, w, 64 * h / 780);
   c.fillStyle = '#fff'; c.font = `600 ${18 * h / 780}px sans-serif`; c.fillText('Mail', 16, 40 * h / 780);
@@ -67,45 +21,19 @@ function drawSample(w, h) {
     c.fillStyle = '#222'; c.font = `600 ${14 * s}px sans-serif`; c.fillText('Message ' + (i + 1), 70, y + 26 * s);
     c.fillStyle = '#8a93a6'; c.font = `${12 * s}px sans-serif`; c.fillText('A line of preview text for the screen behind the effect', 70, y + 48 * s);
   }
-  const ctx2 = $('under').getContext('2d');
-  $('under').width = w; $('under').height = h; ctx2.drawImage(sample, 0, 0);
-  setTexture(2, sample, 'clamp');
+  $('under').width = w; $('under').height = h; $('under').getContext('2d').drawImage(c.canvas, 0, 0);
 }
 
 // ---------------------------------------------------------------- program
 function log(msg, ok) { const l = $('log'); l.textContent = msg; l.className = ok ? 'ok' : ''; }
 
 function build() {
-  const m = cur.manifest;
-  const src = assembleGlsl({ common: data.common, platform: data.platform, effects: [{ manifest: m, glsl: cur.glsl }], mode: 'web', markStart: true });
-  const full = `#version 300 es\n#define EFFECT ${m.id}\n${RENDER ? '#define FX_ONLY\n' : ''}${src}`;
-  const startLine = full.split('\n').findIndex(l => l.startsWith('//@@EFFECT_START')) + 1;
-  const compile = (type, text) => { const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s); return s; };
-  const vs = compile(gl.VERTEX_SHADER, VERT), fs = compile(gl.FRAGMENT_SHADER, full);
-  errorLines = [];
-  if (!gl.getShaderParameter(fs, gl.COMPILE_STATUS)) {
-    const raw = gl.getShaderInfoLog(fs) || '';
-    const lines = raw.split('\n').filter(Boolean).map(l => {
-      const n = /ERROR: \d+:(\d+):/.exec(l);
-      if (!n) return l;
-      const rel = Number(n[1]) - startLine;
-      if (rel >= 1) { errorLines.push(rel); return `line ${rel}: ${l.replace(/^ERROR: \d+:\d+:\s*/, '')}`; }
-      return `shared library (line ${n[1]}): ${l.replace(/^ERROR: \d+:\d+:\s*/, '')}`;
-    });
-    log(lines.join('\n'));
-    paintGutter();
-    return false;
-  }
-  const p = gl.createProgram();
-  gl.attachShader(p, vs); gl.attachShader(p, fs); gl.linkProgram(p);
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { log(gl.getProgramInfoLog(p)); return false; }
-  program = p; uni = {};
-  for (const n of ['uSize', 'uTime', 'uStrength', 'uFade', 'uAmount', 'uKind', 'uPercent', 'uLive', 'uCursor', 'uTex0', 'uTex1', 'uScreen'])
-    uni[n] = gl.getUniformLocation(p, n);
-  for (const pr of paramsOf(m)) uni[pr.name] = gl.getUniformLocation(p, paramUniform(m.id, pr.name));
-  log(`Compiled. ${full.split('\n').length} lines for ${m.title}.`, true);
+  const r = player.load(cur.manifest, cur.glsl);
+  errorLines = r.errors.map(e => e.line).filter(Boolean);
+  log(r.ok ? `Compiled. ${r.lines} lines for ${cur.manifest.title}.` : r.errors.map(e => `${e.line ? 'line ' + e.line : 'shared library'}: ${e.text}`).join('\n'), r.ok);
+  player.ready().catch(e => log(e.message));
   paintGutter();
-  return true;
+  return r.ok;
 }
 
 function size() {
@@ -116,32 +44,14 @@ function size() {
 let lastSize = [0, 0];
 function frame(now) {
   if (!RENDER) requestAnimationFrame(frame);
-  if (!program) return;
   const dt = state.last ? (now - state.last) / 1000 : 0; state.last = now;
   if (state.playing && !RENDER) { state.time += dt; if (state.time > 60) state.time = 0; $('time').value = state.time; }
   if (state.fadeFrom !== null) { state.fade = Math.max(0, 1 - (now - state.fadeFrom) / 400); if (state.fade <= 0) { state.fadeFrom = null; setTimeout(() => (state.fade = 1), 500); } }
   const [w, h] = size();
-  if (w !== lastSize[0] || h !== lastSize[1]) {
-    lastSize = [w, h]; $('gl').width = w; $('gl').height = h; drawSample(w, h);
-  }
+  lastSize = [w, h];
   $('timeLabel').textContent = state.time.toFixed(1) + ' s';
-  gl.viewport(0, 0, w, h);
-  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-  gl.useProgram(program);
-  gl.uniform2f(uni.uSize, w, h);
-  gl.uniform1f(uni.uTime, state.time);
-  gl.uniform1f(uni.uStrength, Math.min(1, 0.6 + state.time / 50));
-  gl.uniform1f(uni.uFade, state.fade);
-  gl.uniform1f(uni.uAmount, 1);
-  gl.uniform1f(uni.uKind, Number($('kind').value));
-  gl.uniform1f(uni.uPercent, Number($('percent').value));
-  gl.uniform1f(uni.uLive, Number($('mode').value));
-  const cur2 = state.cursor || [w / 2, h / 2];
-  gl.uniform2f(uni.uCursor, cur2[0], cur2[1]);
-  for (let u = 0; u < 3; u++) { gl.activeTexture(gl.TEXTURE0 + u); gl.bindTexture(gl.TEXTURE_2D, textures[u]); }
-  gl.uniform1i(uni.uTex0, 0); gl.uniform1i(uni.uTex1, 1); gl.uniform1i(uni.uScreen, 2);
-  for (const pr of paramsOf(cur.manifest)) if (uni[pr.name]) gl.uniform1f(uni[pr.name], values[pr.name] ?? pr.default);
-  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  Object.assign(player.state, { time: state.time, fade: state.fade, cursor: state.cursor, kind: Number($('kind').value), percent: Number($('percent').value), live: Number($('mode').value) });
+  player.draw(w, h);
   fpsCount++; if (now - fpsT > 500) { $('fps').textContent = Math.round(fpsCount * 1000 / (now - fpsT)) + ' fps'; fpsCount = 0; fpsT = now; }
 }
 let fpsCount = 0, fpsT = 0;
@@ -155,9 +65,8 @@ function select(id) {
   $('fn').textContent = id;
   $('code').value = cur.glsl;
   renderList(); renderMeta(); renderParams(); updateText(); mark();
-  if (cur.manifest.native) { program = null; $('code').value = '// Drawn in Swift (macos/Sources/Effects.swift), so there is no shader to edit.'; $('code').readOnly = true; log('Native effect: Mac only.', true); return; }
+  if (cur.manifest.native) { player.clear(); $('code').value = '// Drawn in Swift (macos/Sources/Effects.swift), so there is no shader to edit.'; $('code').readOnly = true; log('Native effect: Mac only.', true); return; }
   $('code').readOnly = false;
-  bindEffectTextures();
   build();
 }
 
@@ -196,7 +105,7 @@ function renderMeta() {
     $('mTex' + i).value = tex[i]?.file || ''; $('mWrap' + i).value = tex[i]?.wrap || 'repeat';
     const apply = () => {
       const t = [0, 1].map(k => ({ file: $('mTex' + k).value, wrap: $('mWrap' + k).value })).filter(x => x.file);
-      m.textures = t; mark(); bindEffectTextures(); build();
+      m.textures = t; mark(); build();
     };
     $('mTex' + i).onchange = apply; $('mWrap' + i).onchange = apply;
   }
@@ -332,14 +241,16 @@ $('gl').addEventListener('pointermove', e => {
 
 // ---------------------------------------------------------------- start
 data = await (await fetch('/api/effects')).json();
-data.effects = data.effects.filter(e => RENDER ? true : true);
+const player = createPlayer($('gl'), { common: data.common, platform: data.platform, backdrop: drawSample, still: RENDER });
+if (!player) document.body.textContent = 'This browser has no WebGL2.';
+const values = player.values;      // parameter name -> current slider value
 if (RENDER) {
   $('kind').value = '0'; $('percent').value = '80'; $('mode').value = '0';
   state.playing = false; state.time = Number(q.get('t') || 3); state.fade = 1;
   const e = data.effects.find(x => x.manifest.id === q.get('id'));
   cur = { manifest: structuredClone(e.manifest), glsl: e.glsl };
-  await bindEffectTextures();
   const ok = build();
+  await player.ready().catch(() => {});
   fetch('/api/render-status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: cur.manifest.id, t: state.time, ok, log: $('log').textContent }) });
   if (!ok) document.title = 'FAILED ' + $('log').textContent; else { document.title = 'READY'; requestAnimationFrame(frame); }
 } else {

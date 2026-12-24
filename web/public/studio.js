@@ -23,7 +23,9 @@ function forgetButton() {
 
 async function studio() {
   let library, mine;
-  try { [library, mine] = await Promise.all([api('GET', '/library.json'), api('GET', '/api/drafts')]); }
+  const pictures = {};
+  const online = async () => { for (const e of await api('GET', '/api/discover').catch(() => [])) pictures[e.id] = '/' + e.entry.thumb; };
+  try { [library, mine] = await Promise.all([api('GET', '/library.json'), api('GET', '/api/drafts'), online()]); }
   catch (e) { main.replaceChildren(el('p', { className: 'bad' }, e.message)); return; }
 
   let cur = null, saved = '', compiled = false, badLines = [], busy = false;
@@ -38,7 +40,7 @@ async function studio() {
   const parts = [el('div', { className: 'editor' }, gutter, code), el('div', { className: 'panel', hidden: true }, params, el('button', { onclick: addParam }, 'Add a parameter')), el('div', { className: 'panel', hidden: true }, settings)];
   const part = choice('What to edit', [[0, 'Code'], [1, 'Parameters'], [2, 'Settings']], v => parts.forEach((p, i) => { p.hidden = i !== v; }));
   const work = [el('section', { className: 'preview', 'aria-label': 'Preview' }, under, kind, mode, play),
-    el('section', {}, el('div', { className: 'head' }, el('div', {}, name, status), actions), out, part, log, ...parts)];
+    el('section', { className: 'work' }, el('div', { className: 'head' }, el('div', {}, name, status), actions), out, part, log, ...parts)];
   const welcome = el('section', { className: 'welcome' }, el('h1', {}, 'Create an effect'), el('p', { className: 'soft' }, 'Start from scratch with New effect, or build on one of these.'),
     el('ul', { className: 'grid' }, ...library.builtIn.map(e => el('li', {}, el('button', { className: 'card', onclick: () => create(e.manifest.id) }, el('img', { src: `/app/${e.manifest.id}.jpg`, alt: '', loading: 'lazy' }), el('span', { className: 'name' }, e.manifest.title))))));
   main.replaceChildren(el('aside', {}, el('button', { className: 'main', onclick: () => create() }, 'New effect'), el('h2', { hidden: !me.admin && !mine.length }, 'Your effects'), list, forgetButton()), welcome, ...work);
@@ -82,14 +84,23 @@ async function studio() {
     return d.published ? `Published, version ${d.published}` : 'Draft';
   };
   function drawList() {
-    list.replaceChildren(...mine.map(d => el('li', {}, el('button', { ...(d === cur ? { 'aria-current': 'true' } : {}), onclick: () => pick(d) }, d.manifest.title || d.id, el('small', {}, about(d))))));
+    // The rows stay the same elements while someone types, so the list keeps its place and the focus.
+    for (const d of mine) {
+      const src = pictures[d.id];
+      d.row ??= el('li', {}, el('button', { onclick: () => pick(d) }, el('img', { alt: '' }), el('span', {}, el('span'), el('small'))));
+      const button = d.row.firstChild, [picture, words] = button.children;
+      if (src && picture.getAttribute('src') !== src) picture.src = src;
+      words.firstChild.textContent = d.manifest.title || d.id; words.lastChild.textContent = about(d);
+      if (d === cur) button.setAttribute('aria-current', 'true'); else button.removeAttribute('aria-current');
+    }
+    if (mine.length !== list.children.length || mine.some((d, i) => d.row !== list.children[i])) list.replaceChildren(...mine.map(d => d.row));
   }
   function buttons() {
     drawList();
     if (!cur) return;
     const s = cur.submission, waits = s?.status === 'submitted';
     name.textContent = cur.manifest.title || cur.id;
-    status.replaceChildren(about(cur), dirty() ? ' with unsaved changes' : '',
+    status.replaceChildren(about(cur), dirty() && about(cur) !== 'Not saved yet' ? ', with unsaved changes' : '',
       ...(waits && cur.published ? [`. Version ${cur.published} stays published meanwhile.`] : []),
       ...(s?.status === 'rejected' ? [el('br'), 'The admin wrote: ' + s.note] : []));
     const button = (label, onclick, main, off) => el('button', { onclick, className: main ? 'main' : '', disabled: busy || !!off }, label);
@@ -112,7 +123,7 @@ async function studio() {
     busy = false; buttons();
   }
   async function reload() {
-    const fresh = await api('GET', '/api/drafts');
+    const [fresh] = await Promise.all([api('GET', '/api/drafts'), online()]);
     for (const f of fresh) { const d = mine.find(x => x.id === f.id); if (d) Object.assign(d, { published: f.published, submission: f.submission, revision: f.revision }); else mine.push(f); }
   }
   async function save() {
@@ -247,6 +258,7 @@ async function studio() {
   }
   code.oninput = () => { cur.glsl = code.value; badLines = []; lines(); clearTimeout(timer); timer = setTimeout(build, 350); };
   code.onscroll = () => { gutter.scrollTop = code.scrollTop; };
+  for (const e of library.builtIn) pictures[e.manifest.id] ??= `/app/${e.manifest.id}.jpg`;
   if (me.admin) mine.push(...library.builtIn.filter(e => !mine.some(d => d.id === e.manifest.id)).map(original));
   drawList();
 }

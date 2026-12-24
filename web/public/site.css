@@ -7,6 +7,7 @@
   --gap: clamp(16px, 3vw, 40px);
   transition: --glow .6s;
 }
+html { scroll-padding-top: 88px; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: var(--room); color: var(--ink); font: 16px/1.5 ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
@@ -18,7 +19,8 @@ p { margin: 0 0 12px; max-width: 65ch; }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 :focus-visible { outline: 3px solid var(--mint); outline-offset: 3px; }
 
-#top { display: flex; align-items: center; gap: 12px 28px; padding: 14px var(--gap); min-height: 72px; }
+/* The menu stays in view while the page scrolls under it. */
+#top { position: sticky; top: 0; z-index: 10; background: var(--room); display: flex; align-items: center; gap: 12px 28px; padding: 14px var(--gap); min-height: 72px; }
 #top .brand { display: flex; align-items: center; gap: 12px; font-weight: 700; line-height: 1.2; text-decoration: none; color: var(--ink); }
 #top .brand img { border-radius: 10px; display: block; }
 #top nav { display: flex; gap: 20px; flex: 1; }
@@ -80,7 +82,7 @@ main.discover { max-width: 1500px; }
 .likes { font-weight: 400; color: var(--soft); white-space: nowrap; } .heart { color: var(--heart); }
 @media (min-width: 900px) {
   main.discover { display: grid; grid-template-columns: clamp(270px, 25vw, 340px) minmax(0, 1fr); gap: clamp(32px, 5vw, 80px); align-items: start; }
-  main.discover .stage { position: sticky; top: 24px; }
+  main.discover .stage { position: sticky; top: 96px; }
   main.discover .stage > .screen { height: min(calc(100vh - 335px), 720px); min-height: 380px; margin: 0 auto; }
   .filters { margin: 0; padding: 4px; }
 }
@@ -101,7 +103,7 @@ dialog h2 { font-size: 1.3rem; }
 
 /* Create */
 .studio { max-width: none; padding-top: 12px; display: grid; grid-template-columns: 220px minmax(240px, 300px) minmax(0, 1fr); gap: 28px; align-items: start; }
-.studio .preview { position: sticky; top: 16px; display: grid; gap: 12px; justify-items: center; }
+.studio .preview { position: sticky; top: 84px; display: grid; gap: 12px; justify-items: center; }
 .studio .preview .screen { height: min(calc(100vh - 300px), 640px); min-height: 380px; max-width: 100%; }
 .studio .welcome { grid-column: 2 / -1; padding: 8px 0; }
 .studio .welcome .grid { margin-top: 20px; }
@@ -109,12 +111,16 @@ dialog h2 { font-size: 1.3rem; }
 .studio .head h1 { margin: 0; overflow-wrap: anywhere; } .studio .head p { margin: 2px 0 0; }
 .studio .panel { margin: 12px 0; }
 .list { list-style: none; margin: 0 -12px 16px; padding: 0; }
-.list button { width: 100%; text-align: left; background: none; padding: 8px 12px; line-height: 1.35; }
+.list button { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: none; padding: 8px 12px; line-height: 1.35; }
 .list button:hover:not(:disabled) { background: var(--panel); }
 .list button[aria-current] { background: var(--raised); }
+.list img { flex: none; width: 34px; height: 46px; object-fit: cover; border-radius: 7px; background: var(--raised); }
+.list button[aria-current] img { background: var(--line); }
+.list button > span { min-width: 0; overflow-wrap: anywhere; }
 .list button small { display: block; color: var(--soft); font-weight: 400; }
 .studio aside .main { width: 100%; margin-bottom: 20px; }
-.studio aside .quiet { padding-left: 0; }
+.studio aside .quiet { padding-left: 0; text-align: left; }
+.studio .work > p:empty { margin: 0; }
 .param { display: grid; grid-template-columns: 110px 1fr 84px; gap: 12px; align-items: center; margin-bottom: 12px; }
 .param input { width: 100%; }
 .param .edit { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: .875rem; margin-bottom: 10px; }
@@ -130,6 +136,26 @@ dialog h2 { font-size: 1.3rem; }
 .source .add { background: rgb(60 220 130 / .22); } .source .del { background: rgb(255 90 80 / .26); }
 .source span { display: block; min-height: 1.5em; }
 
+/* With room for it, Create is one screen: the list and the editor scroll on their own, the preview stays put. */
+@media (min-width: 1081px) and (min-height: 620px) {
+  body:has(> .studio) { height: 100dvh; min-height: 0; }
+  body:has(> .studio) footer { padding: 8px var(--gap); }
+  .studio { grid-template-columns: 240px minmax(240px, 300px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); align-items: stretch; min-height: 0; padding-bottom: 8px; }
+  .studio > * { min-height: 0; }
+  .studio aside { display: flex; flex-direction: column; align-items: stretch; }
+  .studio aside > * { flex: none; }
+  .studio aside .list { flex: 0 1 auto; min-height: 0; overflow-y: auto; margin-bottom: 4px; }
+  .studio .preview { position: static; grid-template-rows: minmax(0, 1fr) auto auto auto; }
+  .studio .preview .screen { height: min(100%, 650px); min-height: 0; }
+  .studio .welcome { overflow-y: auto; padding-right: 8px; }
+  .studio .work { display: flex; flex-direction: column; }
+  .studio .work > * { flex: none; }
+  .studio .work > .choice { align-self: flex-start; }
+  .studio .work > .editor { flex: 1 1 0; min-height: 0; height: auto; }
+  .studio .work > .panel { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+  .list, .studio .welcome, .studio .panel, .editor textarea { overscroll-behavior: contain; scrollbar-color: var(--line) transparent; scrollbar-width: thin; }
+}
+
 /* Review */
 .review h1 { margin-bottom: 28px; }
 .review section { margin: 0 0 40px; }
@@ -144,7 +170,10 @@ dialog h2 { font-size: 1.3rem; }
   .studio aside .main { width: auto; }
 }
 @media (max-width: 700px) {
-  #top { flex-wrap: wrap; padding-top: 12px; gap: 4px 20px; }
+  /* Only the links stay: the name and account above them scroll away, to leave room for the page. */
+  html { scroll-padding-top: 68px; }
+  #top { flex-wrap: wrap; padding: 12px var(--gap) 6px; gap: 4px 20px; top: -60px; }
+  #top .brand, #top .account { height: 44px; }
   #top .brand { flex: 1; } #top .brand > span > span { display: block; } #top nav { order: 3; flex: 1 0 100%; }
   main { padding-top: 16px; }
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 12px; }

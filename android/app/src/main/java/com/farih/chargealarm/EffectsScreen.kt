@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,7 +42,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -85,6 +85,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -93,8 +94,6 @@ import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 private val CATEGORY_ORDER = listOf("Magic", "Weather", "Alert", "Retro")
-
-private const val NONE = "NONE"      // the "No effect" card; every other card is a ScreenEffect key
 
 private enum class Target(val label: String, val kinds: List<AlertKind>) {
     CHARGED("Charged", listOf(AlertKind.FULL)),
@@ -118,12 +117,12 @@ fun EffectsScreen(store: Store, choosing: AlertKind?, onDetail: (Boolean) -> Uni
     val published = Catalog.published
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Catalog.refresh(context) } }
 
-    fun use(kinds: List<AlertKind>, effect: ScreenEffect?, speed: Float, intensity: Float) {
+    fun use(kinds: List<AlertKind>, effect: ScreenEffect, speed: Float, intensity: Float) {
         var next = settings
         for (kind in kinds) next = next.withEffect(kind, effect, speed, intensity)
         update(next)
         val where = if (kinds.size == 2 || Section.LOOK !in next.separate) "both alerts" else kinds.first().label
-        Toast.makeText(context, "${effect?.title ?: "No effect"} is set for $where", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "${effect.title} is set for $where", Toast.LENGTH_SHORT).show()
     }
 
     BackHandler(open != null) { open = null }
@@ -138,10 +137,10 @@ fun EffectsScreen(store: Store, choosing: AlertKind?, onDetail: (Boolean) -> Uni
         },
     ) { shown ->
         val effect = shown?.let(Effects::find)
-        if (shown != null && shown != NONE && effect == null) {
-            // Not on this phone yet.
-            EffectDownload(published.firstOrNull { it.id == shown }, onBack = { open = null })
-        } else if (shown != null) {
+        if (shown != null && effect == null) {
+            // Not on this phone yet. A finished download adds it to the list, and its own page replaces this one.
+            EffectDownload(published.firstOrNull { it.id == shown }, settings[choosing ?: AlertKind.FULL], onBack = { open = null })
+        } else if (effect != null) {
             EffectDetail(
                 effect, settings, choosing,
                 onUse = { kinds, speed, intensity ->
@@ -214,20 +213,19 @@ private fun EffectGrid(
             }
         }
         val kind = choosing ?: AlertKind.FULL
-        if (filter == "All") item { EffectCard(null, settings, kind) { onOpen(NONE) } }
-        items(new.filter { filter == "All" || it.category == filter }) { entry -> NewCard(entry) { onOpen(entry.id) } }
+        items(new.filter { filter == "All" || it.category == filter }) { entry -> NewCard(entry, settings[kind]) { onOpen(entry.id) } }
         items(list) { effect -> EffectCard(effect, settings, kind, updates.any { it.id == effect.shader }) { onOpen(effect.key) } }
     }
 }
 
 @Composable
-private fun EffectCard(effect: ScreenEffect?, settings: AppSettings, kind: AlertKind, update: Boolean = false, onClick: () -> Unit) {
+private fun EffectCard(effect: ScreenEffect, settings: AppSettings, kind: AlertKind, update: Boolean, onClick: () -> Unit) {
     // The alerts that use this effect right now.
     val using = AlertKind.entries.filter { settings[it].effect == effect }
     // The picture is the card: nothing around it competes with the effect.
     Column(Modifier.clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick)) {
         Box(Modifier.clip(RoundedCornerShape(24.dp))) {
-            MiniAlarm(effect, settings[kind], Modifier.fillMaxWidth().aspectRatio(0.62f))
+            MiniAlarm(settings[kind], effect.dimCenter) { EffectPicture(effect, Modifier.fillMaxSize()) }
             Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (user in using) {
                     val low = user == AlertKind.LOW
@@ -237,7 +235,7 @@ private fun EffectCard(effect: ScreenEffect?, settings: AppSettings, kind: Alert
             }
         }
         Text(
-            effect?.title ?: "No effect", Modifier.padding(start = 6.dp, top = 8.dp, bottom = 10.dp),
+            effect.title, Modifier.padding(start = 6.dp, top = 8.dp, bottom = 10.dp),
             style = MaterialTheme.typography.titleSmall, maxLines = 1,
         )
     }
@@ -245,25 +243,30 @@ private fun EffectCard(effect: ScreenEffect?, settings: AppSettings, kind: Alert
 
 /** A published effect that is not on this phone yet: its picture, marked New. */
 @Composable
-private fun NewCard(entry: CatalogEntry, onClick: () -> Unit) {
-    val context = LocalContext.current
-    val picture by produceState<ImageBitmap?>(null, entry.id, entry.version) {
-        value = withContext(Dispatchers.IO) {
-            Catalog.thumb(context, entry)?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() }
-        }
-    }
+private fun NewCard(entry: CatalogEntry, config: AlertConfig, onClick: () -> Unit) {
     Column(Modifier.clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick)) {
-        Box(
-            Modifier.fillMaxWidth().aspectRatio(0.62f).clip(RoundedCornerShape(24.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-        ) {
-            picture?.let { Image(it, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        Box(Modifier.clip(RoundedCornerShape(24.dp))) {
+            MiniAlarm(config, entry.dimCenter) { OnlinePicture(entry) }
             Tag("New", MaterialTheme.colorScheme.primaryContainer, Modifier.padding(10.dp))
         }
         Text(
             entry.title, Modifier.padding(start = 6.dp, top = 8.dp, bottom = 10.dp),
             style = MaterialTheme.typography.titleSmall, maxLines = 1,
         )
+    }
+}
+
+/** The picture of an effect that is not on this phone. */
+@Composable
+private fun OnlinePicture(entry: CatalogEntry) {
+    val context = LocalContext.current
+    val picture by produceState<ImageBitmap?>(null, entry.id, entry.version) {
+        value = withContext(Dispatchers.IO) {
+            Catalog.thumb(context, entry)?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() }
+        }
+    }
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+        picture?.let { Image(it, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
     }
 }
 
@@ -306,33 +309,46 @@ private fun UpdateBar(entries: List<CatalogEntry>, text: String, button: String)
     }
 }
 
-/** Fetches an effect before its page can show it. */
+/** An effect that is not on this phone yet: its picture, and a button to download it. */
 @Composable
-private fun EffectDownload(entry: CatalogEntry?, onBack: () -> Unit) {
+private fun EffectDownload(entry: CatalogEntry?, config: AlertConfig, onBack: () -> Unit) {
     val context = LocalContext.current
-    var attempt by remember { mutableStateOf(0) }
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    // A finished download adds the effect to the list, and the page replaces this one by itself.
-    LaunchedEffect(entry?.id, attempt) {
-        failed = false
-        failed = entry == null || withContext(Dispatchers.IO) { Catalog.install(context, entry) } == null
-    }
-    Column(topInsets.fillMaxSize()) {
-        Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
-            Text(entry?.title.orEmpty(), style = MaterialTheme.typography.titleLarge)
+    EffectPage(
+        entry?.title.orEmpty(), onBack, choicesHeight = 16.dp,
+        preview = {
+            if (entry != null) {
+                OnlinePicture(entry)
+                Shade(entry.dimCenter)
+                Column(
+                    Modifier.fillMaxSize().padding(16.dp), Arrangement.Center, Alignment.CenterHorizontally,
+                ) { AlarmWords(config, config.level, compact = true) }
+            }
+        },
+    ) {
+        if (entry == null) {
+            Text("This effect is not available.")
+            return@EffectPage
         }
-        Column(
-            Modifier.fillMaxSize().padding(32.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        if (failed) Text("Could not download. Check your connection.", color = MaterialTheme.colorScheme.error)
+        Button(
+            onClick = {
+                busy = true
+                failed = false
+                scope.launch {
+                    failed = withContext(Dispatchers.IO) { Catalog.install(context, entry) } == null
+                    busy = false
+                }
+            },
+            enabled = !busy, modifier = Modifier.fillMaxWidth().height(48.dp),
         ) {
-            if (failed) {
-                Text("Could not download. Check your connection.", textAlign = TextAlign.Center)
-                Button(onClick = { attempt++ }) { Text("Retry") }
+            if (busy) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                Text("Downloading", Modifier.padding(start = 12.dp))
             } else {
-                CircularProgressIndicator()
-                Text("Downloading")
+                Text(if (failed) "Retry" else "Download")
             }
         }
     }
@@ -340,16 +356,14 @@ private fun EffectDownload(entry: CatalogEntry?, onBack: () -> Unit) {
 
 /** A still, small copy of [AlarmFace]: what the screen looks like when this effect rings. */
 @Composable
-private fun MiniAlarm(effect: ScreenEffect?, config: AlertConfig, modifier: Modifier) {
+private fun MiniAlarm(config: AlertConfig, dimCenter: Boolean, picture: @Composable () -> Unit) {
     val shadow = TextStyle(shadow = Shadow(Color(0xB0000000), Offset(0f, 1f), 8f))
     // Only a picture of an alarm, so a screen reader gets the card's name and not these words.
-    Box(modifier.background(Color(config.color)).clearAndSetSemantics {}) {
-        if (effect != null) {
-            EffectPicture(effect, Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Color(0x30000000)))
-            if (effect.dimCenter) {
-                Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0x90000000), Color.Transparent))))
-            }
+    Box(Modifier.fillMaxWidth().aspectRatio(0.62f).clearAndSetSemantics {}) {
+        picture()
+        Box(Modifier.fillMaxSize().background(Color(0x30000000)))
+        if (dimCenter) {
+            Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0x90000000), Color.Transparent))))
         }
         Column(
             Modifier.align(Alignment.Center).padding(horizontal = 12.dp),
@@ -360,12 +374,6 @@ private fun MiniAlarm(effect: ScreenEffect?, config: AlertConfig, modifier: Modi
                 config.filled(config.title, config.level), color = Color.White, fontSize = 12.sp, lineHeight = 15.sp,
                 fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, style = shadow,
             )
-        }
-        // Stand-ins for Snooze and Stop.
-        Column(Modifier.align(Alignment.BottomCenter).padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            for (color in listOf(Color.White, Color(0x73000000))) {
-                Box(Modifier.fillMaxWidth().height(16.dp).background(color, CircleShape))
-            }
         }
     }
 }
@@ -393,9 +401,37 @@ fun EffectPicture(chosen: ScreenEffect?, modifier: Modifier) {
     }
 }
 
+/** One effect: a large preview, [choices] below it, and [actions] that always stay in reach. */
+@Composable
+private fun EffectPage(
+    title: String, onBack: () -> Unit, choicesHeight: Dp, preview: @Composable () -> Unit,
+    choices: @Composable ColumnScope.() -> Unit = {}, actions: @Composable ColumnScope.() -> Unit,
+) {
+    Column(topInsets.fillMaxSize()) {
+        Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+            Text(title, style = MaterialTheme.typography.titleLarge)
+        }
+        BoxWithConstraints(Modifier.weight(1f)) {
+            // The preview takes what the choices below it leave, so most phones need no scrolling here.
+            val previewHeight = (maxHeight - choicesHeight).coerceAtLeast(300.dp)
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+                Box(Modifier.fillMaxWidth().height(previewHeight).clip(RoundedCornerShape(28.dp))) { preview() }
+                choices()
+            }
+        }
+        Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp), content = actions,
+            )
+        }
+    }
+}
+
 @Composable
 private fun EffectDetail(
-    effect: ScreenEffect?,
+    effect: ScreenEffect,
     settings: AppSettings,
     choosing: AlertKind?,
     onUse: (List<AlertKind>, Float, Float) -> Unit,
@@ -418,64 +454,46 @@ private fun EffectDetail(
     val speed = newSpeed ?: saved?.speed ?: 1f
     val intensity = newIntensity ?: saved?.intensity ?: 1f
     val config = settings[kind].copy(effect = effect, speed = speed, intensity = intensity)
-    var failed by remember(effect?.key, effect?.version) { mutableStateOf(false) }
+    var failed by remember(effect.key, effect.version) { mutableStateOf(false) }
 
-    Column(topInsets.fillMaxSize()) {
-        Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
-            Text(effect?.title ?: "No effect", style = MaterialTheme.typography.titleLarge)
-        }
-        BoxWithConstraints(Modifier.weight(1f)) {
-            // The preview takes what the choices below it leave, so most phones need no scrolling here.
-            val previewHeight = (maxHeight - if (effect == null) 16.dp else 136.dp).coerceAtLeast(300.dp)
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-                // The same screen the alarm shows, so what you see here is what rings.
-                Box(Modifier.fillMaxWidth().height(previewHeight).clip(RoundedCornerShape(28.dp))) {
-                    AlarmFace(
-                        config, kind, settings[kind].level, settings.snoozeMinutes,
-                        onSnooze = {}, onStop = {}, compact = true, onEffectFailed = { failed = true },
-                    )
-                }
-                if (failed) {
-                    Spacer(Modifier.height(12.dp))
-                    Text("This effect does not run on this phone.", color = MaterialTheme.colorScheme.error)
-                }
-                if (effect != null) {
-                    Spacer(Modifier.height(12.dp))
-                    PresetRow("Speed", SPEEDS, speed) { newSpeed = it }
-                    PresetRow("Intensity", INTENSITIES, intensity) { newIntensity = it }
+    EffectPage(
+        effect.title, onBack, choicesHeight = 136.dp,
+        // The same effect the alarm shows, so what you see here is what rings.
+        preview = { AlarmFace(config, kind, settings[kind].level, compact = true, onEffectFailed = { failed = true }) },
+        choices = {
+            Spacer(Modifier.height(12.dp))
+            if (failed) {
+                Text("This effect does not run on this phone.", color = MaterialTheme.colorScheme.error)
+                Spacer(Modifier.height(12.dp))
+            }
+            PresetRow("Speed", SPEEDS, speed) { newSpeed = it }
+            PresetRow("Intensity", INTENSITIES, intensity) { newIntensity = it }
+        },
+    ) {
+        Catalog.updates.firstOrNull { it.id == effect.shader }?.let { UpdateBar(listOf(it), "New version available", "Update") }
+        if (shared) {
+            Text("Both alerts share one look", style = MaterialTheme.typography.bodyMedium)
+        } else {
+            Text("Use for", style = MaterialTheme.typography.labelLarge)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                Target.entries.forEachIndexed { index, item ->
+                    SegmentedButton(
+                        selected = item == target, onClick = { picked = item },
+                        shape = SegmentedButtonDefaults.itemShape(index, Target.entries.size),
+                    ) { Text(item.label) }
                 }
             }
         }
-        // Always in reach, however long the page above gets.
-        Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)) {
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Catalog.updates.firstOrNull { it.id == effect?.shader }?.let { UpdateBar(listOf(it), "New version available", "Update") }
-                if (shared) {
-                    Text("Both alerts share one look", style = MaterialTheme.typography.bodyMedium)
-                } else {
-                    Text("Use for", style = MaterialTheme.typography.labelLarge)
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        Target.entries.forEachIndexed { index, item ->
-                            SegmentedButton(
-                                selected = item == target, onClick = { picked = item },
-                                shape = SegmentedButtonDefaults.itemShape(index, Target.entries.size),
-                            ) { Text(item.label) }
-                        }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // Rings for real with what is on screen now, without saving it.
-                    OutlinedButton(
-                        onClick = { MonitorService.test(context, kind, Trial(effect, speed, intensity)) },
-                        modifier = Modifier.height(48.dp),
-                    ) { Text("Test") }
-                    Button(
-                        onClick = { onUse(target.kinds, speed, intensity) },
-                        modifier = Modifier.weight(1f).height(48.dp),
-                    ) { Text("Use this effect") }
-                }
-            }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Rings for real with what is on screen now, without saving it.
+            OutlinedButton(
+                onClick = { MonitorService.test(context, kind, Trial(effect, speed, intensity)) },
+                modifier = Modifier.height(48.dp),
+            ) { Text("Test") }
+            Button(
+                onClick = { onUse(target.kinds, speed, intensity) },
+                modifier = Modifier.weight(1f).height(48.dp),
+            ) { Text("Use this effect") }
         }
     }
 }

@@ -27,6 +27,7 @@ class CatalogEntry(val json: JSONObject) {
     val glslSha256: String = json.getString("glslSha256")
     val thumb: String = json.getString("thumb")
     val thumbSha256: String = json.getString("thumbSha256")
+    val dimCenter: Boolean = json.optBoolean("dimCenter")
     val textures: List<String> = json.getJSONArray("textures").let { list ->
         (0 until list.length()).map { list.getJSONObject(it).getString("file") }
     }

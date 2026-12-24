@@ -270,7 +270,7 @@ class EffectView(
         bitmap.recycle()
     }
 
-    /** A soft picture in the alert colour, with enough detail for ice or water to bend. */
+    /** The alert colour with soft light in it. The Studio (player.js) and render-metal.swift draw the same light. */
     private fun backdropPicture(color: Int): Bitmap {
         val w = 360
         val h = 780
@@ -280,18 +280,14 @@ class EffectView(
         paint.shader = LinearGradient(0f, 0f, w * 0.6f, h.toFloat(), color, shade(color, 0.18f), Shader.TileMode.CLAMP)
         canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
         val glows = listOf(
-            Triple(0.15f, 0.12f, 150f), Triple(0.9f, 0.32f, 120f), Triple(0.25f, 0.68f, 170f),
-            Triple(0.8f, 0.86f, 130f), Triple(0.55f, 0.5f, 90f),
+            Triple(0.1f, 0.1f, 260f), Triple(0.95f, 0.36f, 230f), Triple(0.1f, 0.68f, 270f), Triple(0.85f, 0.92f, 230f),
         )
         for ((x, y, radius) in glows) {
-            paint.shader = RadialGradient(x * w, y * h, radius, 0x40FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
+            paint.shader = RadialGradient(
+                x * w, y * h, radius, intArrayOf(0x38FFFFFF, 0x12FFFFFF, 0x00FFFFFF), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP,
+            )
             canvas.drawCircle(x * w, y * h, radius, paint)
         }
-        paint.shader = null
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 2f
-        paint.color = 0x22FFFFFF
-        for (i in 1..9) canvas.drawCircle(w * 0.5f, h * 0.38f, i * 48f, paint)
         return bitmap
     }
 

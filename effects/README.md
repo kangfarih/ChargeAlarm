@@ -46,7 +46,7 @@ Then build and release the apps as usual. An effect with `"bundled": true` ships
 ## Publish an effect online
 
 The Android app downloads published effects without a new release. (The Mac app does not yet.)
-Publishing happens in the [online Studio](https://battery-alarm-studio-effects.vercel.app/studio): people sign in and
+Publishing happens in the [online Studio](https://battery-alarm-effects-studio.vercel.app/studio): people sign in and
 submit, the admin approves. Its database is the only record of what is published; see [web/README.md](../web/README.md).
 
 `node tools/effects/pull.mjs` copies what is published into `effects/fx/` as a backup. Commit the result.

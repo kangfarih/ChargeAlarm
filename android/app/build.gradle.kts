@@ -21,7 +21,7 @@ android {
         versionCode = major * 10000 + minor * 100 + patch
         versionName = releaseVersion
         // Where published effects are listed. Debug builds can point elsewhere: -PcatalogUrl=http://10.0.2.2:8000
-        buildConfigField("String", "CATALOG_URL", "\"https://battery-alarm-studio-effects.vercel.app\"")
+        buildConfigField("String", "CATALOG_URL", "\"https://battery-alarm-effects-studio.vercel.app\"")
     }
     // The number of the Google Cloud project linked in Play Console, not a secret. Likes stay off while it is 0: docs/likes.md
     defaultConfig.buildConfigField("long", "PLAY_PROJECT", "0L")

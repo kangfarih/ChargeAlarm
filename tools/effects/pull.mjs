@@ -10,7 +10,7 @@ import { writeAll } from './build.mjs';
 import { effectGlsl } from './assemble.mjs';
 import { checkManifest, checkOnline } from './rules.mjs';
 
-const site = process.argv[2] || 'https://battery-alarm-studio-effects.vercel.app';
+const site = process.argv[2] || 'https://battery-alarm-effects-studio.vercel.app';
 // The same key the Android app trusts.
 const trusted = /"(MFkwEwYH[^"]+)"/.exec(fs.readFileSync(path.join(ROOT, 'android/app/src/main/java/com/farih/chargealarm/Catalog.kt'), 'utf8'))[1];
 const get = async file => { const r = await fetch(`${site}/${file}`); if (!r.ok) throw new Error(`${file}: HTTP ${r.status}`); return r.text(); };

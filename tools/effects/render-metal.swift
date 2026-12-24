@@ -40,12 +40,11 @@ func backdropPicture(_ hex: String) -> CGImage {
     }
     g.drawLinearGradient(fade(c + [1], c.map { $0 * 0.18 } + [1]), start: .zero, end: CGPoint(x: w * 0.6, y: h),
                          options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-    for (x, y, r) in [(0.15, 0.12, 150.0), (0.9, 0.32, 120), (0.25, 0.68, 170), (0.8, 0.86, 130), (0.55, 0.5, 90)] {
+    let glow = CGGradient(colorSpace: rgb, colorComponents: [1, 1, 1, 0.22, 1, 1, 1, 0.07, 1, 1, 1, 0], locations: [0, 0.5, 1], count: 3)!
+    for (x, y, r) in [(0.1, 0.1, 260.0), (0.95, 0.36, 230), (0.1, 0.68, 270), (0.85, 0.92, 230)] {
         let at = CGPoint(x: x * w, y: y * h)
-        g.drawRadialGradient(fade([1, 1, 1, 0.25], [1, 1, 1, 0]), startCenter: at, startRadius: 0, endCenter: at, endRadius: r, options: [])
+        g.drawRadialGradient(glow, startCenter: at, startRadius: 0, endCenter: at, endRadius: r, options: [])
     }
-    g.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.133)); g.setLineWidth(2)
-    for i in 1...9 { let r = CGFloat(i) * 48; g.strokeEllipse(in: CGRect(x: w / 2 - r, y: h * 0.38 - r, width: r * 2, height: r * 2)) }
     return g.makeImage()!
 }
 let backdrop = args.count > 2 ? backdropPicture(args[2]) : nil

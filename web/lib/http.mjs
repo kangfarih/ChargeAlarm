@@ -1,7 +1,7 @@
 import { dangerouslyDeleteByTag } from '@vercel/functions';
 
 /** The site's own address. Never taken from the request, so a request cannot choose it. */
-export const site = () => process.env.SITE_URL || 'https://battery-alarm-studio-effects.vercel.app';
+export const site = () => process.env.SITE_URL || 'https://battery-alarm-effects-studio.vercel.app';
 
 /**
  * Kept by Vercel's cache, so that most visits do not wake the database. Whatever changes what is published

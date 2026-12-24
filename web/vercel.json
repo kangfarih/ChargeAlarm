@@ -1,5 +1,13 @@
 {
   "cleanUrls": true,
+  "redirects": [
+    {
+      "source": "/:path((?!api/|fx/|thumb/|catalog\\.).*)",
+      "has": [{ "type": "host", "value": "battery-alarm-studio-effects.vercel.app" }],
+      "destination": "https://battery-alarm-effects-studio.vercel.app/:path",
+      "permanent": false
+    }
+  ],
   "rewrites": [
     { "source": "/:file(catalog\\.json|catalog\\.sig)", "destination": "/api/index?__path=/:file" },
     { "source": "/:folder(fx|thumb)/:file", "destination": "/api/index?__path=/:folder/:file" },

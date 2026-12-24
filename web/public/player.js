@@ -16,9 +16,13 @@ export function alarmBackdrop(c, w, h, color = '#455a64') {
   const g = c.createLinearGradient(0, 0, 0, h);
   g.addColorStop(0, color); g.addColorStop(1, '#05080a');
   c.globalAlpha = 0.8; c.fillStyle = g; c.fillRect(0, 0, w, h);
-  c.globalAlpha = 0.14; c.strokeStyle = '#fff'; c.lineWidth = Math.max(1, s);
-  for (let r = 48; r < 460; r += 48) { c.beginPath(); c.arc(w / 2, 296 * s, r * s, 0, 7); c.stroke(); }
   c.globalAlpha = 1;
+  // The same soft light as in the app (EffectView.backdropPicture).
+  for (const [x, y, r] of [[0.1, 0.1, 260], [0.95, 0.36, 230], [0.1, 0.68, 270], [0.85, 0.92, 230]]) {
+    const light = c.createRadialGradient(x * w, y * h, 0, x * w, y * h, r * s);
+    light.addColorStop(0, 'rgba(255,255,255,.22)'); light.addColorStop(0.5, 'rgba(255,255,255,.07)'); light.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = light; c.fillRect(0, 0, w, h);
+  }
 }
 
 /**

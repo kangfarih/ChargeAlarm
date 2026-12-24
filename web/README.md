@@ -1,6 +1,6 @@
 # Battery Alarm Studio Effects, the website
 
-https://battery-alarm-studio-effects.vercel.app: anyone can discover effects, people who sign in with GitHub can make
+https://battery-alarm-effects-studio.vercel.app: anyone can discover effects, people who sign in with GitHub can make
 and submit them, and the admin approves and publishes. The Android app downloads what is published.
 
 - `public/` pages, `lib/` the server, `api/index.mjs` the one Vercel Function, `schema.sql` the tables (Postgres).
@@ -48,6 +48,9 @@ Settings of the Vercel project, for Production only, marked sensitive:
 | `ADMIN_GITHUB_ID` | the admin's GitHub number, from `gh api user -q .id` |
 
 A changed setting works from the next deploy.
+
+The site used to be at `battery-alarm-studio-effects.vercel.app`. App versions 0.1.18 to 0.1.20 still download from there, so
+keep that address on the project. `vercel.json` sends its pages to the new address, but not the downloads.
 
 ## When something leaks
 

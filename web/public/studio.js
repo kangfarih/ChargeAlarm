@@ -1,4 +1,4 @@
-import { $, animate, api, ask, el, face, top } from '/common.js';
+import { $, animate, api, ask, choice, el, face, light, top } from '/common.js';
 import { createPlayer } from '/player.js';
 import { paramsOf } from '/shared/assemble.mjs';
 import { CATEGORIES, checkManifest, checkOnline, idFromTitle } from '/shared/rules.mjs';
@@ -6,7 +6,7 @@ import { CATEGORIES, checkManifest, checkOnline, idFromTitle } from '/shared/rul
 const main = $('main'), me = await top();
 if (!me) {
   main.className = '';
-  main.replaceChildren(el('h1', {}, 'Make your own effect'), el('p', { className: 'soft' }, 'Sign in to write an effect, try it on a phone screen, and submit it. The admin reviews it before it is published.'),
+  main.replaceChildren(el('h1', {}, 'Make your own effect'), el('p', { className: 'soft' }, 'Write it, try it on a phone screen, and submit it for review.'),
     el('a', { className: 'button main', href: '/api/auth/start?next=/studio' }, 'Sign in with GitHub'));
 } else if (me.blocked) {
   main.className = '';
@@ -14,7 +14,7 @@ if (!me) {
 } else await studio();
 
 function forgetButton() {
-  return el('button', { onclick: async () => {
+  return el('button', { className: 'quiet small', onclick: async () => {
     const sure = await ask('Delete your account?', [el('p', {}, 'Your drafts, submissions and username are removed for good. Effects of yours that were published stay, without your name.')], ['yes', 'Delete my account', true]);
     if (!sure) return;
     try { await api('DELETE', '/api/me'); location.href = '/'; } catch (e) { ask(e.message, []); }
@@ -27,20 +27,21 @@ async function studio() {
   catch (e) { main.replaceChildren(el('p', { className: 'bad' }, e.message)); return; }
 
   let cur = null, saved = '', compiled = false, badLines = [], busy = false;
-  const appList = el('ul', { className: 'list' }), list = el('ul', { className: 'list' }), canvas = el('canvas'), under = el('div', { className: 'screen' }, canvas), status = el('p', { className: 'small' });
+  const list = el('ul', { className: 'list' }), canvas = el('canvas'), under = el('div', { className: 'screen' }, canvas), status = el('p', { className: 'small' });
   const settings = el('div'), params = el('div'), gutter = el('pre', { className: 'code', 'aria-hidden': 'true' });
   const code = el('textarea', { className: 'code', spellcheck: false, wrap: 'off', 'aria-label': 'Shader code' });
   const log = el('pre', { className: 'code out', 'aria-live': 'polite' }), out = el('p', { className: 'small', 'aria-live': 'polite' }), actions = el('div', { className: 'row' });
-  const kind = el('select', { 'aria-label': 'Alert' }, el('option', { value: '0' }, 'Charged'), el('option', { value: '1' }, 'Low battery'));
-  const mode = el('select', { 'aria-label': 'Where it plays' }, el('option', { value: '1' }, 'Alarm screen'), el('option', { value: '0' }, 'Over other apps'));
-  const play = el('button', {}, 'Pause');
-  const work = [el('section', { className: 'panel' }, under, el('div', { className: 'row' }, play, kind, mode)),
-    el('section', {}, el('div', { className: 'panel' }, status, actions, out), el('div', { className: 'panel' }, el('h2', {}, 'Settings'), settings),
-      el('div', { className: 'panel' }, el('h2', {}, 'Parameters'), params, el('button', { onclick: addParam }, 'Add a parameter')),
-      el('div', { className: 'panel' }, el('h2', {}, 'Shader (GLSL ES 3.00)'), el('div', { className: 'editor' }, gutter, code), log))];
-  const welcome = el('section', { className: 'panel' }, el('h1', {}, 'Your effects'), el('p', { className: 'soft' }, me.admin ? 'Open one from the list to change it, or start a new one. Publishing sends it to phones.' : 'Start a new effect from scratch, or from one that is already in the app.'));
-  main.replaceChildren(el('aside', {}, el('div', { className: 'panel' }, el('h2', {}, 'Your effects'), list, el('button', { className: 'main', onclick: () => create() }, 'New effect')), ...(me.admin ? [] : [el('div', { className: 'panel' }, el('h2', {}, 'In the app'),
-    el('p', { className: 'small soft' }, 'Pick one to start your own effect from it.'), appList)]), el('p', {}, forgetButton())), welcome, ...work);
+  let low = 0, live = 1;
+  const kind = choice('Alarm', [[0, 'Charged'], [1, 'Low battery']], v => { low = v; view(); });
+  const mode = choice('Where it plays', [[1, 'Alarm screen'], [0, 'Over other apps']], v => { live = v; view(); });
+  const play = el('button', {}, 'Pause'), name = el('h1');
+  const parts = [el('div', { className: 'editor' }, gutter, code), el('div', { className: 'panel', hidden: true }, params, el('button', { onclick: addParam }, 'Add a parameter')), el('div', { className: 'panel', hidden: true }, settings)];
+  const part = choice('What to edit', [[0, 'Code'], [1, 'Parameters'], [2, 'Settings']], v => parts.forEach((p, i) => { p.hidden = i !== v; }));
+  const work = [el('section', { className: 'preview', 'aria-label': 'Preview' }, under, kind, mode, play),
+    el('section', {}, el('div', { className: 'head' }, el('div', {}, name, status), actions), out, part, log, ...parts)];
+  const welcome = el('section', { className: 'welcome' }, el('h1', {}, 'Create an effect'), el('p', { className: 'soft' }, 'Start from scratch with New effect, or build on one of these.'),
+    el('ul', { className: 'grid' }, ...library.builtIn.map(e => el('li', {}, el('button', { className: 'card', onclick: () => create(e.manifest.id) }, el('img', { src: `/app/${e.manifest.id}.jpg`, alt: '', loading: 'lazy' }), el('span', { className: 'name' }, e.manifest.title))))));
+  main.replaceChildren(el('aside', {}, el('button', { className: 'main', onclick: () => create() }, 'New effect'), el('h2', { hidden: !me.admin && !mine.length }, 'Your effects'), list, forgetButton()), welcome, ...work);
   for (const w of work) w.hidden = true;
 
   // A stand-in for whatever is on the phone's screen, for the "over other apps" view.
@@ -64,11 +65,9 @@ async function studio() {
   const other = el('canvas', { width: 360, height: 780 });
   phone(other.getContext('2d'), 360, 780);
   function view() {
-    const live = mode.value === '1';
-    Object.assign(player.state, { live: Number(live), kind: Number(kind.value), percent: kind.value === '1' ? 20 : 80 });
-    under.replaceChildren(...(live ? [] : [other]), canvas, ...(live ? [face(cur?.manifest.dimCenter, kind.value === '1')] : []));
+    Object.assign(player.state, { live, kind: low, percent: low ? 20 : 80 });
+    under.replaceChildren(...(live ? [] : [other]), canvas, ...(live ? [face(cur?.manifest.dimCenter, low === 1)] : []));
   }
-  kind.onchange = mode.onchange = view;
 
   const text = () => JSON.stringify([cur.manifest, cur.glsl]);
   const dirty = () => !!cur && text() !== saved;
@@ -89,7 +88,8 @@ async function studio() {
     drawList();
     if (!cur) return;
     const s = cur.submission, waits = s?.status === 'submitted';
-    status.replaceChildren(el('strong', {}, about(cur)), dirty() ? ' with unsaved changes' : '',
+    name.textContent = cur.manifest.title || cur.id;
+    status.replaceChildren(about(cur), dirty() ? ' with unsaved changes' : '',
       ...(waits && cur.published ? [`. Version ${cur.published} stays published meanwhile.`] : []),
       ...(s?.status === 'rejected' ? [el('br'), 'The admin wrote: ' + s.note] : []));
     const button = (label, onclick, main, off) => el('button', { onclick, className: main ? 'main' : '', disabled: busy || !!off }, label);
@@ -154,7 +154,7 @@ async function studio() {
       if (cur.revision) await api('DELETE', '/api/drafts/' + cur.id);
       const base = me.admin && library.builtIn.find(e => e.manifest.id === cur.id);
       mine = mine.flatMap(d => (d !== cur ? [d] : base ? [original(base)] : [])); cur = null; saved = ''; player.clear();
-      welcome.hidden = false; for (const w of work) w.hidden = true;
+      welcome.hidden = false; light(null); for (const w of work) w.hidden = true;
     });
   };
 
@@ -169,7 +169,8 @@ async function studio() {
     for (const k of Object.keys(player.values)) delete player.values[k];
     welcome.hidden = true; for (const w of work) w.hidden = false;
     code.value = d.glsl; say('');
-    drawSettings(); drawParams(); view(); build();
+    drawSettings(); drawParams(); view(); build(); light(d.manifest.glow);
+    if (matchMedia('(max-width: 700px)').matches) work[0].scrollIntoView();
   }
 
   async function create(start = '') {
@@ -218,7 +219,7 @@ async function studio() {
       const edit = (key, text) => { const n = el('input', { type: 'number', step: 'any', value: own[key], 'aria-label': `${text} of ${p.name}`, onchange: () => { own[key] = Number(n.value); if (key === 'default') delete player.values[p.name]; drawParams(); build(); } }); return [text, n]; };
       return el('div', { className: 'param' }, el('span', {}, p.label || p.name), range, number,
         own && el('div', { className: 'edit soft' }, `p_${p.name}`, ...edit('default', 'starts at'), ...edit('min', 'from'), ...edit('max', 'to'), el('button', { onclick: () => { m.params = m.params.filter(x => x !== own); drawParams(); build(); } }, 'Remove')));
-    }), el('p', { className: 'small soft' }, 'The sliders only try things out. People get "starts at".'));
+    }), el('p', { className: 'small soft' }, 'The sliders are for trying things out. People get the "starts at" value.'));
   }
   async function addParam() {
     const name = el('input', { maxLength: 40 });
@@ -247,6 +248,5 @@ async function studio() {
   code.oninput = () => { cur.glsl = code.value; badLines = []; lines(); clearTimeout(timer); timer = setTimeout(build, 350); };
   code.onscroll = () => { gutter.scrollTop = code.scrollTop; };
   if (me.admin) mine.push(...library.builtIn.filter(e => !mine.some(d => d.id === e.manifest.id)).map(original));
-  else appList.replaceChildren(...library.builtIn.map(e => el('li', {}, el('button', { onclick: () => create(e.manifest.id) }, e.manifest.title))));
   drawList();
 }

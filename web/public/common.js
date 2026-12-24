@@ -21,16 +21,27 @@ export async function api(method, path, body) {
 
 /** Fills the bar at the top. Returns who is signed in, or null. */
 export async function top() {
-  const me = await api('GET', '/api/me').catch(() => null);
-  const here = location.pathname;
+  const here = location.pathname, nav = el('nav', { 'aria-label': 'Pages' }), account = el('div', { className: 'account' });
   const link = (href, text) => el('a', { href, ...(here === href ? { 'aria-current': 'page' } : {}) }, text);
-  $('top').replaceChildren(
-    el('a', { className: 'brand', href: '/' }, 'Battery Alarm Studio Effects'),
-    el('nav', {}, link('/', 'Discover'), link('/studio', 'Studio'), me?.admin && link('/admin', 'Review')),
-    ...(me
-      ? [el('span', { className: 'soft small' }, me.username), el('button', { onclick: async () => { await api('POST', '/api/auth/signout'); location.href = '/'; } }, 'Sign out')]
-      : [el('a', { className: 'button', href: '/api/auth/start?next=' + encodeURIComponent(here) }, 'Sign in with GitHub')]));
+  nav.append(link('/', 'Discover'), link('/studio', 'Create'));
+  $('top').replaceChildren(el('a', { className: 'brand', href: '/' }, el('img', { src: '/icon.svg', alt: '', width: 36, height: 36 }), el('span', {}, 'Battery Alarm ', el('span', {}, 'Effects Studio'))), nav, account);
+  const me = await api('GET', '/api/me').catch(() => null);
+  if (me?.admin) nav.append(link('/admin', 'Review'));
+  account.append(...(me
+    ? [el('span', { className: 'soft small' }, me.username), el('button', { onclick: async () => { await api('POST', '/api/auth/signout'); location.href = '/'; } }, 'Sign out')]
+    : [el('a', { className: 'button', href: '/api/auth/start?next=' + encodeURIComponent(here), 'aria-label': 'Sign in with GitHub' }, 'Sign in')]));
   return me;
+}
+
+/** The page takes on the colour of the effect that is playing. */
+export const light = glow => document.documentElement.style.setProperty('--glow', glow ? `rgb(${glow.map(v => Math.round(v * 255)).join(' ')})` : 'transparent');
+
+/** A small choice of a few, like Charged or Low battery. */
+export function choice(label, options, onpick) {
+  const box = el('div', { className: 'choice', role: 'group', 'aria-label': label });
+  const set = value => { box.replaceChildren(...options.map(([v, text]) => el('button', { 'aria-pressed': String(v === value), onclick: () => { set(v); onpick(v); box.querySelector('[aria-pressed=true]').focus(); } }, text))); };
+  set(options[0][0]);
+  return box;
 }
 
 export const face = (dim, low = false) => el('span', { className: 'face' + (dim ? ' dim' : ''), 'aria-hidden': 'true' },
@@ -59,7 +70,7 @@ export function animate(player, canvas, each = () => {}) {
 export function ask(title, children, ...buttons) {
   return new Promise(resolve => {
     const dialog = el('dialog', { className: 'small-dialog' }, el('h2', {}, title), ...children,
-      el('div', { className: 'row' }, ...buttons.map(([value, text, main]) => el('button', { className: main ? 'main' : '', onclick: () => dialog.close(value) }, text)), el('button', { onclick: () => dialog.close('') }, 'Cancel')));
+      el('div', { className: 'row' }, ...buttons.map(([value, text, main]) => el('button', { className: main ? 'main' : '', onclick: () => dialog.close(value) }, text)), el('button', { onclick: () => dialog.close('') }, buttons.length ? 'Cancel' : 'Close')));
     dialog.onclose = () => { dialog.remove(); resolve(dialog.returnValue); };
     document.body.append(dialog);
     dialog.showModal();

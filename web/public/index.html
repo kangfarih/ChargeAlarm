@@ -3,21 +3,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Battery Alarm Studio Effects</title>
+<title>Battery Alarm Effects Studio</title>
 <meta name="description" content="Screen effects for the Battery Alarm app on Android.">
+<meta name="theme-color" content="#04211a">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/site.css">
 </head>
 <body>
 <header id="top"></header>
-<main id="main">
-  <h1>Discover effects</h1>
-  <p class="soft">Screen effects that light up your phone when the battery is charged or running low. Open one to play it. Some come with the app, others you install from its Effects tab.</p>
-  <p class="soft small">Installing the online ones needs a newer version of the app than the one on Google Play today.</p>
-  <div id="filters" class="row"></div>
-  <ul id="effects" class="grid" aria-live="polite"></ul>
+<main id="main" class="discover">
+  <section id="stage" class="stage" aria-label="Playing now"></section>
+  <section>
+    <div class="bar">
+      <h1>Discover effects</h1>
+      <div id="filters" class="filters" role="group" aria-label="Category"></div>
+    </div>
+    <ul id="effects" class="grid"></ul>
+  </section>
 </main>
 <footer>
-  <a href="https://play.google.com/store/apps/details?id=com.farih.chargealarm">Get the app on Google Play</a>
+  <a href="https://play.google.com/store/apps/details?id=com.farih.chargealarm">Get the app</a>
   <a href="/terms">Terms</a> <a href="/privacy">Privacy</a>
 </footer>
 <script type="module" src="/discover.js"></script>

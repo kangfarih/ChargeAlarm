@@ -25,7 +25,7 @@ useStandIn(async token => token.startsWith('stand-in:') ? {
 } : null);
 
 const headers = Object.fromEntries(JSON.parse(fs.readFileSync(path.join(HERE, 'vercel.json'))).headers[0].headers.map(h => [h.key, h.value]));
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.json': 'application/json' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.json': 'application/json' };
 function page(url) {
   if (url === '/library.json') return path.join(HERE, 'generated/library.json');
   if (url.startsWith('/textures/')) return path.join(TEXTURES, path.basename(url));

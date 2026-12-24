@@ -1,50 +1,81 @@
-import { $, animate, api, ask, el, face, top } from '/common.js';
+import { $, animate, api, ask, choice, el, face, light, top } from '/common.js';
 import { createPlayer } from '/player.js';
 
+const APP = 'https://play.google.com/store/apps/details?id=com.farih.chargealarm';
 const me = top();
 const library = api('GET', '/library.json');
-const heart = e => el('span', { className: 'likes', 'aria-label': `${e.likes} ${e.likes === 1 ? 'like' : 'likes'}`, title: 'Likes from people who use the app' },
-  el('span', { className: 'heart', 'aria-hidden': 'true' }, '\u2665\uFE0E'), ' ' + e.likes.toLocaleString());
-const from = e => [e.entry.category, e.builtIn ? 'comes with the app' : e.author ? 'by ' + e.author : ''].filter(Boolean).join(', ');
+const wide = matchMedia('(min-width: 900px)');
+let all = [], current = null, stop = () => {};
 
-function show(all, category) {
+const heart = e => el('span', { className: 'likes' }, el('span', { className: 'heart', 'aria-hidden': 'true' }, '\u2665\uFE0E'), ' ' + e.likes.toLocaleString(), el('span', { className: 'hidden' }, e.likes === 1 ? ' like' : ' likes'));
+
+function list(category) {
   const names = ['All', 'Popular', ...new Set(all.map(e => e.entry.category))];
-  $('filters').replaceChildren(...names.map(n => el('button', { 'aria-pressed': String(n === category), onclick: () => show(all, n) }, n)));
+  $('filters').replaceChildren(...names.map(n => el('button', { 'aria-pressed': String(n === category), onclick: () => { list(n); $('filters').querySelector('[aria-pressed=true]').focus(); } }, n)));
   const some = category === 'Popular' ? [...all].sort((a, b) => b.likes - a.likes) : all.filter(e => category === 'All' || e.entry.category === category);
-  $('effects').replaceChildren(...some.map(e => el('li', {}, el('button', { className: 'card', onclick: () => open(e) },
-    el('span', { className: 'screen' }, el('img', { src: e.entry.thumb, alt: '', loading: 'lazy' }), face(true)),
-    el('h2', {}, e.entry.title), el('span', { className: 'soft' }, from(e)), heart(e)))));
+  $('effects').replaceChildren(...some.map(e => {
+    e.card = el('button', { className: 'card', onclick: () => open(e) }, el('img', { src: e.entry.thumb, alt: '', loading: 'lazy' }),
+      el('span', { className: 'name' }, el('span', {}, e.entry.title), e.likes > 0 && heart(e)));
+    return el('li', {}, e.card);
+  }));
+  mark();
+}
+const mark = () => { for (const e of all) { if (e === current) e.card?.setAttribute('aria-current', 'true'); else e.card?.removeAttribute('aria-current'); } };
+
+/** Next to the list on a wide screen. On a phone it fills the screen, like the alarm does. */
+function open(effect) {
+  stop();
+  current = effect; mark();
+  history.replaceState(null, '', '#' + effect.id);
+  if (wide.matches) { stop = play(effect, $('stage')); return; }
+  const dialog = el('dialog', { className: 'stage full', 'aria-label': effect.entry.title });
+  document.body.append(dialog);
+  const end = play(effect, dialog);
+  dialog.append(el('button', { className: 'close', 'aria-label': 'Close', onclick: () => dialog.close() }, '\u2715'));
+  dialog.onclose = () => { end(); dialog.remove(); light(null); current = null; mark(); history.replaceState(null, '', location.pathname); stop = () => {}; };
+  stop = () => { dialog.onclose = null; end(); dialog.remove(); };
+  dialog.showModal();
 }
 
-async function open(effect) {
-  const { id, entry, builtIn } = effect;
-  const canvas = el('canvas'), note = el('p', { className: 'soft small' }), play = el('button', { hidden: true });
-  const dialog = el('dialog', {}, el('div', { className: 'detail' },
-    el('div', { className: 'screen' }, el('img', { src: entry.thumb, alt: entry.title + ' effect' }), canvas, face(entry.dimCenter)),
-    el('div', {}, el('h1', {}, entry.title), el('p', { className: 'soft' }, from(effect)), el('p', {}, heart(effect)),
-      el('p', {}, 'To use it, open Battery Alarm on your Android phone, go to Effects and pick it there..'), note,
-      el('div', { className: 'row' }, play, !builtIn && el('button', { onclick: () => report(id, entry.title) }, 'Report'), el('button', { onclick: () => dialog.close() }, 'Close')))));
-  let player, loop;
-  dialog.onclose = () => { loop?.stop(); player?.destroy(); dialog.remove(); };
-  document.body.append(dialog);
-  dialog.showModal();
-  const still = text => { canvas.remove(); play.hidden = true; note.textContent = text; };   // the picture underneath stays
-  try {
-    const [shared, source] = await Promise.all([library, builtIn || api('GET', `/api/effects/${id}/source`)]);
-    if (!dialog.open) return;
-    player = createPlayer(canvas, shared);
-    if (!player) return still('This browser cannot play effects, so here is a picture of it.');
-    if (!player.load(source.manifest, source.glsl).ok) return still('This effect does not play in this browser, so here is a picture of it.');
-    loop = animate(player, canvas);
-    loop.onlost = () => still('The effect was too heavy for this device and stopped.');
-    const label = () => { play.textContent = loop.playing ? 'Pause' : 'Play'; };
-    play.hidden = false; play.onclick = () => { loop.playing = !loop.playing; label(); }; label();
-  } catch (e) { still(e.message); }
+/** Plays an effect in [host]. Returns what ends it. */
+function play({ id, entry, builtIn, author, likes }, host) {
+  const canvas = el('canvas'), note = el('p', { className: 'soft small', 'aria-live': 'polite' }), pause = el('button', { hidden: true });
+  const screen = el('div', { className: 'screen' });
+  let player, loop, ended = false, kind = 0;
+  const view = () => {
+    screen.replaceChildren(el('img', { src: entry.thumb, alt: '' }), ...(player ? [canvas] : []), face(entry.dimCenter, kind === 1));
+    if (player) Object.assign(player.state, { kind, percent: kind ? 20 : 80 });
+  };
+  const alert = choice('Alarm', [[0, 'Charged'], [1, 'Low battery']], k => { kind = k; view(); });
+  view();
+  host.replaceChildren(screen, el('div', { className: 'info' },
+    el('div', { className: 'title' }, el('h2', {}, entry.title), heart({ likes })),
+    author && el('p', { className: 'soft small' }, 'by ' + author),
+    el('div', { className: 'row' }, alert, pause), note,
+    el('div', { className: 'row' }, el('a', { className: 'button main', href: APP }, 'Get the app'), !builtIn && el('button', { className: 'quiet', onclick: () => report(id, entry.title) }, 'Report'))));
+  const still = text => { canvas.remove(); pause.hidden = alert.hidden = true; note.textContent = text; };   // the picture underneath stays
+  (async () => {
+    try {
+      const [shared, source] = await Promise.all([library, builtIn || api('GET', `/api/effects/${id}/source`)]);
+      if (ended) return;
+      light(source.manifest.glow);
+      const made = createPlayer(canvas, shared);
+      if (!made) return still('This browser can only show a picture of it.');
+      player = made;
+      if (!player.load(source.manifest, source.glsl).ok) return still('This browser can only show a picture of it.');
+      view();
+      loop = animate(player, canvas);
+      loop.onlost = () => still('It was too heavy for this device and stopped.');
+      const label = () => { pause.textContent = loop.playing ? 'Pause' : 'Play'; };
+      pause.hidden = false; pause.onclick = () => { loop.playing = !loop.playing; label(); }; label();
+    } catch (e) { if (!ended) still(e.message); }
+  })();
+  return () => { ended = true; loop?.stop(); player?.destroy(); host.replaceChildren(); };
 }
 
 async function report(id, title) {
   if (!(await me)) {
-    if (await ask('Sign in to report', [el('p', {}, 'Reports need an account, so that they are not sent by robots.')], ['in', 'Sign in with GitHub', true])) location.href = '/api/auth/start?next=/';
+    if (await ask('Sign in to report', [], ['in', 'Sign in with GitHub', true])) location.href = '/api/auth/start?next=/';
     return;
   }
   const reason = el('textarea', { rows: 4, maxLength: 1000 });
@@ -59,7 +90,10 @@ try {
   for (const e of online) e.entry.thumb = '/' + e.entry.thumb;
   // An effect of the app that was updated online is already in the first list.
   const rest = inApp.builtIn.filter(b => !online.some(e => e.id === b.manifest.id));
-  const all = [...online, ...rest.map(b => ({ id: b.manifest.id, builtIn: b, entry: { ...b.manifest, thumb: `/app/${b.manifest.id}.jpg` } }))];
+  all = [...online, ...rest.map(b => ({ id: b.manifest.id, builtIn: b, entry: { ...b.manifest, thumb: `/app/${b.manifest.id}.jpg` } }))];
   for (const e of all) e.likes = likes[e.id] ?? 0;
-  show(all, 'All');
-} catch (e) { $('effects').replaceChildren(el('li', {}, 'The effects could not be loaded. ' + e.message)); }
+  list('All');
+  const asked = all.find(e => e.id === location.hash.slice(1)), first = () => [...all].sort((a, b) => b.likes - a.likes)[0];
+  if (asked) open(asked); else if (wide.matches && all.length) open(first());
+  wide.onchange = () => { const e = current ?? (wide.matches ? first() : null); stop(); stop = () => {}; if (wide.matches && e) open(e); else { current = null; mark(); light(null); } };
+} catch (e) { $('effects').replaceChildren(el('li', { className: 'message' }, 'The effects could not be loaded. ' + e.message)); }

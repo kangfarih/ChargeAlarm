@@ -79,6 +79,6 @@ const server = http.createServer((req, res) => {
 });
 
 if (process.argv[1] === new URL(import.meta.url).pathname) {
-  server.listen(PORT, '127.0.0.1', () => console.log(`Battery Alarm Studio Effects: http://localhost:${PORT}`));
+  server.listen(PORT, '127.0.0.1', () => console.log(`Battery Alarm Effects Studio: http://localhost:${PORT}`));
 }
 export { server };

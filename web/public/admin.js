@@ -1,4 +1,4 @@
-import { $, animate, api, ask, el, face, top } from '/common.js';
+import { $, animate, api, ask, choice, el, face, top } from '/common.js';
 import { createPlayer } from '/player.js';
 
 const main = $('main'), me = await top();
@@ -7,13 +7,15 @@ if (!me?.admin) {
 } else {
   const library = await api('GET', '/library.json');
   const message = el('p', { 'aria-live': 'polite' }), waiting = el('div'), published = el('div'), reports = el('div'), blocked = el('div');
-  const part = (title, box) => el('section', { className: 'panel' }, el('h2', {}, title), box);
+  const part = (title, box) => el('section', {}, el('h2', {}, title), box);
+  main.className = 'review';
   main.replaceChildren(el('h1', {}, 'Review'), message, part('Waiting for review', waiting), part('Reports', reports), part('Published', published), part('Blocked people', blocked));
 
   const say = (text, bad) => { message.textContent = text; message.className = bad ? 'bad' : ''; };
   const act = async (text, job) => { try { await job(); say(text); } catch (e) { say(e.message, true); } await refresh(); };
   const when = t => new Date(t).toLocaleString();
   const row = (...children) => el('div', { className: 'row' }, ...children);
+  const entry = (picture, title, about, ...buttons) => el('div', { className: 'entry' }, picture && el('img', { src: '/' + picture, alt: '', loading: 'lazy' }), el('div', {}, el('strong', {}, title), about && el('p', { className: 'soft small' }, about)), ...buttons);
   const orNone = (items, text) => (items.length ? items : [el('p', { className: 'soft' }, text)]);
 
   const unpublish = async (id, title) => {
@@ -28,12 +30,12 @@ if (!me?.admin) {
   async function refresh() {
     try {
       const [subs, live, told, people] = await Promise.all(['/api/admin/submissions', '/api/discover', '/api/admin/reports', '/api/admin/people'].map(p => api('GET', p)));
-      waiting.replaceChildren(...orNone(subs.map(s => row(el('strong', {}, s.manifest.title), el('span', { className: 'soft small' }, `by ${s.username}, ${when(s.created_at)}${s.published_source ? ', an update' : ''}`), el('button', { className: 'main', onclick: () => open(s) }, 'Review'))), 'Nothing is waiting.'));
-      reports.replaceChildren(...orNone(told.map(r => el('div', { className: 'panel' }, el('strong', {}, r.title || r.id), el('p', {}, r.reason), el('p', { className: 'soft small' }, `from ${r.reporter || 'someone'}, ${when(r.created_at)}`),
+      waiting.replaceChildren(...orNone(subs.map(s => entry(null, s.manifest.title, `by ${s.username}, ${when(s.created_at)}${s.published_source ? ', an update' : ''}`, el('button', { className: 'main', onclick: () => open(s) }, 'Review'))), 'Nothing is waiting.'));
+      reports.replaceChildren(...orNone(told.map(r => el('div', { className: 'entry' }, el('div', {}, el('strong', {}, r.title || r.id), el('p', {}, r.reason), el('p', { className: 'soft small' }, `from ${r.reporter || 'someone'}, ${when(r.created_at)}`)),
         row(r.title && el('button', { onclick: () => unpublish(r.id, r.title) }, 'Unpublish'), r.author_id && r.author_id !== me.githubId && el('button', { onclick: () => block(r.author_id, r.author) }, `Block ${r.author}`),
           el('button', { onclick: () => act('The report is closed.', () => api('POST', `/api/admin/reports/${r.number}/close`)) }, 'Close report')))), 'No open reports.'));
-      published.replaceChildren(...orNone(live.map(e => row(el('strong', {}, e.entry.title), el('span', { className: 'soft small' }, `version ${e.version}${e.author ? ', by ' + e.author : ''}`), el('button', { onclick: () => unpublish(e.id, e.entry.title) }, 'Unpublish'))), 'Nothing is published.'));
-      blocked.replaceChildren(...orNone(people.map(p => row(el('span', {}, p.username || `account ${p.github_id}`), el('button', { onclick: () => act('Unblocked.', () => api('POST', `/api/admin/people/${p.github_id}/block`, { blocked: false })) }, 'Unblock'))), 'Nobody.'));
+      published.replaceChildren(...orNone(live.map(e => entry(e.entry.thumb, e.entry.title, `version ${e.version}${e.author ? ', by ' + e.author : ''}`, el('button', { onclick: () => unpublish(e.id, e.entry.title) }, 'Unpublish'))), 'Nothing is published.'));
+      blocked.replaceChildren(...orNone(people.map(p => entry(null, p.username || `account ${p.github_id}`, '', el('button', { onclick: () => act('Unblocked.', () => api('POST', `/api/admin/people/${p.github_id}/block`, { blocked: false })) }, 'Unblock'))), 'Nobody.'));
     } catch (e) { say(e.message, true); }
   }
 
@@ -41,8 +43,9 @@ if (!me?.admin) {
     const canvas = el('canvas'), note = el('p', { className: 'small soft', 'aria-live': 'polite' }, 'Read the code first. A bad effect can freeze this page once it plays.');
     const approve = el('button', { className: 'main', disabled: true }, 'Approve and publish'), reason = el('textarea', { rows: 3, maxLength: 1000 });
     const play = el('button', {}, 'Play');
-    const kind = el('select', { 'aria-label': 'Alert' }, el('option', { value: '0' }, 'Charged'), el('option', { value: '1' }, 'Low battery'));
-    const mode = el('select', { 'aria-label': 'Where it plays' }, el('option', { value: '1' }, 'Alarm screen'), el('option', { value: '0' }, 'Over other apps'));
+    let low = 0, live = 1;
+    const kind = choice('Alarm', [[0, 'Charged'], [1, 'Low battery']], v => { low = v; view(); });
+    const mode = choice('Where it plays', [[1, 'Alarm screen'], [0, 'Over other apps']], v => { live = v; view(); });
     const dialog = el('dialog', {}, el('div', { className: 'detail' },
       el('div', {}, el('div', { className: 'screen' }, canvas, face(s.manifest.dimCenter)), el('p'), row(play, kind, mode)),
       el('div', {}, el('h1', {}, s.manifest.title), el('p', { className: 'soft' }, `${s.manifest.category}, by ${s.username}`), note, row(approve, el('button', { onclick: () => block(s.github_id, s.username).then(() => dialog.close()) }, 'Block this person')),
@@ -51,8 +54,7 @@ if (!me?.admin) {
     let player, loop;
     dialog.onclose = () => { loop?.stop(); player?.destroy(); dialog.remove(); };
     const stop = text => { approve.disabled = true; note.textContent = text; note.className = 'small bad'; };
-    const view = () => { if (player) Object.assign(player.state, { live: Number(mode.value), kind: Number(kind.value), percent: kind.value === '1' ? 20 : 80 }); };
-    kind.onchange = mode.onchange = view;
+    const view = () => { if (player) Object.assign(player.state, { live, kind: low, percent: low ? 20 : 80 }); };
     play.onclick = () => {
       if (loop) { loop.playing = !loop.playing; play.textContent = loop.playing ? 'Pause' : 'Play'; return; }
       player = createPlayer(canvas, library);

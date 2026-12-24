@@ -1,4 +1,4 @@
-# Battery Alarm Studio Effects, the website
+# Battery Alarm Effects Studio, the website
 
 https://battery-alarm-effects-studio.vercel.app: anyone can discover effects, people who sign in with GitHub can make
 and submit them, and the admin approves and publishes. The Android app downloads what is published.

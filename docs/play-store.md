@@ -60,7 +60,7 @@ Short description idea: `Alarm when your battery is charged or low, with full-sc
 
 ## 7. Complete "App content"
 
-- **Data safety:** no data collected or shared (the app has no internet permission).
+- **Data safety:** no data collected or shared (the app only downloads effects; re-check this answer before releasing the internet permission).
 - **Ads:** none. **Content rating** and **target audience:** answer the questionnaires.
 - **Foreground service (special use):** "Watches the battery level while the app is closed, so it can ring at the level the user chose." Attach a short video: set a level, close the app, plug in, the alarm rings.
 - **Full-screen intent:** alarm use. "The user sets a battery alarm that must show on a locked phone."

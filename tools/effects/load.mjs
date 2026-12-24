@@ -24,6 +24,8 @@ export function load() {
     manifest.params ||= [];
     manifest.category ||= 'Other';
     manifest.glow ||= [0.9, 0.1, 0.1];
+    manifest.version ||= 1;           // raised by publish.mjs when a published effect changes
+    manifest.bundled ??= true;        // false: published online only, not compiled into the apps
     const file = path.join(dir, 'effect.glsl');
     return { manifest, glsl: manifest.native ? '' : read(file) };
   });
@@ -41,6 +43,7 @@ function validate(effects) {
   const dup = (set, v, what) => { if (set.has(v)) throw new Error(`two effects share ${what} "${v}"`); set.add(v); };
   for (const { manifest: m, glsl } of effects) {
     if (!/^[a-z][a-z0-9]*$/.test(m.id)) throw new Error(`bad effect id "${m.id}" (lowercase letters and digits)`);
+    if (!Number.isInteger(m.version) || m.version < 1) throw new Error(`${m.id}: version must be a whole number from 1`);
     if (!m.title) throw new Error(`${m.id}: missing title`);
     dup(seen.id, m.id, 'id'); dup(seen.s, m.swiftCase, 'Swift case'); dup(seen.t, m.title, 'title');
     if (!m.native) dup(seen.a, m.androidName, 'Android name');

@@ -1,0 +1,95 @@
+// Every address the server answers, and who may use it.
+import * as auth from './auth.mjs';
+import * as store from './store.mjs';
+import { json, Refused, site } from './http.mjs';
+
+const ROLES = ['anyone', 'person', 'admin'];
+const routes = [];
+/** [role] is required on purpose: an address without one stops the server from starting. */
+function route(method, pattern, role, handler, { blockedToo = false } = {}) {
+  if (!ROLES.includes(role) || typeof handler !== 'function') throw new Error(`${method} ${pattern} needs a role`);
+  routes.push({ method, pattern: new RegExp(`^${pattern}$`), role, handler, blockedToo });
+}
+
+const text = (value, most, what) => {
+  const t = typeof value === 'string' ? value.trim() : '';
+  if (!t || t.length > most) throw new Refused(400, `${what} needs 1 to ${most} characters.`);
+  return t;
+};
+const done = async work => { await work; return json({ ok: true }); };
+const download = (body, type, cache) => {
+  if (body === undefined) throw new Refused(404, 'Not found');
+  return new Response(body, { headers: { 'Content-Type': type, 'Cache-Control': cache, 'X-Content-Type-Options': 'nosniff' } });
+};
+const SHORT = 'public, max-age=0, s-maxage=60';
+const FILE = 'public, max-age=3600, s-maxage=300';   // short enough that something taken down is soon gone
+const NAME = '([a-z][a-z0-9]*)', NUMBER = '([0-9]{1,9})';
+
+// What the Android app downloads. Version 0.1.18 depends on these addresses.
+route('GET', '/catalog\\.json', 'anyone', async () => download((await store.signedList())?.text, 'application/json', SHORT));
+route('GET', '/catalog\\.sig', 'anyone', async () => download((await store.signedList())?.signature, 'text/plain', SHORT));
+route('GET', `/fx/${NAME}-${NUMBER}\\.glsl`, 'anyone', async ({ params: [id, v] }) => download(await store.file('code', id, v), 'text/plain; charset=utf-8', FILE));
+route('GET', `/thumb/${NAME}-${NUMBER}\\.jpg`, 'anyone', async ({ params: [id, v] }) => download(await store.file('picture', id, v), 'image/jpeg', FILE));
+
+route('GET', '/api/discover', 'anyone', async () => json(await store.discover()));
+route('GET', `/api/effects/${NAME}/source`, 'anyone', async ({ params: [id] }) => {
+  const s = await store.source(id);
+  if (!s) throw new Refused(404, 'That effect is not published.');
+  return json(s);
+});
+
+route('GET', '/api/auth/start', 'anyone', ({ request }) => auth.start(request));
+route('GET', '/api/auth/callback', 'anyone', ({ request }) => auth.callback(request));
+route('POST', '/api/auth/signout', 'anyone', () => auth.signOut());
+route('GET', '/api/me', 'anyone', ({ person }) => json(person));
+
+route('POST', '/api/terms', 'person', ({ person }) => done(store.acceptTerms(person)));
+route('DELETE', '/api/me', 'person', async ({ person }) => { await store.forget(person); return auth.signOut(); }, { blockedToo: true });
+route('GET', '/api/drafts', 'person', async ({ person }) => json(await store.drafts(person)));
+route('PUT', `/api/drafts/${NAME}`, 'person', async ({ person, params: [id], body }) => json(await store.saveDraft(person, id, body)));
+route('DELETE', `/api/drafts/${NAME}`, 'person', ({ person, params: [id] }) => done(store.deleteDraft(person, id)));
+route('POST', '/api/submissions', 'person', async ({ person, body }) => json(await store.submit(person, text(body.id, 40, 'The effect'))));
+route('POST', `/api/submissions/${NUMBER}/withdraw`, 'person', ({ person, params: [n] }) => done(store.withdraw(person, n)));
+route('POST', '/api/reports', 'person', ({ person, body }) => done(store.report(person, text(body.id, 40, 'The effect'), text(body.reason, 1000, 'The reason'))));
+
+route('GET', '/api/admin/submissions', 'admin', async () => json(await store.queue()));
+route('POST', `/api/admin/submissions/${NUMBER}/approve`, 'admin', async ({ params: [n], body }) => json(await store.approve(n, body.picture)));
+route('POST', `/api/admin/submissions/${NUMBER}/reject`, 'admin', ({ params: [n], body }) => done(store.reject(n, text(body.note, 1000, 'The note'))));
+route('POST', '/api/admin/publish', 'admin', async ({ person, body }) => json(await store.publishDraft(person, text(body.id, 40, 'The effect'), body.picture)));
+route('POST', '/api/admin/unpublish', 'admin', ({ body }) => done(store.unpublish(text(body.id, 40, 'The effect'))));
+route('GET', '/api/admin/reports', 'admin', async () => json(await store.reports()));
+route('POST', `/api/admin/reports/${NUMBER}/close`, 'admin', ({ params: [n] }) => done(store.closeReport(n)));
+route('GET', '/api/admin/people', 'admin', async () => json(await store.blockedPeople()));
+route('POST', '/api/admin/people/([0-9]{1,18})/block', 'admin', ({ params: [id], body }) => done(store.setBlocked(id, body.blocked === true)));
+
+async function readBody(request) {
+  if (!(request.headers.get('content-type') || '').startsWith('application/json')) throw new Refused(415, 'Only JSON is accepted.');
+  const raw = await request.text();
+  if (raw.length > 2_000_000) throw new Refused(413, 'That is too large.');
+  try { return JSON.parse(raw || '{}') || {}; } catch { throw new Refused(400, 'That is not valid JSON.'); }
+}
+
+export async function handle(request) {
+  try {
+    const url = new URL(request.url);
+    const path = url.searchParams.get('__path') ?? url.pathname;   // set by the rewrites in vercel.json
+    const method = request.method === 'HEAD' ? 'GET' : request.method;
+    const found = routes.find(r => r.method === method && r.pattern.test(path));
+    if (!found) throw new Refused(404, 'Not found');
+    const changes = method !== 'GET';
+    if (changes && request.headers.get('origin') !== site()) throw new Refused(403, 'That did not come from this site.');
+    const needsPerson = found.role !== 'anyone' || path === '/api/me';
+    const person = needsPerson ? await auth.currentPerson(request) : null;
+    if (found.role !== 'anyone') {
+      if (!person) throw new Refused(401, 'Please sign in first.');
+      if (found.role === 'admin' && !person.admin) throw new Refused(403, 'Only the admin can do that.');
+      if (person.blocked && changes && !found.blockedToo) throw new Refused(403, 'Your account has been blocked.');
+    }
+    const body = changes ? await readBody(request) : {};
+    return await found.handler({ request, person, body, params: found.pattern.exec(path).slice(1) });
+  } catch (e) {
+    if (e instanceof Refused) return json({ error: e.message, code: e.code }, e.status);
+    console.error(e);
+    return json({ error: 'Something went wrong here. Please try again.' }, 500);
+  }
+}

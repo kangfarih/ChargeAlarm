@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkManifest } from './rules.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const EFFECTS = path.join(ROOT, 'effects');
@@ -41,25 +42,10 @@ export function load() {
 function validate(effects) {
   const seen = { id: new Set(), a: new Set(), s: new Set(), t: new Set() };
   const dup = (set, v, what) => { if (set.has(v)) throw new Error(`two effects share ${what} "${v}"`); set.add(v); };
+  const textureFiles = fs.readdirSync(path.join(ROOT, 'shared/textures'));
   for (const { manifest: m, glsl } of effects) {
-    if (!/^[a-z][a-z0-9]*$/.test(m.id)) throw new Error(`bad effect id "${m.id}" (lowercase letters and digits)`);
-    if (!Number.isInteger(m.version) || m.version < 1) throw new Error(`${m.id}: version must be a whole number from 1`);
-    if (['water', 'danger'].includes(m.id) && m.bundled === false) throw new Error(`${m.id}: it is an alert default, so it must stay bundled`);
-    if (!m.title) throw new Error(`${m.id}: missing title`);
+    checkManifest(m, glsl, textureFiles);
     dup(seen.id, m.id, 'id'); dup(seen.s, m.swiftCase, 'Swift case'); dup(seen.t, m.title, 'title');
     if (!m.native) dup(seen.a, m.androidName, 'Android name');
-    if (!Array.isArray(m.glow) || m.glow.length !== 3) throw new Error(`${m.id}: glow must be [r, g, b]`);
-    const names = new Set(['speed', 'intensity']);
-    for (const p of m.params) {
-      if (!/^[a-z][a-zA-Z0-9]*$/.test(p.name) || names.has(p.name)) throw new Error(`${m.id}: bad or repeated param "${p.name}"`);
-      names.add(p.name);
-      if (![p.min, p.max, p.default].every(Number.isFinite) || p.min >= p.max || p.default < p.min || p.default > p.max) throw new Error(`${m.id}: param ${p.name} needs min < max and a default between them`);
-    }
-    for (const t of m.textures || []) {
-      if (!fs.existsSync(path.join(ROOT, 'shared/textures', t.file))) throw new Error(`${m.id}: texture ${t.file} is not in shared/textures`);
-      if (!['repeat', 'mirror', 'clamp'].includes(t.wrap || 'repeat')) throw new Error(`${m.id}: unknown texture wrap "${t.wrap}"`);
-    }
-    if ((m.textures || []).length > 2) throw new Error(`${m.id}: at most two textures`);
-    if (!m.native && !new RegExp(`^vec4 ${m.id}\\(\\) \\{`, 'm').test(glsl)) throw new Error(`${m.id}: effect.glsl needs "vec4 ${m.id}() {"`);
   }
 }

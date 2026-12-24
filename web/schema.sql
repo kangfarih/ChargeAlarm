@@ -1,0 +1,59 @@
+-- Safe to run again: it only adds what is missing.
+create table if not exists people (
+  github_id bigint primary key,
+  username  text not null,
+  blocked   boolean not null default false,
+  terms_at  timestamptz
+);
+create table if not exists drafts (
+  id         text primary key,
+  owner      bigint not null references people,
+  manifest   json not null,
+  glsl       text not null,
+  revision   int not null default 1,
+  updated_at timestamptz not null default now()
+);
+create index if not exists drafts_owner on drafts (owner);
+create table if not exists submissions (
+  number     bigserial primary key,
+  id         text not null,
+  owner      bigint references people,
+  manifest   json not null,
+  glsl       text not null,
+  status     text not null default 'submitted' check (status in ('submitted', 'published', 'rejected', 'withdrawn')),
+  note       text not null default '',
+  created_at timestamptz not null default now()
+);
+create unique index if not exists one_waiting on submissions (id) where status = 'submitted';
+create index if not exists submissions_owner on submissions (owner);
+-- Every version ever published. Phones keep what they installed, so a number is never used twice.
+create table if not exists versions (
+  id       text not null,
+  version  int not null,
+  entry    json not null,
+  code     text not null,
+  picture  bytea not null,
+  manifest json not null,
+  source   text not null,
+  listed   boolean not null,
+  owner    bigint references people,
+  primary key (id, version)
+);
+create unique index if not exists one_listed on versions (id) where listed;
+-- The one signed list the app downloads. "text" is served exactly as it was signed.
+create table if not exists list (
+  one       boolean primary key default true check (one),
+  seq       int not null,
+  text      text not null,
+  signature text not null,
+  retired   json not null default '{}'
+);
+create table if not exists reports (
+  number     bigserial primary key,
+  id         text not null,
+  reporter   bigint references people,
+  reason     text not null,
+  open       boolean not null default true,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists one_open_report on reports (id, reporter) where open;

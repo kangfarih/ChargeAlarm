@@ -40,6 +40,8 @@ class EffectView(
     private val kind: AlertKind,
     private val percent: Int,
     private val backdrop: Long?,
+    /** Called when a downloaded effect does not run on this phone. */
+    private val onFailed: () -> Unit = {},
 ) : TextureView(context), TextureView.SurfaceTextureListener {
 
     private val started = SystemClock.elapsedRealtime()
@@ -152,7 +154,21 @@ class EffectView(
         }
 
         private fun build(): Int {
-            val source = context.assets.open("effects.glsl").bufferedReader().use { it.readText() }
+            val wanted = Effects.find(effect.key) ?: effect      // the newest download of it
+            val next = build(wanted)
+            if (next != 0 || wanted.source == null) return next
+            post(onFailed)
+            // An update that does not run here: show the effect that came with the app.
+            return builtInEffects.firstOrNull { it.shader == wanted.shader }?.let(::build) ?: 0
+        }
+
+        private fun asset(name: String) = context.assets.open(name).bufferedReader().use { it.readText() }
+
+        private fun build(effect: ScreenEffect): Int {
+            val source = runCatching {
+                effect.source?.let { asset("engine_head.glsl") + "\n" + it.readText() + "\n" + asset("engine_main.glsl") }
+                    ?: asset("effects.glsl")
+            }.getOrNull() ?: return 0
             val vertex = compile(
                 GLES30.GL_VERTEX_SHADER,
                 """#version 300 es

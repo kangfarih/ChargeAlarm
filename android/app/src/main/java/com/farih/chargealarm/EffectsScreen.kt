@@ -85,7 +85,7 @@ import kotlin.math.abs
 
 private val CATEGORY_ORDER = listOf("Magic", "Weather", "Alert", "Retro")
 
-private const val NONE = "NONE"      // the "No effect" card; every other card is a ScreenEffect name
+private const val NONE = "NONE"      // the "No effect" card; every other card is a ScreenEffect key
 
 private enum class Target(val label: String, val kinds: List<AlertKind>) {
     CHARGED("Charged", listOf(AlertKind.FULL)),
@@ -125,7 +125,7 @@ fun EffectsScreen(store: Store, choosing: AlertKind?, onDetail: (Boolean) -> Uni
         },
     ) { shown ->
         if (shown != null) {
-            val effect = ScreenEffect.entries.firstOrNull { it.name == shown }
+            val effect = Effects.find(shown)
             EffectDetail(
                 effect, settings, choosing,
                 onUse = { kinds, speed, intensity ->
@@ -148,12 +148,13 @@ private val topInsets @Composable get() =
 private fun EffectGrid(
     state: LazyGridState, settings: AppSettings, choosing: AlertKind?, onCancel: () -> Unit, filter: String, onFilter: (String) -> Unit, onOpen: (String) -> Unit,
 ) {
-    val categories = remember {
-        val found = ScreenEffect.entries.map { it.category }.distinct()
+    val effects = Effects.all
+    val categories = remember(effects) {
+        val found = effects.map { it.category }.distinct()
         // The familiar groups first, in this order; anything a new effect adds comes after.
         listOf("All") + CATEGORY_ORDER.filter { it in found } + found.filter { it !in CATEGORY_ORDER }
     }
-    val list = ScreenEffect.entries.filter { filter == "All" || it.category == filter }
+    val list = effects.filter { filter == "All" || it.category == filter }
     LazyVerticalGrid(
         GridCells.Fixed(2),
         topInsets.fillMaxSize(),
@@ -189,7 +190,7 @@ private fun EffectGrid(
         }
         val kind = choosing ?: AlertKind.FULL
         if (filter == "All") item { EffectCard(null, settings, kind) { onOpen(NONE) } }
-        items(list) { effect -> EffectCard(effect, settings, kind) { onOpen(effect.name) } }
+        items(list) { effect -> EffectCard(effect, settings, kind) { onOpen(effect.key) } }
     }
 }
 
@@ -259,9 +260,13 @@ private fun MiniAlarm(effect: ScreenEffect?, config: AlertConfig, modifier: Modi
 @Composable
 fun EffectPicture(effect: ScreenEffect?, modifier: Modifier) {
     val context = LocalContext.current
-    val picture = remember(effect) {
+    val picture = remember(effect, effect?.version) {
         effect?.let {
-            runCatching { context.assets.open("thumbs/${it.shader}.jpg").use(BitmapFactory::decodeStream)?.asImageBitmap() }.getOrNull()
+            runCatching {
+                val file = it.source?.resolveSibling("thumb.jpg")
+                (file?.inputStream() ?: context.assets.open("thumbs/${it.shader}.jpg"))
+                    .use(BitmapFactory::decodeStream)?.asImageBitmap()
+            }.getOrNull()
         }
     }
     if (picture != null) {

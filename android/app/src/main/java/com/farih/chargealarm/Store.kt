@@ -9,6 +9,10 @@ import org.json.JSONObject
 class Store(context: Context) {
     val prefs: SharedPreferences = context.getSharedPreferences("chargealarm", Context.MODE_PRIVATE)
 
+    init {
+        Effects.load(context)
+    }
+
     var settings: AppSettings
         get() {
             val json = prefs.getString("settings", null) ?: return AppSettings()
@@ -30,12 +34,14 @@ class Store(context: Context) {
     private fun encode(c: AlertConfig) = JSONObject()
         .put("enabled", c.enabled).put("level", c.level)
         .put("fullScreen", c.fullScreen).put("playSound", c.playSound).put("repeat", c.repeatMinutes)
-        .put("effect", c.effect?.name ?: "").put("speed", c.speed.toDouble()).put("intensity", c.intensity.toDouble()).put("title", c.title).put("message", c.message).put("color", c.color)
+        .put("effect", c.effect?.key ?: "").put("speed", c.speed.toDouble()).put("intensity", c.intensity.toDouble()).put("title", c.title).put("message", c.message).put("color", c.color)
         .put("sound", c.soundUri ?: JSONObject.NULL).put("volume", c.volume.toDouble()).put("ring", c.ringSeconds)
 
     // Settings saved before effects existed take the default effect of that alert.
     private fun decodeConfig(o: JSONObject, fallback: AlertConfig) = AlertConfig(
-        effect = ScreenEffect.entries.firstOrNull { it.name == o.optString("effect", fallback.effect?.name.orEmpty()) },
+        // "" means no effect. A download that is no longer here falls back to the alert's default.
+        effect = o.optString("effect", fallback.effect?.key.orEmpty())
+            .let { key -> if (key.isEmpty()) null else Effects.find(key) ?: fallback.effect },
         speed = o.optDouble("speed", 1.0).toFloat(), intensity = o.optDouble("intensity", 1.0).toFloat(),
         enabled = o.getBoolean("enabled"), level = o.getInt("level"),
         fullScreen = o.getBoolean("fullScreen"), playSound = o.getBoolean("playSound"),
@@ -65,7 +71,7 @@ class Store(context: Context) {
         .put("active", r.active?.let {
             JSONObject().put("kind", it.kind.name).put("test", it.isTest).put("percent", it.percent)
                 .put("trial", it.trial?.let { trial ->
-                    JSONObject().put("effect", trial.effect?.name ?: "")
+                    JSONObject().put("effect", trial.effect?.key ?: "")
                         .put("speed", trial.speed.toDouble()).put("intensity", trial.intensity.toDouble())
                 } ?: JSONObject.NULL)
         } ?: JSONObject.NULL)
@@ -82,7 +88,7 @@ class Store(context: Context) {
                     AlertKind.valueOf(it.getString("kind")), it.getBoolean("test"), it.getInt("percent"),
                     it.optJSONObject("trial")?.let { trial ->
                         Trial(
-                            ScreenEffect.entries.firstOrNull { effect -> effect.name == trial.getString("effect") },
+                            Effects.find(trial.getString("effect")),
                             trial.getDouble("speed").toFloat(), trial.getDouble("intensity").toFloat(),
                         )
                     },

@@ -69,7 +69,7 @@ class MonitorService : Service() {
             TEST -> intent.getStringExtra(KIND)?.let { name ->
                 val kind = AlertKind.valueOf(name)
                 val trial = if (intent.hasExtra(EFFECT)) Trial(
-                    ScreenEffect.entries.firstOrNull { it.name == intent.getStringExtra(EFFECT) },
+                    Effects.find(intent.getStringExtra(EFFECT).orEmpty()),
                     intent.getFloatExtra(SPEED, 1f), intent.getFloatExtra(INTENSITY, 1f),
                 ) else null
                 val active = Active(kind, isTest = true, percent = store.settings[kind].level, trial)
@@ -186,7 +186,7 @@ class MonitorService : Service() {
         fun test(context: Context, kind: AlertKind, trial: Trial) {
             context.startForegroundService(
                 Intent(context, MonitorService::class.java).setAction(TEST).putExtra(KIND, kind.name)
-                    .putExtra(EFFECT, trial.effect?.name ?: "")
+                    .putExtra(EFFECT, trial.effect?.key ?: "")
                     .putExtra(SPEED, trial.speed).putExtra(INTENSITY, trial.intensity)
             )
         }

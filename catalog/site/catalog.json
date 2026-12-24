@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "seq": 2,
+  "seq": 5,
   "effects": [
     {
       "id": "aurora",
@@ -14,6 +14,45 @@
       "glsl": "fx/aurora-1.glsl",
       "thumb": "thumb/aurora-1.jpg",
       "thumbSha256": "b28a70bd64eb447a102f5bf85f88b2b03dbdf12c1cda6eb6e5a157a8e24a1b46"
+    },
+    {
+      "id": "coderain",
+      "version": 1,
+      "engine": 1,
+      "title": "Code rain",
+      "category": "Retro",
+      "dimCenter": true,
+      "textures": [],
+      "glslSha256": "445c3c55eeede9e144bfe484c64adea0282b67716bc0f6102a5a4bdd1e35d2fd",
+      "glsl": "fx/coderain-1.glsl",
+      "thumb": "thumb/coderain-1.jpg",
+      "thumbSha256": "20cc168d541400d8bb7018eac2b8e0c0cdb1dee25539d4ad6c6e928e35452ccd"
+    },
+    {
+      "id": "fireworks",
+      "version": 1,
+      "engine": 1,
+      "title": "Fireworks",
+      "category": "Magic",
+      "dimCenter": true,
+      "textures": [],
+      "glslSha256": "80fdb61daf0ffdae52ab628de39d3523790ad637447c802d8bdf3a14c7fd6596",
+      "glsl": "fx/fireworks-1.glsl",
+      "thumb": "thumb/fireworks-1.jpg",
+      "thumbSha256": "20cbe328803c4b0ef13335c3b06c9018c60a18e74e1c57e6524c9100f66682a5"
+    },
+    {
+      "id": "rain",
+      "version": 1,
+      "engine": 1,
+      "title": "Rain on glass",
+      "category": "Weather",
+      "dimCenter": false,
+      "textures": [],
+      "glslSha256": "bbd2f8d776c834896fb6673c5c052b5454f22a8c4f187835148493ce86b4a2e9",
+      "glsl": "fx/rain-1.glsl",
+      "thumb": "thumb/rain-1.jpg",
+      "thumbSha256": "4a216236fb0d2fb27dc0cd983187a03de8c47c3545abcc76e15dc719f1de5340"
     }
   ],
   "retired": {}

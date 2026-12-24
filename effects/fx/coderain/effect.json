@@ -1,0 +1,14 @@
+{
+  "id": "coderain",
+  "title": "Code rain",
+  "textures": [],
+  "category": "Retro",
+  "bundled": false,
+  "dimCenter": true,
+  "glow": [
+    0.1,
+    1,
+    0.3
+  ],
+  "params": []
+}

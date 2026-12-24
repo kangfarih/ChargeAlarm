@@ -1,0 +1,14 @@
+{
+  "id": "rain",
+  "title": "Rain on glass",
+  "textures": [],
+  "category": "Weather",
+  "bundled": false,
+  "dimCenter": false,
+  "glow": [
+    0.4,
+    0.6,
+    1
+  ],
+  "params": []
+}

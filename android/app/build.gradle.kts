@@ -20,6 +20,8 @@ android {
         val (major, minor, patch) = releaseVersion.split(".").map { it.toInt() }
         versionCode = major * 10000 + minor * 100 + patch
         versionName = releaseVersion
+        // Where published effects are listed. Debug builds can point elsewhere: -PcatalogUrl=http://10.0.2.2:8000
+        buildConfigField("String", "CATALOG_URL", "\"https://battery-alarm-studio-effects.vercel.app\"")
     }
     if (keystore != null) {
         signingConfigs.create("release") {
@@ -30,7 +32,13 @@ android {
         }
         buildTypes.getByName("release").signingConfig = signingConfigs.getByName("release")
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+    providers.gradleProperty("catalogUrl").orNull?.let {
+        buildTypes.getByName("debug").buildConfigField("String", "CATALOG_URL", "\"$it\"")
+    }
     // R8 drops unused code and resources. It also gives Play a mapping file for crash reports.
     buildTypes.getByName("release") {
         isMinifyEnabled = true

@@ -1,0 +1,14 @@
+{
+  "id": "neonsunset",
+  "title": "Neon sunset",
+  "textures": [],
+  "category": "Retro",
+  "bundled": false,
+  "dimCenter": false,
+  "glow": [
+    1,
+    0.25,
+    0.7
+  ],
+  "params": []
+}

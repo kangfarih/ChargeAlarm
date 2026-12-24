@@ -38,9 +38,9 @@ async function studio() {
     el('section', {}, el('div', { className: 'panel' }, status, actions, out), el('div', { className: 'panel' }, el('h2', {}, 'Settings'), settings),
       el('div', { className: 'panel' }, el('h2', {}, 'Parameters'), params, el('button', { onclick: addParam }, 'Add a parameter')),
       el('div', { className: 'panel' }, el('h2', {}, 'Shader (GLSL ES 3.00)'), el('div', { className: 'editor' }, gutter, code), log))];
-  const welcome = el('section', { className: 'panel' }, el('h1', {}, 'Your effects'), el('p', { className: 'soft' }, 'Start a new effect from scratch, or from one that is already in the app.'));
-  main.replaceChildren(el('aside', {}, el('div', { className: 'panel' }, el('h2', {}, 'Your effects'), list, el('button', { className: 'main', onclick: () => create() }, 'New effect')), el('div', { className: 'panel' }, el('h2', {}, 'In the app'),
-    el('p', { className: 'small soft' }, me.admin ? 'Open one to change it. Publishing sends the change to phones.' : 'Pick one to start your own effect from it.'), appList), el('p', {}, forgetButton())), welcome, ...work);
+  const welcome = el('section', { className: 'panel' }, el('h1', {}, 'Your effects'), el('p', { className: 'soft' }, me.admin ? 'Open one from the list to change it, or start a new one. Publishing sends it to phones.' : 'Start a new effect from scratch, or from one that is already in the app.'));
+  main.replaceChildren(el('aside', {}, el('div', { className: 'panel' }, el('h2', {}, 'Your effects'), list, el('button', { className: 'main', onclick: () => create() }, 'New effect')), ...(me.admin ? [] : [el('div', { className: 'panel' }, el('h2', {}, 'In the app'),
+    el('p', { className: 'small soft' }, 'Pick one to start your own effect from it.'), appList)]), el('p', {}, forgetButton())), welcome, ...work);
   for (const w of work) w.hidden = true;
 
   // A stand-in for whatever is on the phone's screen, for the "over other apps" view.
@@ -76,7 +76,7 @@ async function studio() {
   const say = (message, bad) => { out.textContent = message; out.className = 'small' + (bad ? ' bad' : ''); };
 
   const about = d => {
-    if (!d.revision) return d.untouched && (d !== cur || !dirty()) ? 'From the app, no changes' : 'Not saved yet';
+    if (!d.revision) return d.untouched && (d !== cur || !dirty()) ? 'Comes with the app' : 'Not saved yet';
     const s = d.submission;
     if (s?.status === 'submitted') return 'Waiting for review';
     if (s?.status === 'rejected') return 'Not accepted';
@@ -97,19 +97,10 @@ async function studio() {
       button('Save', () => act('Saved.', save), !me.admin && waits, !dirty() && (cur.revision || cur.untouched)),
       ...(me.admin ? [button('Publish', publish, true, !compiled)] : waits ? [button('Withdraw', withdraw)] : [button('Submit for review', submit, true, !compiled)]),
       ...(me.admin && cur.published ? [button('Unpublish', unpublish)] : []),
-      button('Delete', remove));
+      ...(cur.untouched && !cur.revision ? [] : [button('Delete', remove)]));
   }
-  /** The built-in effects: the admin opens the effect itself, anyone else starts a copy. */
-  function drawAppList() {
-    appList.replaceChildren(...library.builtIn.map(e => el('li', {}, el('button', { onclick: () => (me.admin ? openBuiltIn(e) : create(e.manifest.id)) }, e.manifest.title))));
-  }
-  async function openBuiltIn(base) {
-    const d = mine.find(x => x.id === base.manifest.id) ?? draftFrom(base, base.manifest.id, base.manifest.title);
-    if (!mine.includes(d)) { d.untouched = true; mine.unshift(d); }
-    await pick(d);
-    if (cur !== d && !d.revision) mine = mine.filter(x => x !== d);
-    drawList();
-  }
+  /** An effect of the app the way it ships. The admin has these in the list, ready to change and publish. */
+  const original = e => ({ ...draftFrom(e, e.manifest.id, e.manifest.title), untouched: true });
   function draftFrom(base, id, title) {
     const { androidName, swiftCase, version, bundled, native, ...m } = structuredClone(base.manifest);
     return { id, manifest: { ...m, id, title }, glsl: base.glsl.replace(new RegExp(`^vec4 ${base.manifest.id}\\(\\)`, 'm'), `vec4 ${id}()`), revision: null, published: null, submission: null };
@@ -161,17 +152,17 @@ async function studio() {
     if (!(await ask(`Delete ${cur.manifest.title || cur.id}?`, [el('p', {}, extra)], ['yes', 'Delete', true]))) return;
     act('', async () => {
       if (cur.revision) await api('DELETE', '/api/drafts/' + cur.id);
-      mine = mine.filter(d => d !== cur); cur = null; saved = ''; player.clear();
+      const base = me.admin && library.builtIn.find(e => e.manifest.id === cur.id);
+      mine = mine.flatMap(d => (d !== cur ? [d] : base ? [original(base)] : [])); cur = null; saved = ''; player.clear();
       welcome.hidden = false; for (const w of work) w.hidden = true;
     });
   };
 
   async function pick(d) {
     if (d === cur || busy) return;
-    if (cur?.untouched && !cur.revision && !dirty()) mine = mine.filter(x => x !== cur);
     if (dirty()) {
       if (!(await ask('Leave without saving?', [el('p', {}, `Your changes to ${cur.manifest.title} would be lost.`)], ['yes', 'Leave', true]))) return;
-      if (!cur.revision) mine = mine.filter(x => x !== cur);
+      if (!cur.revision && !cur.untouched) mine = mine.filter(x => x !== cur);
       else [cur.manifest, cur.glsl] = JSON.parse(saved);
     }
     cur = d; saved = d.revision || d.untouched ? text() : '';
@@ -185,12 +176,9 @@ async function studio() {
     const name = el('input', { maxLength: 40, placeholder: 'Northern lights' });
     const from = el('select', {}, el('option', { value: '' }, 'A simple glow'), ...library.builtIn.map(e => el('option', { value: e.manifest.id }, e.manifest.title)));
     from.value = start;
-    const update = el('input', { type: 'checkbox' });
-    const yes = await ask('New effect', [el('label', { className: 'field' }, 'Name', name), el('label', { className: 'field' }, 'Start from', from),
-      me.admin && el('label', { className: 'row' }, update, 'Update that effect in the app instead of making a new one'), el('p')].filter(Boolean), ['yes', 'Create', true]);
+    const yes = await ask('New effect', [el('label', { className: 'field' }, 'Name', name), el('label', { className: 'field' }, 'Start from', from), el('p')], ['yes', 'Create', true]);
     if (!yes) return;
-    const base = library.builtIn.find(e => e.manifest.id === from.value), title = name.value.trim() || (update.checked && base ? base.manifest.title : '');
-    const id = update.checked && base ? base.manifest.id : idFromTitle(title);
+    const base = library.builtIn.find(e => e.manifest.id === from.value), title = name.value.trim(), id = idFromTitle(title);
     const no = !id ? 'The name needs at least one letter.' : mine.some(d => d.id === id) ? 'You already have an effect with that name.'
       : !me.admin && library.builtIn.some(e => e.manifest.id === id) ? 'That name is used by an effect in the app. Please pick another.' : '';
     if (no) { await ask(no, []); return; }
@@ -258,5 +246,7 @@ async function studio() {
   }
   code.oninput = () => { cur.glsl = code.value; badLines = []; lines(); clearTimeout(timer); timer = setTimeout(build, 350); };
   code.onscroll = () => { gutter.scrollTop = code.scrollTop; };
-  drawList(); drawAppList();
+  if (me.admin) mine.push(...library.builtIn.filter(e => !mine.some(d => d.id === e.manifest.id)).map(original));
+  else appList.replaceChildren(...library.builtIn.map(e => el('li', {}, el('button', { onclick: () => create(e.manifest.id) }, e.manifest.title))));
+  drawList();
 }

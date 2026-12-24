@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 // Prepares the database: makes the tables, and the first time moves in what catalog/site/ already published.
-//   DATABASE_URL=... ADMIN_GITHUB_ID=... node web/import.mjs <admin's GitHub name>
+//   DATABASE_URL=... ADMIN_GITHUB_ID=... node web/import.mjs <admin's GitHub name> [effect id ...]
+// Effects named by id are copied from effects/fx/ into the admin's drafts, to look at and publish in the Studio.
 import fs from 'node:fs';
 import path from 'node:path';
 import { load, ROOT } from '../tools/effects/load.mjs';
 import { close, tx } from './lib/db.mjs';
 
-const admin = process.env.ADMIN_GITHUB_ID, username = process.argv[2];
+const admin = process.env.ADMIN_GITHUB_ID, [username, ...ids] = process.argv.slice(2);
 if (!process.env.DATABASE_URL || !/^\d+$/.test(admin || '') || !username) { console.error('Set DATABASE_URL and ADMIN_GITHUB_ID, and give the admin\'s GitHub name.'); process.exit(2); }
+const ownManifest = ({ androidName, swiftCase, version, bundled, native, ...own }) => own;
 const SITE = path.join(ROOT, 'catalog/site');
 
 try {
@@ -20,12 +22,24 @@ try {
     const { seq, effects, retired } = JSON.parse(text), sources = load().effects;
     for (const entry of effects) {
       const { manifest, glsl } = sources.find(e => e.manifest.id === entry.id);
-      const { androidName, swiftCase, version, bundled, native, ...own } = manifest;
+      const own = ownManifest(manifest);
       await client.query('insert into versions (id, version, entry, code, picture, manifest, source, listed, owner) values ($1,$2,$3,$4,$5,$6,$7,true,$8)',
         [entry.id, entry.version, JSON.stringify(entry), fs.readFileSync(path.join(SITE, entry.glsl), 'utf8'), fs.readFileSync(path.join(SITE, entry.thumb)), JSON.stringify(own), glsl, admin]);
       await client.query('insert into drafts (id, owner, manifest, glsl) values ($1, $2, $3, $4)', [entry.id, admin, JSON.stringify(own), glsl]);
     }
     await client.query('insert into list (seq, text, signature, retired) values ($1, $2, $3, $4)', [seq, text, signature, JSON.stringify(retired || {})]);
     return `Tables are ready. Moved ${effects.length} effects, list number ${seq}.`;
+  }));
+  if (ids.length) console.log(await tx(async client => {
+    const sources = load().effects, done = [];
+    for (const id of ids) {
+      const found = sources.find(e => e.manifest.id === id && !e.manifest.native);
+      if (!found) throw new Error(`There is no effect ${id} in effects/fx.`);
+      // A draft or name that is already there stays as it is.
+      const { rows } = await client.query(`insert into drafts (id, owner, manifest, glsl) select $1, $2, $3, $4
+        where not exists (select 1 from versions where id = $1) on conflict do nothing returning id`, [id, admin, JSON.stringify(ownManifest(found.manifest)), found.glsl]);
+      done.push(`${id}: ${rows.length ? 'added to the drafts' : 'already there, left alone'}`);
+    }
+    return done.join('\n');
   }));
 } catch (e) { console.error('Nothing was changed:', e.message); process.exitCode = 1; } finally { await close(); }

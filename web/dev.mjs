@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TEXTURES, writeLibrary } from './library.mjs';
+import { PICTURES, TEXTURES, writeLibrary } from './library.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), PORT = 5180;
 process.env.SITE_URL = `http://127.0.0.1:${PORT}`;
@@ -21,6 +21,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
 function page(url) {
   if (url === '/library.json') return path.join(HERE, 'generated/library.json');
   if (url.startsWith('/textures/')) return path.join(TEXTURES, path.basename(url));
+  if (url.startsWith('/app/')) return path.join(PICTURES, path.basename(url));
   if (/^\/shared\/(assemble|rules)\.mjs$/.test(url)) return path.join(HERE, url);
   if (!/^\/[\w.-]*$/.test(url)) return null;
   return path.join(HERE, 'public', url === '/' ? 'index.html' : path.extname(url) ? url : url + '.html');

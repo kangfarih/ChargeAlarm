@@ -27,7 +27,7 @@ async function studio() {
   catch (e) { main.replaceChildren(el('p', { className: 'bad' }, e.message)); return; }
 
   let cur = null, saved = '', compiled = false, badLines = [], busy = false;
-  const list = el('ul', { className: 'list' }), canvas = el('canvas'), under = el('div', { className: 'screen' }, canvas), status = el('p', { className: 'small' });
+  const appList = el('ul', { className: 'list' }), list = el('ul', { className: 'list' }), canvas = el('canvas'), under = el('div', { className: 'screen' }, canvas), status = el('p', { className: 'small' });
   const settings = el('div'), params = el('div'), gutter = el('pre', { className: 'code', 'aria-hidden': 'true' });
   const code = el('textarea', { className: 'code', spellcheck: false, wrap: 'off', 'aria-label': 'Shader code' });
   const log = el('pre', { className: 'code out', 'aria-live': 'polite' }), out = el('p', { className: 'small', 'aria-live': 'polite' }), actions = el('div', { className: 'row' });
@@ -39,7 +39,8 @@ async function studio() {
       el('div', { className: 'panel' }, el('h2', {}, 'Parameters'), params, el('button', { onclick: addParam }, 'Add a parameter')),
       el('div', { className: 'panel' }, el('h2', {}, 'Shader (GLSL ES 3.00)'), el('div', { className: 'editor' }, gutter, code), log))];
   const welcome = el('section', { className: 'panel' }, el('h1', {}, 'Your effects'), el('p', { className: 'soft' }, 'Start a new effect from scratch, or from one that is already in the app.'));
-  main.replaceChildren(el('aside', {}, el('div', { className: 'panel' }, el('h2', {}, 'Your effects'), list, el('button', { className: 'main', onclick: create }, 'New effect')), el('p', {}, forgetButton())), welcome, ...work);
+  main.replaceChildren(el('aside', {}, el('div', { className: 'panel' }, el('h2', {}, 'Your effects'), list, el('button', { className: 'main', onclick: () => create() }, 'New effect')), el('div', { className: 'panel' }, el('h2', {}, 'In the app'),
+    el('p', { className: 'small soft' }, me.admin ? 'Open one to change it. Publishing sends the change to phones.' : 'Pick one to start your own effect from it.'), appList), el('p', {}, forgetButton())), welcome, ...work);
   for (const w of work) w.hidden = true;
 
   // A stand-in for whatever is on the phone's screen, for the "over other apps" view.
@@ -75,7 +76,7 @@ async function studio() {
   const say = (message, bad) => { out.textContent = message; out.className = 'small' + (bad ? ' bad' : ''); };
 
   const about = d => {
-    if (!d.revision) return 'Not saved yet';
+    if (!d.revision) return d.untouched && (d !== cur || !dirty()) ? 'From the app, no changes' : 'Not saved yet';
     const s = d.submission;
     if (s?.status === 'submitted') return 'Waiting for review';
     if (s?.status === 'rejected') return 'Not accepted';
@@ -93,10 +94,25 @@ async function studio() {
       ...(s?.status === 'rejected' ? [el('br'), 'The admin wrote: ' + s.note] : []));
     const button = (label, onclick, main, off) => el('button', { onclick, className: main ? 'main' : '', disabled: busy || !!off }, label);
     actions.replaceChildren(
-      button('Save', () => act('Saved.', save), !me.admin && waits, !dirty()),
+      button('Save', () => act('Saved.', save), !me.admin && waits, !dirty() && (cur.revision || cur.untouched)),
       ...(me.admin ? [button('Publish', publish, true, !compiled)] : waits ? [button('Withdraw', withdraw)] : [button('Submit for review', submit, true, !compiled)]),
       ...(me.admin && cur.published ? [button('Unpublish', unpublish)] : []),
       button('Delete', remove));
+  }
+  /** The built-in effects: the admin opens the effect itself, anyone else starts a copy. */
+  function drawAppList() {
+    appList.replaceChildren(...library.builtIn.map(e => el('li', {}, el('button', { onclick: () => (me.admin ? openBuiltIn(e) : create(e.manifest.id)) }, e.manifest.title))));
+  }
+  async function openBuiltIn(base) {
+    const d = mine.find(x => x.id === base.manifest.id) ?? draftFrom(base, base.manifest.id, base.manifest.title);
+    if (!mine.includes(d)) { d.untouched = true; mine.unshift(d); }
+    await pick(d);
+    if (cur !== d && !d.revision) mine = mine.filter(x => x !== d);
+    drawList();
+  }
+  function draftFrom(base, id, title) {
+    const { androidName, swiftCase, version, bundled, native, ...m } = structuredClone(base.manifest);
+    return { id, manifest: { ...m, id, title }, glsl: base.glsl.replace(new RegExp(`^vec4 ${base.manifest.id}\\(\\)`, 'm'), `vec4 ${id}()`), revision: null, published: null, submission: null };
   }
   async function act(message, job) {
     if (busy) return;
@@ -111,7 +127,7 @@ async function studio() {
   async function save() {
     checkManifest({ ...cur.manifest, version: 1 }, cur.glsl, library.textureFiles);
     checkOnline(cur.manifest, cur.glsl);
-    if (!dirty()) return;
+    if (!dirty() && cur.revision) return;
     const sent = text();
     cur.revision = (await api('PUT', '/api/drafts/' + cur.id, { manifest: cur.manifest, glsl: cur.glsl, revision: cur.revision })).revision;
     saved = sent;
@@ -122,7 +138,7 @@ async function studio() {
     const picture = await player.picture();
     const r = await api('POST', '/api/admin/publish', { id: cur.id, picture });
     await reload();
-    return `Published as version ${r.version}. The app shows it within a minute or two.`;
+    return `Published as version ${r.version}. Phones get it the next time someone opens the Effects tab.`;
   });
   const submit = () => act('Submitted. The admin will review it, and you will see the answer here.', async () => {
     mustRun(); await save();
@@ -152,21 +168,23 @@ async function studio() {
 
   async function pick(d) {
     if (d === cur || busy) return;
+    if (cur?.untouched && !cur.revision && !dirty()) mine = mine.filter(x => x !== cur);
     if (dirty()) {
       if (!(await ask('Leave without saving?', [el('p', {}, `Your changes to ${cur.manifest.title} would be lost.`)], ['yes', 'Leave', true]))) return;
       if (!cur.revision) mine = mine.filter(x => x !== cur);
       else [cur.manifest, cur.glsl] = JSON.parse(saved);
     }
-    cur = d; saved = d.revision ? text() : '';
+    cur = d; saved = d.revision || d.untouched ? text() : '';
     for (const k of Object.keys(player.values)) delete player.values[k];
     welcome.hidden = true; for (const w of work) w.hidden = false;
     code.value = d.glsl; say('');
     drawSettings(); drawParams(); view(); build();
   }
 
-  async function create() {
+  async function create(start = '') {
     const name = el('input', { maxLength: 40, placeholder: 'Northern lights' });
     const from = el('select', {}, el('option', { value: '' }, 'A simple glow'), ...library.builtIn.map(e => el('option', { value: e.manifest.id }, e.manifest.title)));
+    from.value = start;
     const update = el('input', { type: 'checkbox' });
     const yes = await ask('New effect', [el('label', { className: 'field' }, 'Name', name), el('label', { className: 'field' }, 'Start from', from),
       me.admin && el('label', { className: 'row' }, update, 'Update that effect in the app instead of making a new one'), el('p')].filter(Boolean), ['yes', 'Create', true]);
@@ -176,10 +194,9 @@ async function studio() {
     const no = !id ? 'The name needs at least one letter.' : mine.some(d => d.id === id) ? 'You already have an effect with that name.'
       : !me.admin && library.builtIn.some(e => e.manifest.id === id) ? 'That name is used by an effect in the app. Please pick another.' : '';
     if (no) { await ask(no, []); return; }
-    const { androidName, swiftCase, version, bundled, native, ...m } = structuredClone(base?.manifest ?? { textures: [], category: 'Magic', dimCenter: false, glow: [0.2, 0.6, 1], params: [{ name: 'amount', label: 'Amount', min: 0, max: 1.5, default: 1, step: 0.01 }] });
-    const glsl = base ? base.glsl.replace(new RegExp(`^vec4 ${base.manifest.id}\\(\\)`, 'm'), `vec4 ${id}()`)
-      : `vec4 ${id}() {\n    vec2 uv = vUv;                       // 0,0 is the top left of the screen\n    float pulse = 0.6 + 0.4 * sin(uTime * 3.0);\n    float glow = smoothstep(0.45, 1.1, edge(uv)) * pulse * p_amount;\n    vec3 col = vec3(0.2, 0.6, 1.0);\n    if (uLive > 0.5) {\n        // Alarm screen: change the picture behind.\n        return liveOut(mix(scr(uv), col, sat(glow)), 1.0);\n    }\n    // Over other apps: paint on top, see-through where the second value is 0.\n    return paint(col, glow);\n}\n`;
-    const d = { id, manifest: { ...m, id, title }, glsl, revision: null, published: null, submission: null }, before = cur;
+    const d = base ? draftFrom(base, id, title) : { id, revision: null, published: null, submission: null,
+      manifest: { id, title, textures: [], category: 'Magic', dimCenter: false, glow: [0.2, 0.6, 1], params: [{ name: 'amount', label: 'Amount', min: 0, max: 1.5, default: 1, step: 0.01 }] },
+      glsl: `vec4 ${id}() {\n    vec2 uv = vUv;                       // 0,0 is the top left of the screen\n    float pulse = 0.6 + 0.4 * sin(uTime * 3.0);\n    float glow = smoothstep(0.45, 1.1, edge(uv)) * pulse * p_amount;\n    vec3 col = vec3(0.2, 0.6, 1.0);\n    if (uLive > 0.5) {\n        // Alarm screen: change the picture behind.\n        return liveOut(mix(scr(uv), col, sat(glow)), 1.0);\n    }\n    // Over other apps: paint on top, see-through where the second value is 0.\n    return paint(col, glow);\n}\n` }, before = cur;
     mine.unshift(d);
     await pick(d);
     if (cur !== d) { mine = mine.filter(x => x !== d); cur = before; }
@@ -241,5 +258,5 @@ async function studio() {
   }
   code.oninput = () => { cur.glsl = code.value; badLines = []; lines(); clearTimeout(timer); timer = setTimeout(build, 350); };
   code.onscroll = () => { gutter.scrollTop = code.scrollTop; };
-  drawList();
+  drawList(); drawAppList();
 }

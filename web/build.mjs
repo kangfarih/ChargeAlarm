@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT } from '../tools/effects/load.mjs';
-import { TEXTURES, writeLibrary } from './library.mjs';
+import { PICTURES, TEXTURES, writeLibrary } from './library.mjs';
 
 const web = path.join(ROOT, 'web'), dist = path.join(web, 'dist');
 fs.mkdirSync(dist, { recursive: true });
@@ -14,4 +14,5 @@ writeLibrary(path.join(dist, 'generated/library.json'));
 copy(path.join(dist, 'generated/library.json'), 'public/library.json');
 for (const f of ['assemble.mjs', 'rules.mjs']) for (const to of ['shared', 'public/shared']) copy(path.join(ROOT, 'tools/effects', f), `${to}/${f}`);
 for (const f of fs.readdirSync(TEXTURES)) if (/\.(png|jpg)$/.test(f)) copy(path.join(TEXTURES, f), 'public/textures/' + f);
+copy(PICTURES, 'public/app');
 console.log('packed into ' + path.relative(process.cwd(), dist));

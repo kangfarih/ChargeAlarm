@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { load, ROOT } from '../tools/effects/load.mjs';
 
+/** The app's own pictures of its built-in effects. */
+export const PICTURES = path.join(ROOT, 'android/app/src/main/assets/thumbs');
 export const TEXTURES = path.join(ROOT, 'shared/textures');
 export function writeLibrary(file) {
   const { common, platform, effects } = load();

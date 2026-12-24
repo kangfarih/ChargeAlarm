@@ -2,32 +2,33 @@ import { $, animate, api, ask, el, face, top } from '/common.js';
 import { createPlayer } from '/player.js';
 
 const me = top();
-let library;
+const library = api('GET', '/library.json');
+const from = e => [e.entry.category, e.builtIn ? 'comes with the app' : e.author ? 'by ' + e.author : ''].filter(Boolean).join(', ');
 
 function show(all, category) {
   const names = ['All', ...new Set(all.map(e => e.entry.category))];
   $('filters').replaceChildren(...names.map(n => el('button', { 'aria-pressed': String(n === category), onclick: () => show(all, n) }, n)));
   const some = all.filter(e => category === 'All' || e.entry.category === category);
   $('effects').replaceChildren(...some.map(e => el('li', {}, el('button', { className: 'card', onclick: () => open(e) },
-    el('span', { className: 'screen' }, el('img', { src: '/' + e.entry.thumb, alt: '', loading: 'lazy' }), face(true)),
-    el('h2', {}, e.entry.title), el('span', { className: 'soft' }, e.author ? `${e.entry.category}, by ${e.author}` : e.entry.category)))));
+    el('span', { className: 'screen' }, el('img', { src: e.entry.thumb, alt: '', loading: 'lazy' }), face(true)),
+    el('h2', {}, e.entry.title), el('span', { className: 'soft' }, from(e))))));
 }
 
-async function open({ id, entry, author }) {
+async function open(effect) {
+  const { id, entry, builtIn } = effect;
   const canvas = el('canvas'), note = el('p', { className: 'soft small' }), play = el('button', { hidden: true });
   const dialog = el('dialog', {}, el('div', { className: 'detail' },
-    el('div', { className: 'screen' }, el('img', { src: '/' + entry.thumb, alt: entry.title + ' effect' }), canvas, face(entry.dimCenter)),
-    el('div', {}, el('h1', {}, entry.title), el('p', { className: 'soft' }, author ? `${entry.category}, by ${author}` : entry.category),
+    el('div', { className: 'screen' }, el('img', { src: entry.thumb, alt: entry.title + ' effect' }), canvas, face(entry.dimCenter)),
+    el('div', {}, el('h1', {}, entry.title), el('p', { className: 'soft' }, from(effect)),
       el('p', {}, 'To use it, open Battery Alarm on your Android phone, go to Effects and pick it there.'), note,
-      el('div', { className: 'row' }, play, el('button', { onclick: () => report(id, entry.title) }, 'Report'), el('button', { onclick: () => dialog.close() }, 'Close')))));
+      el('div', { className: 'row' }, play, !builtIn && el('button', { onclick: () => report(id, entry.title) }, 'Report'), el('button', { onclick: () => dialog.close() }, 'Close')))));
   let player, loop;
   dialog.onclose = () => { loop?.stop(); player?.destroy(); dialog.remove(); };
   document.body.append(dialog);
   dialog.showModal();
   const still = text => { canvas.remove(); play.hidden = true; note.textContent = text; };   // the picture underneath stays
   try {
-    library ||= api('GET', '/library.json');
-    const [shared, source] = await Promise.all([library, api('GET', `/api/effects/${id}/source`)]);
+    const [shared, source] = await Promise.all([library, builtIn || api('GET', `/api/effects/${id}/source`)]);
     if (!dialog.open) return;
     player = createPlayer(canvas, shared);
     if (!player) return still('This browser cannot play effects, so here is a picture of it.');
@@ -36,7 +37,7 @@ async function open({ id, entry, author }) {
     loop.onlost = () => still('The effect was too heavy for this device and stopped.');
     const label = () => { play.textContent = loop.playing ? 'Pause' : 'Play'; };
     play.hidden = false; play.onclick = () => { loop.playing = !loop.playing; label(); }; label();
-  } catch (e) { library = null; still(e.message); }
+  } catch (e) { still(e.message); }
 }
 
 async function report(id, title) {
@@ -52,6 +53,9 @@ async function report(id, title) {
 }
 
 try {
-  const all = await api('GET', '/api/discover');
-  if (all.length) show(all, 'All'); else $('effects').replaceChildren(el('li', {}, 'No effects are published yet.'));
+  const [online, inApp] = await Promise.all([api('GET', '/api/discover'), library]);
+  for (const e of online) e.entry.thumb = '/' + e.entry.thumb;
+  // An effect of the app that was updated online is already in the first list.
+  const rest = inApp.builtIn.filter(b => !online.some(e => e.id === b.manifest.id));
+  show([...online, ...rest.map(b => ({ id: b.manifest.id, builtIn: b, entry: { ...b.manifest, thumb: `/app/${b.manifest.id}.jpg` } }))], 'All');
 } catch (e) { $('effects').replaceChildren(el('li', {}, 'The effects could not be loaded. ' + e.message)); }

@@ -54,6 +54,9 @@ The Android app downloads published effects without a new release. (The Mac app 
 3. Try it on a real phone, then press **Deploy online** (Vercel CLI; it asks you to sign in once).
 4. Commit `catalog/site/`: it is the record of what is published.
 
+The project is at https://battery-alarm-studio-effects.vercel.app. Linking a fresh clone can connect the Vercel
+project to the GitHub repository; keep it disconnected, or a push would deploy the repository over the catalog.
+
 **Unpublish** takes an effect off the list; phones that already use it keep it. If you change
 `lib/common.glsl`, `lib/platform.glsl` or the uniforms in a way published effects depend on, raise `ENGINE` in
 `tools/effects/assemble.mjs` and in `Catalog.kt`.

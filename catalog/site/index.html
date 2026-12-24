@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Battery Alarm Studio Effects</title>
+<meta name="description" content="Screen effects for the Battery Alarm app on Android.">
+<style>
+  :root { --bg: #f5f7f6; --ink: #111a16; --soft: #56655e; --line: #d8dfdb; --green: #11734a; --on-green: #fff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0d1210; --ink: #eef3f0; --soft: #9aaba3; --line: #243029; --green: #5fd39c; --on-green: #05231a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 56px 20px 40px; }
+  header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 24px; padding-bottom: 28px; border-bottom: 1px solid var(--line); }
+  h1 { margin: 0 0 8px; font-size: clamp(1.9rem, 5vw, 3rem); font-weight: 300; letter-spacing: -0.02em; line-height: 1.1; }
+  p { margin: 0; color: var(--soft); max-width: 56ch; }
+  a { color: var(--green); }
+  .get { background: var(--green); color: var(--on-green); padding: 12px 22px; border-radius: 999px; text-decoration: none; font-weight: 600; white-space: nowrap; }
+  a:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
+  ul { list-style: none; margin: 32px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 24px 16px; }
+  .screen { position: relative; aspect-ratio: 360 / 780; border-radius: 26px; overflow: hidden; background: #111; color: #fff; }
+  .screen img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  /* The alarm as the phone draws it over an effect. */
+  .face { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-shadow: 0 1px 8px rgb(0 0 0 / .7); background: radial-gradient(closest-side, rgb(0 0 0 / .45), transparent); }
+  .face b { font-size: 2.4rem; font-weight: 300; line-height: 1.1; }
+  .face span { font-size: .8rem; font-weight: 600; }
+  h2 { font-size: 1rem; margin: 10px 4px 0; font-weight: 600; }
+  li p { margin: 0 4px; font-size: .85rem; }
+  footer { border-top: 1px solid var(--line); padding-top: 20px; font-size: .9rem; color: var(--soft); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Battery Alarm Studio Effects</h1>
+      <p>Screen effects that light up your phone when the battery is charged or running low. These are the ones published online, on top of the effects built into the app.</p>
+    </div>
+    <a class="get" href="https://play.google.com/store/apps/details?id=com.farih.chargealarm">Get the app on Google Play</a>
+  </header>
+  <ul id="effects" aria-live="polite"></ul>
+  <footer>
+    <p id="note">Online effects need a newer version of the app than the one on Google Play today.</p>
+    <p><a href="https://github.com/kangfarih/ChargeAlarm/blob/main/docs/privacy-policy.md">Privacy policy</a></p>
+  </footer>
+</main>
+<script>
+  const list = document.getElementById('effects');
+  const make = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
+  const message = text => list.replaceChildren(make('li', text));
+  fetch('catalog.json', { cache: 'no-cache' })
+    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(({ effects }) => {
+      if (!effects.length) return message('No effects are published yet.');
+      list.replaceChildren(...effects.sort((a, b) => a.title.localeCompare(b.title)).map(effect => {
+        const item = make('li'), screen = make('div', '', 'screen'), face = make('div', '', 'face');
+        const img = make('img');
+        img.src = effect.thumb;
+        img.alt = effect.title + ' effect';
+        img.loading = 'lazy';
+        face.setAttribute('aria-hidden', 'true');
+        face.append(make('b', '80%'), make('span', 'Unplug your charger'));
+        screen.append(img, face);
+        item.append(screen, make('h2', effect.title), make('p', effect.category));
+        return item;
+      }));
+    })
+    .catch(() => message('The effects could not be loaded. Try again in a moment.'));
+</script>
+</body>
+</html>

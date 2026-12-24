@@ -138,7 +138,7 @@ async function studio() {
     const picture = await player.picture();
     const r = await api('POST', '/api/admin/publish', { id: cur.id, picture });
     await reload();
-    return `Published as version ${r.version}. Phones get it the next time someone opens the Effects tab.`;
+    return `Published as version ${r.version}. The app offers it the next time it is opened.`;
   });
   const submit = () => act('Submitted. The admin will review it, and you will see the answer here.', async () => {
     mustRun(); await save();

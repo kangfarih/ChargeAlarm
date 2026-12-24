@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -63,6 +65,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -85,6 +88,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
@@ -110,11 +114,9 @@ fun EffectsScreen(store: Store, choosing: AlertKind?, onDetail: (Boolean) -> Uni
     var filter by rememberSaveable { mutableStateOf("All") }
     val grid = rememberLazyGridState()      // kept here so closing an effect returns to the same place
 
-    // Published effects, looked up each time the tab is shown. The saved list is used without a connection.
-    val published by produceState(emptyList<CatalogEntry>()) {
-        value = withContext(Dispatchers.IO) { Catalog.cached(context) }
-        value = withContext(Dispatchers.IO) { Catalog.refresh(context) }
-    }
+    // Looked up when the app opens, and again each time this tab is shown.
+    val published = Catalog.published
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Catalog.refresh(context) } }
 
     fun use(kinds: List<AlertKind>, effect: ScreenEffect?, speed: Float, intensity: Float) {
         var next = settings
@@ -170,6 +172,7 @@ private fun EffectGrid(
         // The familiar groups first, in this order; anything a new effect adds comes after.
         listOf("All") + CATEGORY_ORDER.filter { it in found } + found.filter { it !in CATEGORY_ORDER }
     }
+    val updates = Catalog.updates
     val list = effects.filter { filter == "All" || it.category == filter }
     LazyVerticalGrid(
         GridCells.Fixed(2),
@@ -194,6 +197,12 @@ private fun EffectGrid(
                         }
                     }
                 }
+                if (updates.isNotEmpty()) {
+                    UpdateBar(
+                        updates, if (updates.size == 1) "Update for ${updates[0].title}" else "${updates.size} updates available",
+                        if (updates.size == 1) "Update" else "Update all",
+                    )
+                }
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -207,12 +216,12 @@ private fun EffectGrid(
         val kind = choosing ?: AlertKind.FULL
         if (filter == "All") item { EffectCard(null, settings, kind) { onOpen(NONE) } }
         items(new.filter { filter == "All" || it.category == filter }) { entry -> NewCard(entry) { onOpen(entry.id) } }
-        items(list) { effect -> EffectCard(effect, settings, kind) { onOpen(effect.key) } }
+        items(list) { effect -> EffectCard(effect, settings, kind, updates.any { it.id == effect.shader }) { onOpen(effect.key) } }
     }
 }
 
 @Composable
-private fun EffectCard(effect: ScreenEffect?, settings: AppSettings, kind: AlertKind, onClick: () -> Unit) {
+private fun EffectCard(effect: ScreenEffect?, settings: AppSettings, kind: AlertKind, update: Boolean = false, onClick: () -> Unit) {
     // The alerts that use this effect right now.
     val using = AlertKind.entries.filter { settings[it].effect == effect }
     // The picture is the card: nothing around it competes with the effect.
@@ -222,16 +231,9 @@ private fun EffectCard(effect: ScreenEffect?, settings: AppSettings, kind: Alert
             Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (user in using) {
                     val low = user == AlertKind.LOW
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (low) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer,
-                    ) {
-                        Text(
-                            user.label, Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
+                    Tag(user.label, if (low) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer)
                 }
+                if (update) Tag("Update", MaterialTheme.colorScheme.primary)
             }
         }
         Text(
@@ -256,14 +258,51 @@ private fun NewCard(entry: CatalogEntry, onClick: () -> Unit) {
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest),
         ) {
             picture?.let { Image(it, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-            Surface(
-                Modifier.padding(10.dp), shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.primaryContainer,
-            ) { Text("New", Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium) }
+            Tag("New", MaterialTheme.colorScheme.primaryContainer, Modifier.padding(10.dp))
         }
         Text(
             entry.title, Modifier.padding(start = 6.dp, top = 8.dp, bottom = 10.dp),
             style = MaterialTheme.typography.titleSmall, maxLines = 1,
         )
+    }
+}
+
+/** A small label on an effect's picture. */
+@Composable
+private fun Tag(text: String, color: Color, modifier: Modifier = Modifier) {
+    Surface(modifier, shape = RoundedCornerShape(8.dp), color = color) {
+        Text(text, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+/** Offers newer versions of effects on this phone. It goes away by itself once they are installed. */
+@Composable
+private fun UpdateBar(entries: List<CatalogEntry>, text: String, button: String) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                if (busy) "Updating" else if (failed) "Could not update. Check your connection." else text,
+                Modifier.weight(1f),
+            )
+            if (busy) {
+                CircularProgressIndicator(Modifier.padding(end = 12.dp).size(24.dp), strokeWidth = 3.dp)
+            } else {
+                TextButton(onClick = {
+                    busy = true
+                    scope.launch {
+                        failed = withContext(Dispatchers.IO) { entries.count { Catalog.install(context, it) == null } } > 0
+                        busy = false
+                    }
+                }) { Text(if (failed) "Retry" else button) }
+            }
+        }
     }
 }
 
@@ -411,6 +450,7 @@ private fun EffectDetail(
         // Always in reach, however long the page above gets.
         Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)) {
             Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Catalog.updates.firstOrNull { it.id == effect?.shader }?.let { UpdateBar(listOf(it), "New version available", "Update") }
                 if (shared) {
                     Text("Both alerts share one look", style = MaterialTheme.typography.bodyMedium)
                 } else {

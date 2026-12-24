@@ -3,6 +3,9 @@ package com.farih.chargealarm
 import android.content.Context
 import android.util.Base64
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -43,19 +46,24 @@ object Catalog {
     private val ID = Regex("[a-z][a-z0-9]*")
     private val PATH = Regex("(fx|thumb)/[a-z0-9]+-[0-9]+\\.(glsl|jpg)")
 
-    /** The published effects this app can use. Without a connection, the list from last time. */
-    @Synchronized
-    fun refresh(context: Context): List<CatalogEntry> {
-        val entries = runCatching { fetch(context) }
-            .onFailure { Log.w("ChargeAlarm", "Effect list not updated: $it") }
-            .getOrElse { cached(context) }
-        // Effects already on the phone follow their published version.
-        val have = Effects.all.associateBy { it.shader }
-        for (entry in entries) {
-            val old = have[entry.id] ?: continue
-            if (entry.version > old.version) install(context, entry)
+    /** The published effects this app can use. The screens redraw when this changes. */
+    var published by mutableStateOf<List<CatalogEntry>>(emptyList())
+        private set
+
+    /** Newer versions of effects on this phone. Nothing is downloaded until the user asks for it. */
+    val updates: List<CatalogEntry>
+        get() {
+            val have = Effects.all.associate { it.shader to it.version }
+            return published.filter { entry -> have[entry.id]?.let { entry.version > it } == true }
         }
-        return entries
+
+    /** Looks for new and updated effects. Without a connection, the list from last time stays. */
+    @Synchronized
+    fun refresh(context: Context) {
+        if (published.isEmpty()) published = runCatching { saved(context) }.getOrDefault(emptyList())
+        runCatching { fetch(context) }
+            .onSuccess { published = it }
+            .onFailure { Log.w("ChargeAlarm", "Effect list not updated: $it") }
     }
 
     private fun fetch(context: Context): List<CatalogEntry> {
@@ -70,9 +78,6 @@ object Catalog {
         prefs.edit().putInt("seq", seq).apply()
         return entries
     }
-
-    /** The list from last time, to show while [refresh] is still on its way. */
-    fun cached(context: Context) = runCatching { saved(context) }.getOrDefault(emptyList())
 
     private fun saved(context: Context) =
         open(context, File(context.filesDir, "catalog.json").readBytes(), File(context.filesDir, "catalog.sig").readBytes()).second

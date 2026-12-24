@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        // Effects on this phone follow their published version, also for someone who never opens the Effects tab.
+        // Finds new and updated effects. The Effects tab shows them; the user decides what to download.
         lifecycleScope.launch(Dispatchers.IO) { Catalog.refresh(applicationContext) }
     }
 

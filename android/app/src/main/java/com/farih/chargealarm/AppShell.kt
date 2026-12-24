@@ -18,6 +18,8 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
@@ -110,6 +114,7 @@ fun AppShell(store: Store, resumes: Int, updates: UpdateChecker, theme: ThemeMod
 @Composable
 private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val updates = Catalog.updates.size
     Column(Modifier.background(colors.surface)) {
         HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant)
         Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).selectableGroup()) {
@@ -121,7 +126,14 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
                 ) {
-                    Icon(if (on) tab.icon.selected else tab.icon.normal, contentDescription = null, tint = color)
+                    BadgedBox(badge = {
+                        if (tab == Tab.EFFECTS && updates > 0) {
+                            Badge(
+                                Modifier.semantics { contentDescription = if (updates == 1) "1 update" else "$updates updates" },
+                                containerColor = colors.primary, contentColor = colors.onPrimary,
+                            ) { Text("$updates") }
+                        }
+                    }) { Icon(if (on) tab.icon.selected else tab.icon.normal, contentDescription = null, tint = color) }
                     Text(tab.label, color = color, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 }
             }

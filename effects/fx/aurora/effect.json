@@ -1,0 +1,14 @@
+{
+  "id": "aurora",
+  "title": "Aurora",
+  "textures": [],
+  "category": "Weather",
+  "bundled": false,
+  "dimCenter": false,
+  "glow": [
+    0.2,
+    1,
+    0.7
+  ],
+  "params": []
+}

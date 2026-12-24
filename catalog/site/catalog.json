@@ -1,6 +1,20 @@
 {
   "schema": 1,
-  "seq": 1,
-  "effects": [],
+  "seq": 2,
+  "effects": [
+    {
+      "id": "aurora",
+      "version": 1,
+      "engine": 1,
+      "title": "Aurora",
+      "category": "Weather",
+      "dimCenter": false,
+      "textures": [],
+      "glslSha256": "36b27c0e66883d774c6a65ef8824bd377ab607e953dd24834476907218d26348",
+      "glsl": "fx/aurora-1.glsl",
+      "thumb": "thumb/aurora-1.jpg",
+      "thumbSha256": "b28a70bd64eb447a102f5bf85f88b2b03dbdf12c1cda6eb6e5a157a8e24a1b46"
+    }
+  ],
   "retired": {}
 }

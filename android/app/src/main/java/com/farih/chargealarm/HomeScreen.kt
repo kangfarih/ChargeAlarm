@@ -11,19 +11,28 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -39,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -52,23 +62,32 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** The battery now, what is ringing, and what each alert will do. */
 @Composable
 fun HomeScreen(
-    store: Store, resumes: Int, updates: UpdateChecker, onChooseEffect: (AlertKind) -> Unit, onEditAlerts: () -> Unit,
+    store: Store, resumes: Int, updates: UpdateChecker, onChooseEffect: (AlertKind) -> Unit,
 ) {
     val context = LocalContext.current
     val (settings, update) = rememberSettings(store)
@@ -134,12 +153,7 @@ fun HomeScreen(
                 TextButton(onClick = { update(settings.copy(paused = false)) }) { Text("Turn alerts back on") }
             }
         }
-        for (kind in AlertKind.entries) {
-            AlertSummary(
-                kind, settings[kind], { update(settings.with(kind, settings[kind].copy(enabled = it))) },
-                { onChooseEffect(kind) }, onEditAlerts,
-            )
-        }
+        AlertSetup(battery, settings, { kind, config -> update(settings.with(kind, config)) }, onChooseEffect)
     }
     val shown = facts
     if (details && shown != null) BatterySheet(battery, shown) { details = false }
@@ -250,44 +264,130 @@ private fun BatterySheet(battery: BatteryState?, facts: BatteryFacts, onClose: (
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** Both alerts in one card: drag their levels on the line, and see the effect each one shows. */
 @Composable
-private fun AlertSummary(
-    kind: AlertKind, config: AlertConfig, onEnabled: (Boolean) -> Unit, onEffect: () -> Unit, onEdit: () -> Unit,
+private fun AlertSetup(
+    battery: BatteryState?, settings: AppSettings, onChange: (AlertKind, AlertConfig) -> Unit, onEffect: (AlertKind) -> Unit,
 ) {
+    // The level under the finger. It is saved on release, so passing the battery level on the way does not ring.
+    var dragged by remember { mutableStateOf<Pair<AlertKind, Float>?>(null) }
+    fun level(kind: AlertKind) = dragged?.takeIf { it.first == kind }?.second?.let { snap(kind, it) } ?: settings[kind].level
+    fun save(kind: AlertKind, level: Int) {
+        if (level != settings[kind].level) onChange(kind, settings[kind].copy(level = level))
+    }
     Panel {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            // A small copy of the screen that will ring.
-            Box(
-                Modifier.size(84.dp, 124.dp).alpha(if (config.enabled) 1f else 0.4f).clip(RoundedCornerShape(16.dp))
-                    .background(Color(config.color)).clickable(onClickLabel = "Change effect", onClick = onEffect),
-                contentAlignment = Alignment.Center,
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            LevelLine(
+                battery, settings, ::level,
+                onDrag = { kind, by ->
+                    val from = dragged?.takeIf { it.first == kind }?.second ?: settings[kind].level.toFloat()
+                    dragged = kind to (from + by).coerceIn(kind.levels.first.toFloat(), kind.levels.last.toFloat())
+                },
+                onRelease = { kind ->
+                    save(kind, level(kind))
+                    dragged = null
+                },
+                onSet = ::save,
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                for (kind in AlertKind.entries) {
+                    AlertRow(kind, settings[kind], level(kind), { onChange(kind, settings[kind].copy(enabled = it)) }) { onEffect(kind) }
+                }
+            }
+        }
+    }
+}
+
+private fun snap(kind: AlertKind, value: Float) = ((value / 5).roundToInt() * 5).coerceIn(kind.levels)
+
+private val HANDLE_HEIGHT = 40.dp
+
+/** The battery from empty to full, bottom to top, with a handle where each alert rings. */
+@Composable
+private fun LevelLine(
+    battery: BatteryState?, settings: AppSettings, level: (AlertKind) -> Int, onDrag: (AlertKind, Float) -> Unit,
+    onRelease: (AlertKind) -> Unit, onSet: (AlertKind, Int) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val low = settings.low.enabled && battery != null && battery.percent <= level(AlertKind.LOW)
+    val fill = if (low) colors.tertiary else colors.primary
+    val handleHeight = with(LocalDensity.current) { HANDLE_HEIGHT.toPx() }
+    // How far a handle travels from 0 to 100.
+    var travel by remember { mutableFloatStateOf(1f) }
+    Box(
+        Modifier.width(76.dp).fillMaxHeight().onSizeChanged { travel = (it.height - handleHeight).coerceAtLeast(1f) }
+    ) {
+        Canvas(Modifier.width(24.dp).fillMaxHeight().padding(vertical = HANDLE_HEIGHT / 2)) {
+            fun line(to: Float, color: Color) = drawLine(
+                color, Offset(center.x, size.height), Offset(center.x, size.height * (1 - to)), 6.dp.toPx(), StrokeCap.Round,
+            )
+            line(1f, colors.surfaceContainerHighest)
+            if (battery != null && battery.percent > 0) line(battery.percent / 100f, fill)
+        }
+        // Handles that would cover each other are pushed apart, so both can always be grabbed.
+        val gap = (level(AlertKind.FULL) - level(AlertKind.LOW)) / 100f * travel
+        val push = ((handleHeight - gap) / 2).coerceAtLeast(0f)
+        for (kind in AlertKind.entries) {
+            val now = level(kind)
+            val enabled = settings[kind].enabled
+            val color = if (!enabled) colors.outline else if (kind == AlertKind.FULL) colors.primary else colors.tertiary
+            Row(
+                Modifier.fillMaxWidth().height(HANDLE_HEIGHT)
+                    .offset { IntOffset(0, (travel * (1 - now / 100f) + if (kind == AlertKind.FULL) -push else push).roundToInt()) }
+                    .draggable(
+                        rememberDraggableState { onDrag(kind, -it / travel * 100) }, Orientation.Vertical, enabled,
+                        onDragStopped = { onRelease(kind) },
+                    )
+                    .clearAndSetSemantics {
+                        contentDescription = "${kind.label} level"
+                        stateDescription = "$now%"
+                        val range = kind.levels.first.toFloat()..kind.levels.last.toFloat()
+                        progressBarRangeInfo = ProgressBarRangeInfo(now.toFloat(), range, (kind.levels.last - kind.levels.first) / 5 - 1)
+                        if (enabled) setProgress { onSet(kind, snap(kind, it)); true } else disabled()
+                    },
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (config.effect != null) {
-                    EffectPicture(config.effect, Modifier.fillMaxSize())
-                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
-                }
-                Text("${config.level}%", style = MaterialTheme.typography.titleLarge, color = Color.White)
-            }
-            Column(Modifier.weight(1f).padding(start = 16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${kind.label} alert", Modifier.weight(1f).padding(end = 8.dp), style = MaterialTheme.typography.titleMedium)
-                    Switch(config.enabled, onEnabled, Modifier.semantics { contentDescription = "${kind.label} alert" })
-                }
+                Box(Modifier.size(24.dp).background(colors.surface, CircleShape).border(3.dp, color, CircleShape))
                 Text(
-                    if (!config.enabled) "Off"
-                    else (if (kind == AlertKind.FULL) "Rings when charged to " else "Rings when down to ") + "${config.level}%",
-                    style = MaterialTheme.typography.bodyMedium,
+                    "$now%", Modifier.padding(start = 6.dp), color = color, maxLines = 1, softWrap = false,
+                    // Sized to the line, not to the text setting: there is no room to grow beside it.
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = with(LocalDensity.current) { 16.dp.toSp() },
+                    ),
                 )
-                Text(
-                    config.effect?.title ?: "No effect", style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                FlowRow(Modifier.offset(x = (-12).dp)) {
-                    TextButton(onClick = onEffect) { Text("Change effect") }
-                    TextButton(onClick = onEdit) { Text("Edit alert") }
-                }
             }
+        }
+    }
+}
+
+@Composable
+private fun AlertRow(kind: AlertKind, config: AlertConfig, level: Int, onEnabled: (Boolean) -> Unit, onEffect: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        // A small copy of the screen that will ring.
+        Box(
+            Modifier.size(78.dp, 116.dp).alpha(if (config.enabled) 1f else 0.4f).clip(RoundedCornerShape(16.dp))
+                .background(Color(config.color)).clickable(onClickLabel = "Change effect", onClick = onEffect),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (config.effect != null) {
+                EffectPicture(config.effect, Modifier.fillMaxSize())
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
+            }
+            Text("$level%", style = MaterialTheme.typography.titleLarge, color = Color.White)
+        }
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (kind == AlertKind.FULL) kind.label else "Low", Modifier.weight(1f).padding(end = 8.dp),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Switch(config.enabled, onEnabled, Modifier.semantics { contentDescription = "${kind.label} alert" })
+            }
+            Text(
+                if (config.enabled) config.effect?.title ?: "No effect" else "Off", style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TextButton(onClick = onEffect, Modifier.offset(x = (-12).dp)) { Text("Change effect", maxLines = 1, softWrap = false) }
         }
     }
 }

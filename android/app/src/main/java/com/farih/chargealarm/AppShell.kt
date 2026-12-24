@@ -96,7 +96,7 @@ fun AppShell(store: Store, resumes: Int, updates: UpdateChecker, theme: ThemeMod
             val shown = Tab.entries[page]
             tabs.SaveableStateProvider(shown.name) {
                 when (shown) {
-                    Tab.HOME -> HomeScreen(store, resumes, updates, ::choose) { leave(Tab.ALERTS) }
+                    Tab.HOME -> HomeScreen(store, resumes, updates, ::choose)
                     Tab.EFFECTS -> EffectsScreen(store, choosing, { detailOpen = it }) { leave(returnTo) }
                     Tab.ALERTS -> AlertsScreen(store, resumes, ::choose)
                     Tab.SETTINGS -> SettingsScreen(store, resumes, theme, onTheme)

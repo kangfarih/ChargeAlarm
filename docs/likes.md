@@ -17,8 +17,10 @@ If Google cannot be reached or its daily limit (10,000 by default) is used up, n
 
 Likes are off until this is done: the app shows the numbers but no button.
 
-1. Play Console, the app, **Test and release → App integrity → Play Integrity API → Link a Cloud project**. Pick the project, or make one.
-2. On the same page, under the response settings, switch on **Recent device activity** (optional; it helps against flooding).
+1. Play Console, the app, **Protected with Play → Play Integrity API → Get started → Link Cloud project**. Pick the project, or make one.
+   From then on there must always be at least one linked project.
+2. On the same page, under **Responses**, check that App licensing, Application integrity and Device integrity are on, and switch on
+   **Recent device activity** (optional; it helps against flooding).
 3. In Google Cloud Console, in that project: **IAM & Admin → Service accounts → Create**, for example `likes`. It needs no access to
    Play Console. Then **Keys → Add key → JSON**. This file is a secret: never put it in the repository.
 4. In Vercel, project `battery-alarm-studio-effects`: **Settings → Environment Variables**, name `PLAY_INTEGRITY_KEY`, value the whole

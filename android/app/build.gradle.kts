@@ -24,7 +24,7 @@ android {
         buildConfigField("String", "CATALOG_URL", "\"https://battery-alarm-effects-studio.vercel.app\"")
     }
     // The number of the Google Cloud project linked in Play Console, not a secret. Likes stay off while it is 0: docs/likes.md
-    defaultConfig.buildConfigField("long", "PLAY_PROJECT", "0L")
+    defaultConfig.buildConfigField("long", "PLAY_PROJECT", "20774394022L")
     if (keystore != null) {
         signingConfigs.create("release") {
             storeFile = file(keystore)

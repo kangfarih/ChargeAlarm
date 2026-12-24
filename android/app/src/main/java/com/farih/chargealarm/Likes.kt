@@ -121,7 +121,7 @@ object Likes {
                     StandardIntegrityErrorCode.TOO_MANY_REQUESTS -> throw Refused("Too many likes right now. Please try again later.")
                     StandardIntegrityErrorCode.API_NOT_AVAILABLE, StandardIntegrityErrorCode.PLAY_STORE_NOT_FOUND,
                     StandardIntegrityErrorCode.PLAY_SERVICES_NOT_FOUND, StandardIntegrityErrorCode.PLAY_STORE_VERSION_OUTDATED,
-                    StandardIntegrityErrorCode.PLAY_SERVICES_VERSION_OUTDATED,
+                    StandardIntegrityErrorCode.PLAY_SERVICES_VERSION_OUTDATED, StandardIntegrityErrorCode.CANNOT_BIND_TO_SERVICE,
                     -> throw Refused("Likes need an up-to-date Google Play on this phone.")
                     else -> throw e
                 }

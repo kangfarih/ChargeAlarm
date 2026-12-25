@@ -1,0 +1,23 @@
+{
+  "id": "warpspeed",
+  "title": "Warp speed",
+  "textures": [],
+  "category": "Other",
+  "bundled": false,
+  "dimCenter": false,
+  "glow": [
+    0.45,
+    0.6,
+    1
+  ],
+  "params": [
+    {
+      "name": "stars",
+      "label": "Star amount",
+      "min": 0.3,
+      "max": 1.7,
+      "default": 1,
+      "step": 0.01
+    }
+  ]
+}

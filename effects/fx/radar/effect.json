@@ -1,0 +1,14 @@
+{
+  "id": "radar",
+  "title": "Radar",
+  "textures": [],
+  "category": "Alert",
+  "bundled": false,
+  "dimCenter": true,
+  "glow": [
+    0.3,
+    1,
+    0.45
+  ],
+  "params": []
+}

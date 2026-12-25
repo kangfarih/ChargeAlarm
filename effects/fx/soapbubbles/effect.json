@@ -1,0 +1,23 @@
+{
+  "id": "soapbubbles",
+  "title": "Soap bubbles",
+  "textures": [],
+  "category": "Other",
+  "bundled": false,
+  "dimCenter": false,
+  "glow": [
+    0.7,
+    0.85,
+    1
+  ],
+  "params": [
+    {
+      "name": "shine",
+      "label": "Rainbow shine",
+      "min": 0.3,
+      "max": 1.6,
+      "default": 1,
+      "step": 0.01
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "disco",
+  "title": "Disco",
+  "textures": [],
+  "category": "Retro",
+  "bundled": false,
+  "dimCenter": false,
+  "glow": [
+    1,
+    0.4,
+    0.85
+  ],
+  "params": []
+}

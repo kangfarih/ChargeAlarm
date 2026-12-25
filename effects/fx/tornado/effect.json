@@ -1,0 +1,14 @@
+{
+  "id": "tornado",
+  "title": "Tornado",
+  "textures": [],
+  "category": "Weather",
+  "bundled": false,
+  "dimCenter": false,
+  "glow": [
+    0.55,
+    0.75,
+    0.7
+  ],
+  "params": []
+}

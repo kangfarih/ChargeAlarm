@@ -1,0 +1,14 @@
+{
+  "id": "cherryblossom",
+  "title": "Cherry blossom",
+  "textures": [],
+  "category": "Weather",
+  "bundled": false,
+  "dimCenter": false,
+  "glow": [
+    1,
+    0.6,
+    0.75
+  ],
+  "params": []
+}

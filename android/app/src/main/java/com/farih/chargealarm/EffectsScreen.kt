@@ -265,7 +265,7 @@ private fun EffectGrid(
 @Composable
 private fun EffectCard(effect: ScreenEffect, settings: AppSettings, kind: AlertKind, update: Boolean, onClick: () -> Unit) {
     // The alerts that use this effect right now.
-    val using = AlertKind.entries.filter { settings[it].effect == effect }
+    val using = AlertKind.entries.filter { settings[it].playing == effect }
     // The picture is the card: nothing around it competes with the effect.
     Column(Modifier.clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick)) {
         Box(Modifier.clip(RoundedCornerShape(24.dp))) {
@@ -531,7 +531,7 @@ private fun EffectDetail(
     val shared = Section.LOOK !in settings.separate
     // Start on the alerts that already use this effect, so "Use" does not change another one by surprise.
     var picked by rememberSaveable(effect) {
-        val using = choosing?.let(::listOf) ?: AlertKind.entries.filter { settings[it].effect == effect }
+        val using = choosing?.let(::listOf) ?: AlertKind.entries.filter { settings[it].playing == effect }
         mutableStateOf(Target.entries.firstOrNull { it.kinds == using } ?: Target.CHARGED)
     }
     val target = if (shared) Target.BOTH else picked
@@ -543,7 +543,7 @@ private fun EffectDetail(
     val saved = settings[kind].takeIf { it.effect == effect }
     val speed = newSpeed ?: saved?.speed ?: 1f
     val intensity = newIntensity ?: saved?.intensity ?: 1f
-    val config = settings[kind].copy(effect = effect, speed = speed, intensity = intensity)
+    val config = settings[kind].copy(effect = effect, effectOn = true, speed = speed, intensity = intensity)
     var failed by remember(effect.key, effect.version) { mutableStateOf(false) }
 
     EffectPage(

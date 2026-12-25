@@ -147,7 +147,7 @@ fun AlertsScreen(store: Store, resumes: Int, onChooseEffect: (AlertKind) -> Unit
 
 private fun summary(section: Section, settings: AppSettings): String {
     fun one(c: AlertConfig) = when (section) {
-        Section.LOOK -> c.effect?.title ?: AlertConfig.colors.firstOrNull { it.second == c.color }?.first ?: "Plain"
+        Section.LOOK -> c.playing?.title ?: AlertConfig.colors.firstOrNull { it.second == c.color }?.first ?: "Plain"
         Section.SOUND -> if (c.ringSeconds <= 1) "Rings once" else "Rings ${c.ringSeconds} s"
         Section.WHEN -> listOfNotNull("Full screen".takeIf { c.fullScreen }, "Sound".takeIf { c.playSound })
             .joinToString(" + ").ifEmpty { "Nothing" }
@@ -275,9 +275,9 @@ private fun SectionRows(
         Section.LOOK -> {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Effect", Modifier.weight(1f))
-                TextButton(onClick = { onChooseEffect(kind) }) { Text("${config.effect?.title ?: "None"} ›") }
+                TextButton(onClick = { onChooseEffect(kind) }) { Text("${config.playing?.title ?: "Off"} ›") }
             }
-            Text("Colour behind the effect")
+            Text(if (config.playing != null) "Colour behind the effect" else "Background colour")
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 for ((name, value) in AlertConfig.colors) {
                     Box(
@@ -293,7 +293,7 @@ private fun SectionRows(
                 }
             }
             val overlay = remember(resumes) { phoneAccess(context).first { it.id == Access.OVERLAY } }
-            if (config.effect != null && !overlay.allowed) {
+            if (config.playing != null && !overlay.allowed) {
                 Text(
                     "A locked phone shows the effect already. To also see it while you use the phone, " +
                         "allow Display over other apps.",

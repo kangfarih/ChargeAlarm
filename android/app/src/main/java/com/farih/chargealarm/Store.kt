@@ -34,14 +34,15 @@ class Store(context: Context) {
     private fun encode(c: AlertConfig) = JSONObject()
         .put("enabled", c.enabled).put("level", c.level)
         .put("fullScreen", c.fullScreen).put("playSound", c.playSound).put("repeat", c.repeatMinutes)
-        .put("effect", c.effect?.key ?: "").put("speed", c.speed.toDouble()).put("intensity", c.intensity.toDouble()).put("title", c.title).put("message", c.message).put("color", c.color)
+        .put("effect", c.effect?.key ?: "").put("effectOn", c.effectOn).put("speed", c.speed.toDouble()).put("intensity", c.intensity.toDouble()).put("title", c.title).put("message", c.message).put("color", c.color)
         .put("sound", c.soundUri ?: JSONObject.NULL).put("volume", c.volume.toDouble()).put("ring", c.ringSeconds)
 
     // Settings saved before effects existed take the default effect of that alert.
     private fun decodeConfig(o: JSONObject, fallback: AlertConfig) = AlertConfig(
-        // "" means no effect. A download that is no longer here falls back to the alert's default.
-        effect = o.optString("effect", fallback.effect?.key.orEmpty())
-            .let { key -> if (key.isEmpty()) null else Effects.find(key) ?: fallback.effect },
+        // A download that is no longer here falls back to the alert's default.
+        effect = Effects.find(o.optString("effect")) ?: fallback.effect,
+        // Before there was a switch, "" meant no effect.
+        effectOn = o.optBoolean("effectOn", o.optString("effect", "-").isNotEmpty()),
         speed = o.optDouble("speed", 1.0).toFloat(), intensity = o.optDouble("intensity", 1.0).toFloat(),
         enabled = o.getBoolean("enabled"), level = o.getInt("level"),
         fullScreen = o.getBoolean("fullScreen"), playSound = o.getBoolean("playSound"),

@@ -77,7 +77,7 @@ class MonitorService : Service() {
                 ring(active)
                 // Without the overlay a phone in use shows only a banner. A test should show the look too.
                 val config = store.settings.ringing(active)
-                if (config.fullScreen && (config.effect == null || !Settings.canDrawOverlays(this))) {
+                if (config.fullScreen && (config.playing == null || !Settings.canDrawOverlays(this))) {
                     startActivity(Intent(this, AlarmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
             }

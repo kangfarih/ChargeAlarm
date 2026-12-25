@@ -32,12 +32,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -66,6 +68,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -153,7 +156,8 @@ fun HomeScreen(
                 TextButton(onClick = { update(settings.copy(paused = false)) }) { Text("Turn alerts back on") }
             }
         }
-        AlertSetup(battery, settings, { kind, config -> update(settings.with(kind, config)) }, onChooseEffect)
+        AlertSetup(battery, settings, { kind, config -> update(settings.with(kind, config)) },
+            { kind, on -> update(settings.withEffectOn(kind, on)) }, onChooseEffect)
     }
     val shown = facts
     if (details && shown != null) BatterySheet(battery, shown) { details = false }
@@ -267,7 +271,8 @@ private fun BatterySheet(battery: BatteryState?, facts: BatteryFacts, onClose: (
 /** Both alerts in one card: drag their levels on the line, and see the effect each one shows. */
 @Composable
 private fun AlertSetup(
-    battery: BatteryState?, settings: AppSettings, onChange: (AlertKind, AlertConfig) -> Unit, onEffect: (AlertKind) -> Unit,
+    battery: BatteryState?, settings: AppSettings, onChange: (AlertKind, AlertConfig) -> Unit,
+    onEffectOn: (AlertKind, Boolean) -> Unit, onEffect: (AlertKind) -> Unit,
 ) {
     // The level under the finger. It is saved on release, so passing the battery level on the way does not ring.
     var dragged by remember { mutableStateOf<Pair<AlertKind, Float>?>(null) }
@@ -291,7 +296,10 @@ private fun AlertSetup(
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 for (kind in AlertKind.entries) {
-                    AlertRow(kind, settings[kind], level(kind), { onChange(kind, settings[kind].copy(enabled = it)) }) { onEffect(kind) }
+                    AlertRow(
+                        kind, settings[kind], level(kind), { onChange(kind, settings[kind].copy(enabled = it)) },
+                        { onEffectOn(kind, it) },
+                    ) { onEffect(kind) }
                 }
             }
         }
@@ -361,7 +369,11 @@ private fun LevelLine(
 }
 
 @Composable
-private fun AlertRow(kind: AlertKind, config: AlertConfig, level: Int, onEnabled: (Boolean) -> Unit, onEffect: () -> Unit) {
+private fun AlertRow(
+    kind: AlertKind, config: AlertConfig, level: Int, onEnabled: (Boolean) -> Unit, onEffectOn: (Boolean) -> Unit,
+    onEffect: () -> Unit,
+) {
+    val playing = config.playing
     Row(verticalAlignment = Alignment.CenterVertically) {
         // A small copy of the screen that will ring.
         Box(
@@ -369,11 +381,27 @@ private fun AlertRow(kind: AlertKind, config: AlertConfig, level: Int, onEnabled
                 .background(Color(config.color)).clickable(onClickLabel = "Change effect", onClick = onEffect),
             contentAlignment = Alignment.Center,
         ) {
-            if (config.effect != null) {
-                EffectPicture(config.effect, Modifier.fillMaxSize())
+            if (playing != null) {
+                EffectPicture(playing, Modifier.fillMaxSize())
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
+            } else {
+                Icon(LineIcon.EffectsOff.normal, contentDescription = null, Modifier.size(72.dp), Color.White.copy(alpha = 0.22f))
             }
             Text("$level%", style = MaterialTheme.typography.titleLarge, color = Color.White)
+            // Only the animation: the alarm itself has the switch beside this picture.
+            Box(
+                Modifier.align(Alignment.BottomEnd).size(48.dp)
+                    .toggleable(config.effectOn, enabled = config.enabled, role = Role.Switch, onValueChange = onEffectOn)
+                    .semantics { contentDescription = "${kind.label} screen effect" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(30.dp).background(if (playing != null) Color.White else Color.Black.copy(alpha = 0.45f), CircleShape), Alignment.Center) {
+                    Icon(
+                        if (playing != null) LineIcon.Effects.selected else LineIcon.EffectsOff.normal, contentDescription = null,
+                        Modifier.size(20.dp), if (playing != null) Color.Black else Color.White,
+                    )
+                }
+            }
         }
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -384,7 +412,7 @@ private fun AlertRow(kind: AlertKind, config: AlertConfig, level: Int, onEnabled
                 Switch(config.enabled, onEnabled, Modifier.semantics { contentDescription = "${kind.label} alert" })
             }
             Text(
-                if (config.enabled) config.effect?.title ?: "No effect" else "Off", style = MaterialTheme.typography.bodyMedium,
+                if (config.enabled) playing?.title ?: "Effect off" else "Off", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             TextButton(onClick = onEffect, Modifier.offset(x = (-12).dp)) { Text("Change effect", maxLines = 1, softWrap = false) }

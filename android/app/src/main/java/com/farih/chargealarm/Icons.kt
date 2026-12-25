@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
-/** The bottom bar's icons: one thin line weight, with a light fill in [shape] when selected. */
+/** The app's own icons, as in the bottom bar: one thin line weight, with a light fill in [shape] when selected. */
 class LineIcon(private val name: String, private val shape: String, private val detail: String) {
     val normal by lazy { draw(selected = false) }
     val selected by lazy { draw(selected = true) }
@@ -34,6 +34,10 @@ class LineIcon(private val name: String, private val shape: String, private val 
         val Effects = LineIcon(
             "Effects", "M10.5 5 C11 10.4 12.1 11.5 17.5 12 C12.1 12.5 11 13.6 10.5 19 C10 13.6 8.9 12.5 3.5 12 C8.9 11.5 10 10.4 10.5 5 Z",
             "M18.5 3.5 V7.5 M16.5 5.5 H20.5",
+        )
+        val EffectsOff = LineIcon(
+            "EffectsOff", "M10.5 5 C11 10.4 12.1 11.5 17.5 12 C12.1 12.5 11 13.6 10.5 19 C10 13.6 8.9 12.5 3.5 12 C8.9 11.5 10 10.4 10.5 5 Z",
+            "M4 4 L20 20",
         )
         val Alerts = LineIcon(
             "Alerts", "M6.5 9.8 A5.5 5.5 0 0 1 17.5 9.8 C17.5 14.2 19.5 15 19.5 16.8 H4.5 C4.5 15 6.5 14.2 6.5 9.8 Z",

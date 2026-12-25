@@ -47,7 +47,8 @@ fun AlarmFace(
     val color = Color(config.color)
 
     Box(modifier.fillMaxSize().background(color)) {
-        config.effect?.let { effect ->
+        val playing = config.playing
+        playing?.let { effect ->
             key(effect, effect.version, kind, percent) {
                 AndroidView(
                     factory = {
@@ -61,7 +62,7 @@ fun AlarmFace(
                 )
             }
         }
-        if (config.effect != null) Shade(config.effect.dimCenter)
+        if (playing != null) Shade(playing.dimCenter)
         Column(
             (if (compact) Modifier.fillMaxSize().padding(16.dp) else Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp)),
             horizontalAlignment = Alignment.CenterHorizontally,

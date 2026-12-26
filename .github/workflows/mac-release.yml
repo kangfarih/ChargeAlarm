@@ -1,0 +1,61 @@
+name: Mac release
+
+# Push a tag such as v1.9.0 to build ChargeAlarm.dmg and its updater signature and put both on a draft
+# GitHub release. Write the notes there and publish it: the app's updater only sees published releases.
+# Mac tags stay plain vX.Y.Z, because the updater in apps already installed only accepts those.
+# Setup steps: docs/releases.md
+on:
+  push:
+    tags: ['v[0-9]*']
+
+permissions:
+  contents: write   # to make the release
+
+concurrency:
+  group: mac-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check the tag against Info.plist
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          plist=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' macos/Info.plist)
+          if [ "$version" != "$plist" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match version $plist in macos/Info.plist"; exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Check the update key
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.MAC_UPDATE_SIGNING_KEY }}
+        run: |
+          test -n "$UPDATE_SIGNING_KEY" || { echo "Secret MAC_UPDATE_SIGNING_KEY is missing (see docs/releases.md)"; exit 1; }
+          public=$(cd macos && swift sign.swift public)
+          grep -qF "publicKey = \"$public\"" macos/Sources/Updater.swift ||
+            { echo "MAC_UPDATE_SIGNING_KEY is not the key the app trusts (publicKey in Updater.swift)"; exit 1; }
+
+      - name: Build the app, the DMG and its signature
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.MAC_UPDATE_SIGNING_KEY }}
+        run: |
+          ./macos/build.sh
+          test -s macos/dist/ChargeAlarm.dmg.sig || { echo "The DMG was not signed"; exit 1; }
+
+      - name: Put them on a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=(macos/dist/ChargeAlarm.dmg macos/dist/ChargeAlarm.dmg.sig)
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${files[@]}" --draft --verify-tag \
+              --title "ChargeAlarm $VERSION" --notes "Notes still to write."
+          fi
+          echo "Draft release ChargeAlarm $VERSION is ready: write the notes and publish it." >> "$GITHUB_STEP_SUMMARY"

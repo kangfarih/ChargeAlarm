@@ -54,6 +54,9 @@ The app refuses a list signed with a throwaway key, unless you temporarily put i
 
 ## Put it online
 
+A merge to `main` that touches the site deploys it to production with `.github/workflows/studio-deploy.yml`
+([docs/releases.md](../docs/releases.md)). By hand, it goes like this.
+
 When `schema.sql` changed, update the database first, with the production `DATABASE_URL`: `node web/import.mjs <admin's
 GitHub name>`. It only adds what is missing. The server of this version needs the `guest` and `published_at` columns.
 
@@ -63,7 +66,7 @@ cd web/dist && vercel deploy --prod
 ```
 
 The first time, `vercel link` in `web/dist` picks the project `battery-alarm-studio-effects`. Keep that project
-disconnected from GitHub, or a push would deploy the whole repository over the site.
+disconnected from GitHub, or a push would deploy the whole repository over the site; the workflow uploads `web/dist` only.
 
 Settings of the Vercel project, for Production only, marked sensitive:
 

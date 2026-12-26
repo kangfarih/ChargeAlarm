@@ -5,7 +5,7 @@ Each app ships on its own trigger, and pull requests only build the apps they to
 | App | Checked on pull requests by | Ships by | Ships with |
 |---|---|---|---|
 | Android | `android-check.yml` (debug build) | pushing a tag `android-vX.Y.Z` | `android-release.yml`: signed bundle to Google Play's internal track ([play-store.md](play-store.md)) |
-| Mac | `mac-check.yml` (app and DMG) | pushing a tag `vX.Y.Z` | `mac-release.yml`: `ChargeAlarm.dmg` and its `.sig` on a draft GitHub release |
+| Mac | `mac-check.yml` (app and DMG) | pushing a tag `vX.Y.Z` | `mac-release.yml`: `ChargeAlarm.dmg` (and its `.sig` when the key is set) on a draft GitHub release |
 | Studio site | `studio-check.yml` (types and pack) | merging to `main` with changes to `web/` or what it uses | `studio-deploy.yml`: Vercel production |
 | Effects | `effects.yml` (generated files, Metal and web renders) | | |
 
@@ -18,7 +18,9 @@ published release, so keep Android and other platforms off GitHub releases or ma
    `git tag v1.9.0 && git push origin v1.9.0`. The workflow stops if the tag and `Info.plist` differ.
 2. Open the draft release, write the notes and publish. Installed apps find it within a day.
 
-Once, give GitHub the updater key from the login Keychain of the Mac that made it. This never shows the key:
+The update key is optional. Without it the DMG goes out with no `.sig`: installed apps still say that a new
+version is out, but can't install it by themselves, so people download it from the release page. To turn
+self-updating back on, give GitHub the key from the login Keychain of the Mac that made it. This never shows the key:
 
 ```bash
 swift macos/sign.swift export | gh secret set MAC_UPDATE_SIGNING_KEY

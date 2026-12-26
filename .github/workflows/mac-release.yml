@@ -44,7 +44,7 @@ jobs:
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.MAC_UPDATE_SIGNING_KEY }}
         run: |
-          ./macos/build.sh
+          bash macos/build.sh
           test -s macos/dist/ChargeAlarm.dmg.sig || { echo "The DMG was not signed"; exit 1; }
 
       - name: Put them on a draft release

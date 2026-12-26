@@ -1,12 +1,15 @@
 // The effects: drafts, submissions, and what is published.
 import library from '../generated/library.json' with { type: 'json' };
 import { effectGlsl } from '../shared/assemble.mjs';
-import { checkManifest, checkOnline, ID, idFromTitle } from '../shared/rules.mjs';
+import { CATEGORIES, checkManifest, checkOnline, ID, idFromTitle } from '../shared/rules.mjs';
 import { query, tx } from './db.mjs';
 import { Refused } from './http.mjs';
 import { entryFor, nextVersion, signList } from './publishing.mjs';
 
 export const builtIn = id => library.builtIn.find(e => e.manifest.id === id);
+
+/** What a guest may do, kept lower than for a GitHub account because a guest costs nothing to make. */
+export const GUEST = { drafts: 10, waiting: 2, queue: 30 };
 
 /** Keeps only the fields an effect has, and refuses anything that would not build. */
 export function clean(id, manifest, glsl) {
@@ -62,7 +65,8 @@ export async function saveDraft(person, id, { manifest, glsl, revision }) {
     }
     if (id !== idFromTitle(m.title) && !(person.admin && builtIn(id))) throw new Refused(400, 'The name does not fit this effect. Please make it again.');
     const { rows: [{ count }] } = await client.query('select count(*)::int from drafts where owner = $1', [person.githubId]);
-    if (count >= 50) throw new Refused(409, 'You have 50 effects, which is the most. Delete one first.');
+    const most = person.guest ? GUEST.drafts : 50;
+    if (count >= most) throw new Refused(409, `You have ${most} effects, which is the most${person.guest ? ' for a guest' : ''}. Delete one first.`);
     const { rows } = await client.query(
       'insert into drafts (id, owner, manifest, glsl) values ($1, $2, $3, $4) on conflict do nothing returning revision', [id, person.githubId, JSON.stringify(m), glsl]);
     if (!rows.length) throw new Refused(409, 'That name is already used. Please pick another.');
@@ -116,7 +120,7 @@ export async function publishInto(client, { id, manifest, glsl, picture, owner }
   const version = nextVersion({ published: last ?? 0, retired: Object.hasOwn(list.retired, id) ? list.retired[id] : 0, builtIn: builtIn(id)?.manifest.version });
   const { entry, code } = entryFor(m, glsl, image, version);
   await client.query('update versions set listed = false where id = $1 and listed', [id]);
-  await client.query('insert into versions (id, version, entry, code, picture, manifest, source, listed, owner) values ($1,$2,$3,$4,$5,$6,$7,true,$8)',
+  await client.query('insert into versions (id, version, entry, code, picture, manifest, source, listed, owner, published_at) values ($1,$2,$3,$4,$5,$6,$7,true,$8,now())',
     [id, version, JSON.stringify(entry), code, image, JSON.stringify(m), glsl, owner]);
   const { [id]: _, ...retired } = list.retired;
   await saveList(client, list.seq + 1, retired);
@@ -146,7 +150,13 @@ export const submit = (person, id) => tx(async client => {
   const m = clean(id, d.manifest, d.glsl);
   const { rows: waiting } = await client.query(`select id from submissions where owner = $1 and status = 'submitted'`, [person.githubId]);
   if (waiting.some(w => w.id === id)) throw new Refused(409, 'This effect is already waiting for review. Withdraw it first to send a newer one.');
-  if (waiting.length >= 5) throw new Refused(409, 'You have 5 effects waiting for review, which is the most.');
+  const most = person.guest ? GUEST.waiting : 5;
+  if (waiting.length >= most) throw new Refused(409, `You have ${most} effects waiting for review, which is the most${person.guest ? ' for a guest' : ''}.`);
+  if (person.guest) {
+    // All guests together can only fill part of the review queue, so new accounts cannot bury it.
+    const { rows: [{ n }] } = await client.query(`select count(*)::int as n from submissions s join people p on p.github_id = s.owner where p.guest and s.status = 'submitted'`);
+    if (n >= GUEST.queue) throw new Refused(429, 'Too many guest effects are waiting for review right now. Please try again later, or sign in with GitHub.');
+  }
   // Only the latest answer about an effect is kept, so old copies cannot pile up.
   await client.query(`delete from submissions where id = $1 and owner = $2 and status = 'rejected'`, [id, person.githubId]);
   const { rows } = await client.query('insert into submissions (id, owner, manifest, glsl) values ($1, $2, $3, $4) returning number', [id, person.githubId, JSON.stringify(m), d.glsl]);
@@ -159,7 +169,7 @@ export async function withdraw(person, number) {
 }
 
 export const queue = () => query(
-  `select s.number, s.id, s.manifest, s.glsl, s.created_at, p.username, p.github_id,
+  `select s.number, s.id, s.manifest, s.glsl, s.created_at, p.username, p.github_id, coalesce(p.guest, false) as guest,
      (select source from versions v where v.id = s.id and listed) as published_source
    from submissions s left join people p on p.github_id = s.owner where status = 'submitted' order by number`);
 
@@ -186,6 +196,46 @@ export const reject = (number, note) => tx(async client => {
 
 export const discover = () => query(
   `select v.id, v.version, v.entry, p.username as author from versions v left join people p on p.github_id = v.owner where listed order by v.manifest->>'title'`);
+// ---------------------------------------------------------------- searching
+
+const BUILT_IN = JSON.stringify(library.builtIn.map(e => ({ id: e.manifest.id, title: e.manifest.title, category: e.manifest.category, version: e.manifest.version ?? 1 })));
+const ORDER = {
+  popular: 'likes desc, lower(e.title), e.id',
+  newest: 'e.published_at desc nulls last, lower(e.title), e.id',
+  name: 'lower(e.title), e.id',
+};
+export const SORTS = Object.keys(ORDER);
+
+/**
+ * Every effect people can see, the app's own and the published ones, searched and sorted by the database.
+ * An effect of the app that was updated online is listed once, as the online version.
+ */
+export async function search({ q = '', category = '', sort = 'popular', limit = 24, offset = 0, id = '' } = {}) {
+  if (!SORTS.includes(sort)) throw new Refused(400, `Sort by one of: ${SORTS.join(', ')}.`);
+  if (category && !CATEGORIES.includes(category)) throw new Refused(400, `Pick one of these categories: ${CATEGORIES.join(', ')}.`);
+  if (typeof q !== 'string' || q.length > 60 || q.includes('\0') || !q.isWellFormed()) throw new Refused(400, 'The search needs at most 60 characters.');
+  if (!Number.isInteger(limit) || limit < 1 || limit > 48 || !Number.isInteger(offset) || offset < 0 || offset > 10_000) throw new Refused(400, 'That page does not exist.');
+  const words = q.trim(), like = words ? '%' + words.replace(/[\\%_]/g, c => '\\' + c) + '%' : '';
+  const rows = await query(
+    `with b as (select * from json_to_recordset($1::json) as x(id text, title text, category text, version int)),
+     o as (select v.id, v.manifest->>'title' as title, v.manifest->>'category' as category, v.version, '/' || (v.entry->>'thumb') as thumb,
+             nullif(p.username, '') as author, coalesce(p.guest, false) as guest, v.published_at, false as built_in
+           from versions v left join people p on p.github_id = v.owner where v.listed),
+     e as (select * from o union all
+           select b.id, b.title, b.category, b.version, '/app/' || b.id || '.jpg', null, false, null::timestamptz, true
+           from b where not exists (select 1 from o where o.id = b.id)),
+     l as (select id, count(*)::int as n from likes group by id)
+     select e.id, e.title, e.category, e.version, e.thumb, e.author, e.guest, e.published_at, e.built_in, coalesce(l.n, 0) as likes,
+       count(*) over ()::int as total
+     from e left join l using (id)
+     where ($2 = '' or e.title ilike $2 or e.author ilike $2 or e.id ilike $2)
+       and ($3 = '' or e.category = $3) and ($6 = '' or e.id = $6)
+     order by ${ORDER[sort]} limit $4 offset $5`,
+    [BUILT_IN, like, category, limit, offset, id]);
+  const total = rows[0]?.total ?? 0;
+  return { items: rows.map(({ total: _, ...r }) => r), total, next: offset + rows.length < total ? offset + rows.length : null };
+}
+
 export const source = async id => (await query('select manifest, source as glsl from versions where id = $1 and listed', [id]))[0];
 export const signedList = async () => (await query('select text, signature from list where seq > 0'))[0];
 /** An older version still downloads while the effect is published: a phone may hold a list from a moment ago. */

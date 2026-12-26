@@ -20,7 +20,7 @@ function staticFile(url) {
   let file = null;
   if (u === '/') file = path.join(STUDIO, 'index.html');
   else if (u === '/shared/assemble.mjs') file = path.join(ROOT, 'tools/effects/assemble.mjs');
-  else if (u === '/player.js') file = path.join(ROOT, 'web/public/player.js');   // the same player the online Studio uses
+  else if (u === '/player.js') file = path.join(ROOT, 'web/src/lib/player.js');   // the same player the online Studio uses
   else if (u.startsWith('/textures/')) file = path.join(ROOT, 'shared/textures', path.basename(u));
   else if (/^\/[\w.-]+$/.test(u)) file = path.join(STUDIO, u.slice(1));
   return file && fs.existsSync(file) && fs.statSync(file).isFile() ? file : null;

@@ -2,9 +2,9 @@ name: Effects
 
 on:
   push:
-    paths: ['effects/**', 'tools/effects/**', 'tools/effect-studio/**', 'web/public/player.js', 'macos/Sources/GeneratedEffects.swift', 'android/app/src/main/assets/effects.glsl', 'android/app/src/main/assets/engine_head.glsl', 'android/app/src/main/assets/engine_main.glsl', 'android/app/src/main/java/com/farih/chargealarm/ScreenEffects.kt']
+    paths: ['effects/**', 'tools/effects/**', 'tools/effect-studio/**', 'web/src/lib/player.js', 'macos/Sources/GeneratedEffects.swift', 'android/app/src/main/assets/effects.glsl', 'android/app/src/main/assets/engine_head.glsl', 'android/app/src/main/assets/engine_main.glsl', 'android/app/src/main/java/com/farih/chargealarm/ScreenEffects.kt']
   pull_request:
-    paths: ['effects/**', 'tools/effects/**', 'tools/effect-studio/**', 'web/public/player.js']
+    paths: ['effects/**', 'tools/effects/**', 'tools/effect-studio/**', 'web/src/lib/player.js']
 
 jobs:
   check:

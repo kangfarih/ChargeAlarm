@@ -10,6 +10,7 @@
 html { scroll-padding-top: 88px; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+#root { display: contents; }
 body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: var(--room); color: var(--ink); font: 16px/1.5 ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 a { color: var(--mint); }
 h1 { margin: 0 0 12px; font-size: clamp(1.6rem, 3.2vw, 2.2rem); font-weight: 700; letter-spacing: -.015em; line-height: 1.15; text-wrap: balance; }
@@ -138,8 +139,8 @@ dialog h2 { font-size: 1.3rem; }
 
 /* With room for it, Create is one screen: the list and the editor scroll on their own, the preview stays put. */
 @media (min-width: 1081px) and (min-height: 620px) {
-  body:has(> .studio) { height: 100dvh; min-height: 0; }
-  body:has(> .studio) footer { padding: 8px var(--gap); }
+  body:has(.studio) { height: 100dvh; min-height: 0; }
+  body:has(.studio) footer { padding: 8px var(--gap); }
   .studio { grid-template-columns: 240px minmax(240px, 300px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); align-items: stretch; min-height: 0; padding-bottom: 8px; }
   .studio > * { min-height: 0; }
   .studio aside { display: flex; flex-direction: column; align-items: stretch; }
@@ -182,3 +183,67 @@ dialog h2 { font-size: 1.3rem; }
   .param { grid-template-columns: 1fr 84px; } .param > span { grid-column: 1 / -1; }
 }
 @media (prefers-reduced-motion: reduce) { :root { transition: none; } }
+
+/* ---------------------------------------------------------------- the app shell */
+
+/* Before the app starts: the page shows this at once, and offers a reload if it takes long. */
+.boot { flex: 1; display: grid; place-content: center; justify-items: center; gap: 4px; padding: 48px var(--gap); text-align: center; color: var(--soft); }
+.boot img { border-radius: 16px; animation: breathe 1.6s ease-in-out infinite; }
+.boot-slow { opacity: 0; animation: appear .3s 8s forwards; }
+@keyframes appear { to { opacity: 1; } }
+@keyframes breathe { 50% { opacity: .45; transform: scale(.94); } }
+
+.spinner { display: inline-block; width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--mint); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
+.state { display: grid; justify-items: start; gap: 4px; padding: 32px 0; }
+.state p { margin: 0; }
+.state .spinner + p { color: var(--soft); }
+.state.failed button { margin-top: 12px; }
+.state h1 { margin-bottom: 4px; }
+
+.skeleton-text { display: inline-block; width: 96px; height: 18px; border-radius: 6px; background: var(--panel); }
+.skeleton > span:first-child { display: block; aspect-ratio: 3 / 5; border-radius: 20px; }
+.skeleton .line { display: block; height: 16px; width: 70%; margin-top: 12px; border-radius: 6px; }
+.skeleton > span, .skeleton-text, .screen-wait { background: linear-gradient(100deg, var(--panel) 30%, var(--raised) 50%, var(--panel) 70%); background-size: 300% 100%; animation: shimmer 1.4s linear infinite; }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.screen-wait { position: absolute; inset: 0; opacity: .35; }
+.screen.placeholder { background: var(--panel); }
+.screen .layer { position: absolute; inset: 0; }
+
+.tag { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 999px; background: var(--raised); color: var(--soft); font-size: .75rem; font-weight: 600; line-height: 1.6; vertical-align: 1px; }
+.note { background: var(--panel); border-left: 3px solid var(--mint); border-radius: 10px; padding: 10px 12px; }
+.row.end { justify-content: flex-end; margin-top: 8px; }
+button.small, .button.small { min-height: 36px; padding: 6px 12px; font-size: .875rem; }
+.button.quiet { background: none; color: var(--soft); font-weight: 500; }
+
+/* Discover: search, sort, categories, and a list that grows as you scroll. */
+.browse { min-width: 0; }
+.bar .button { flex: none; }
+.tools { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-bottom: 12px; }
+.tools .search { flex: 1 1 260px; position: relative; }
+.tools .search input { width: 100%; padding-left: 40px; min-height: 46px; border-radius: 14px; background: var(--panel); border-color: var(--line); }
+.tools .search::before { content: ''; position: absolute; left: 14px; top: 50%; width: 12px; height: 12px; border: 2px solid var(--soft); border-radius: 50%; transform: translateY(-60%); pointer-events: none; }
+.tools .search::after { content: ''; position: absolute; left: 26px; top: 58%; width: 7px; height: 2px; background: var(--soft); transform: rotate(45deg); pointer-events: none; }
+.tools .search input:focus { border-color: var(--mint); outline: 0; }
+.tools .sort { display: flex; align-items: center; gap: 8px; }
+.tools .sort select { min-height: 46px; border-radius: 14px; background: var(--panel); border-color: var(--line); }
+.count { min-height: 1.5em; margin: 8px 0 16px; }
+.grid.dimmed { opacity: .55; transition: opacity .2s; }
+.card .by { display: block; padding: 0 4px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card img { transition: transform .2s ease, box-shadow .2s ease; }
+.card:hover img { transform: translateY(-3px); box-shadow: 0 12px 30px -12px var(--mint); }
+.more { display: grid; justify-items: center; padding: 24px 0 8px; min-height: 24px; }
+.screen-controls { margin-top: 12px; }
+.stage .info .row { gap: 12px; }
+
+/* Create, before signing in. */
+.welcome-page { max-width: 880px; }
+.ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; margin-top: 24px; }
+.ways .panel { display: grid; gap: 4px; align-content: start; justify-items: start; }
+.ways .panel p { margin-bottom: 12px; }
+.studio aside .note { margin: 0 0 16px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .boot img, .spinner, .skeleton > span, .skeleton-text, .screen-wait { animation: none; }
+  .card img { transition: none; } .card:hover img { transform: none; }
+}

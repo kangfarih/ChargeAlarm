@@ -1,9 +1,11 @@
 # Battery Alarm Effects Studio, the website
 
-https://battery-alarm-effects-studio.vercel.app: anyone can discover effects, people who sign in with GitHub can make
-and submit them, and the admin approves and publishes. The Android app downloads what is published.
+https://battery-alarm-effects-studio.vercel.app: anyone can discover effects, people who sign in with GitHub or continue
+as a guest can make and submit them, and the admin approves and publishes. The Android app downloads what is published.
 
-- `public/` pages, `lib/` the server, `api/index.mjs` the one Vercel Function, `schema.sql` the tables (Postgres).
+- `index.html` and `src/` the pages: one app built with Vite, React, React Router and TanStack Query. `src/lib/player.js`
+  is the WebGL2 player, shared with the Effect Studio in `tools/effect-studio`.
+- `static/` files copied as they are. `lib/` the server, `api/index.mjs` the one Vercel Function, `schema.sql` the tables (Postgres).
 - `lib/routes.mjs` lists every address and who may use it. The role is required for each one.
 - The shader code is shared with the apps: `shared` links to `tools/effects`.
 
@@ -22,11 +24,38 @@ node web/dev.mjs
 To publish effects that are in `effects/fx/`, name them after the admin: `node web/import.mjs admin blackhole lava` copies
 them into the admin's drafts, and leaves a draft that is already there alone.
 
-Open http://127.0.0.1:5180/dev/sign-in?as=1 for the admin; any other number is another person.
+Open http://127.0.0.1:5180/dev/sign-in?as=1 for the admin; any other number is another person. Continue as guest works
+locally too. Changes to `src/` show at once. `node web/build.mjs && node web/dev.mjs --built` serves the packed site with
+its real security headers, the way Vercel does. `npx tsc -p web` checks the types.
+
+## How the pages load
+
+- `index.html` shows a loading screen before any script runs, and a reload link if the app has not started after 8 seconds.
+- Every call to the server gives up after 15 seconds (`src/lib/api.ts`), and the database after 10 seconds to connect and
+  20 to answer (`lib/db.mjs`), so a sleeping database shows an error with Try again instead of a page that waits.
+- After a deploy, an open tab may ask for code files of the old build, which are gone. `src/lib/fresh.ts` then reloads
+  once to get the new build. Files in `assets/` keep for a year, because their names change with their content;
+  `index.html` is checked every time.
+
+## Guests
+
+`POST /api/auth/guest` starts an account without GitHub: a negative number, a name like `guest-a1b2c3`, a cookie for 180
+days. One connection may start 3 a day (kept as a scrambled address for a day). A guest may have 10 drafts and 2 waiting
+for review, and all guests together 30 waiting. When a guest signs in with GitHub in the same browser, their effects move
+to the GitHub account, unless the guest was blocked. Everything else, terms and review included, is the same as for
+GitHub accounts.
+
+## Searching
+
+`GET /api/effects?q=&category=&sort=popular|newest|name&limit=24&offset=0` lists the app's own effects and the published
+ones together, searched and sorted by the database, and answers `{ items, total, next }`. `GET /api/effects/<id>` is one.
 A debug build of the app uses it with `-PcatalogUrl=http://10.0.2.2:5180` (the emulator's address for your computer).
 The app refuses a list signed with a throwaway key, unless you temporarily put its public key in `Catalog.kt`.
 
 ## Put it online
+
+When `schema.sql` changed, update the database first, with the production `DATABASE_URL`: `node web/import.mjs <admin's
+GitHub name>`. It only adds what is missing. The server of this version needs the `guest` and `published_at` columns.
 
 ```bash
 node web/build.mjs

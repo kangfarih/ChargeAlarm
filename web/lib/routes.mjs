@@ -38,6 +38,18 @@ route('GET', `/fx/${NAME}-${NUMBER}\\.glsl`, 'anyone', async ({ params: [id, v] 
 route('GET', `/thumb/${NAME}-${NUMBER}\\.jpg`, 'anyone', async ({ params: [id, v] }) => download(await store.file('picture', id, v), 'image/jpeg', FILE));
 
 route('GET', '/api/discover', 'anyone', async () => json(await store.discover(), 200, CACHED));
+// Searching and paging. A minute late is fine; publishing empties it at once.
+const LISTED = { ...BRIEFLY, 'Vercel-Cache-Tag': 'published' };
+const whole = (value, otherwise) => (value === null || value === '' ? otherwise : /^[0-9]{1,6}$/.test(value) ? Number(value) : NaN);
+route('GET', '/api/effects', 'anyone', async ({ request }) => {
+  const p = new URL(request.url).searchParams;
+  return json(await store.search({ q: p.get('q') ?? '', category: p.get('category') ?? '', sort: p.get('sort') || 'popular', limit: whole(p.get('limit'), 24), offset: whole(p.get('offset'), 0) }), 200, LISTED);
+});
+route('GET', `/api/effects/${NAME}`, 'anyone', async ({ params: [id] }) => {
+  const [found] = (await store.search({ id, limit: 1 })).items;
+  if (!found) throw new Refused(404, 'That effect is not published.');
+  return json(found, 200, LISTED);
+});
 route('GET', `/api/effects/${NAME}/source`, 'anyone', async ({ params: [id] }) => {
   const s = await store.source(id);
   if (!s) throw new Refused(404, 'That effect is not published.');
@@ -49,6 +61,7 @@ route('POST', '/api/likes', 'anyone', async ({ request, body }) => json(await se
 
 route('GET', '/api/auth/start', 'anyone', ({ request }) => auth.start(request));
 route('GET', '/api/auth/callback', 'anyone', ({ request }) => auth.callback(request));
+route('POST', '/api/auth/guest', 'anyone', ({ request }) => auth.guest(request, request.headers.get('x-real-ip') ?? ''));
 route('POST', '/api/auth/signout', 'anyone', () => auth.signOut());
 route('GET', '/api/me', 'anyone', ({ person }) => json(person));
 

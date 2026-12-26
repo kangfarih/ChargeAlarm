@@ -39,7 +39,7 @@ function Header() {
     <header id="top">
       <Link className="brand" to="/"><img src="/icon.svg" alt="" width={36} height={36} /><span>Battery Alarm <span>Effects Studio</span></span></Link>
       <nav aria-label="Pages">
-        <NavLink to="/" end>Discover</NavLink>
+        <NavLink to="/" end>Explore</NavLink>
         <NavLink to="/studio">Create</NavLink>
         {me.data?.admin && <NavLink to="/admin">Review</NavLink>}
       </nav>

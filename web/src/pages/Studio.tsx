@@ -3,6 +3,7 @@ import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { paramsOf } from '../../shared/assemble.mjs';
 import { CATEGORIES, checkManifest, checkOnline, idFromTitle } from '../../shared/rules.mjs';
+import { Card, Chips, counted, Frame, matches, Menu, PageHead, Tools, useFilters, useTyped } from '../components/Browse';
 import { Choice, Face, Failed, Loading } from '../components/bits';
 import { useAsk } from '../components/Dialog';
 import { api, type BuiltIn, type Library, type Manifest, type Me } from '../lib/api';
@@ -11,6 +12,7 @@ import { light } from '../lib/glow';
 import { createPlayer, type Player } from '../lib/player.js';
 import { signInHref, useLibrary, useMe } from '../lib/queries';
 import { useGuest } from '../lib/useGuest';
+import { useWide } from '../lib/useWide';
 
 interface Draft {
   id: string; manifest: Manifest; glsl: string; revision: number | null; published: number | null;
@@ -88,6 +90,10 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
   mine.current ??= [...first, ...(me.admin ? library.builtIn.filter(e => !first.some(d => d.id === e.manifest.id)).map(original) : [])];
   const drafts = mine.current;
   const [cur, setCur] = useState<Draft | null>(null);
+  const [editing, setEditing] = useState(false);
+  const wide = useWide();
+  const [filters, change] = useFilters({ q: '', status: 'all', category: '', sort: 'edited' }, { status: STATUSES.map(([v]) => v), category: ['', ...CATEGORIES], sort: ['edited', 'name'] });
+  const [typed, setTyped] = useTyped(filters.q, v => change({ q: v }), 150);
   const saved = useRef('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<[string, boolean]>(['', false]);
@@ -209,7 +215,7 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
       if (d.revision) await api('DELETE', '/api/drafts/' + d.id);
       const base = me.admin && library.builtIn.find(e => e.manifest.id === d.id);
       mine.current = mine.current!.flatMap(x => (x !== d ? [x] : base ? [original(base)] : []));
-      saved.current = ''; player.current?.clear(); light(null); setCur(null);
+      saved.current = ''; player.current?.clear(); light(null); setCur(null); setEditing(false);
     });
   };
 
@@ -223,7 +229,6 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
     saved.current = d.revision || d.untouched ? text(d) : '';
     if (player.current) for (const k of Object.keys(player.current.values)) delete player.current.values[k];
     setCur(d); say(''); build(d); light(d.manifest.glow);
-    if (matchMedia('(max-width: 700px)').matches) requestAnimationFrame(() => document.querySelector('.studio .preview')?.scrollIntoView());
     return true;
   }
 
@@ -244,87 +249,111 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
       manifest: { id, title, textures: [], category: 'Magic', dimCenter: false, glow: [0.2, 0.6, 1], params: [{ name: 'amount', label: 'Amount', min: 0, max: 1.5, default: 1, step: 0.01 }] },
       glsl: `vec4 ${id}() {\n    vec2 uv = vUv;                       // 0,0 is the top left of the screen\n    float pulse = 0.6 + 0.4 * sin(uTime * 3.0);\n    float glow = smoothstep(0.45, 1.1, edge(uv)) * pulse * p_amount;\n    vec3 col = vec3(0.2, 0.6, 1.0);\n    if (uLive > 0.5) {\n        // Alarm screen: change the picture behind.\n        return liveOut(mix(scr(uv), col, sat(glow)), 1.0);\n    }\n    // Over other apps: paint on top, see-through where the second value is 0.\n    return paint(col, glow);\n}\n` };
     mine.current!.unshift(d);
-    if (!(await pick(d))) mine.current = mine.current!.filter(x => x !== d);
+    if (!(await pick(d))) mine.current = mine.current!.filter(x => x !== d); else edit();
     render();
   }
 
   const changed = () => render();
   const s = cur?.submission, waits = s?.status === 'submitted', state = cur ? about(cur) : '';
-  const btn = (label: string, onClick: () => void, main?: boolean, off?: boolean) =>
-    <button type="button" key={label} className={main ? 'main' : ''} disabled={busy || !!off} onClick={onClick}>{label}</button>;
+  const btn = (label: string, onClick: () => void, main?: boolean, off?: boolean, quiet?: boolean) =>
+    <button type="button" key={label} className={main ? 'main' : quiet ? 'quiet' : ''} disabled={busy || !!off} onClick={onClick}>{label}</button>;
+
+  const edit = () => { setEditing(true); scrollTo({ top: 0 }); };
+  // With room for the phone, it plays the first effect at once, so the page never opens on an empty screen.
+  useEffect(() => { if (wide && !cur && drafts.length) pick(drafts[0]); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // On a phone there is no room for the phone beside the list, so picking an effect opens it.
+  const open = async (d: Draft) => { if (d === cur || (await pick(d))) { if (!wide) edit(); } };
+  const statusOf = (d: Draft): Status => d.untouched && !d.revision ? 'app'
+    : d.submission?.status === 'submitted' ? 'waiting' : d.submission?.status === 'rejected' ? 'changes' : d.published ? 'published' : 'draft';
+  const shown = drafts.filter(d => (filters.status === 'all' || statusOf(d) === filters.status) && (!filters.category || d.manifest.category === filters.category) && matches(filters.q, d.manifest.title, d.id));
+  if (filters.sort === 'name') shown.sort((x, y) => (x.manifest.title || x.id).localeCompare(y.manifest.title || y.id));
+  const counts = Object.fromEntries(STATUSES.map(([v]) => [v, v === 'all' ? drafts.length : drafts.filter(d => statusOf(d) === v).length]));
+  const chips = STATUSES.filter(([v]) => v !== 'app' || counts.app).map(([value, text]) => ({ value, text, count: counts[value] }));
+
+  const stage = <>
+    <div className="screen">
+      <canvas ref={other} width={360} height={780} hidden={!!live} />
+      <div ref={host} className="layer" />
+      {!!live && cur && <Face dim={cur.manifest.dimCenter} low={low === 1} />}
+      {!cur && <div className="empty-screen soft small">Pick an effect to see it here.</div>}
+    </div>
+    {noWebGL && <p className="bad small">The preview needs WebGL2, which this browser does not have.</p>}
+    {cur && !editing && (
+      <div className="info">
+        <div className="title"><h2>{cur.manifest.title || cur.id}</h2></div>
+        <p className="soft small">{state} · {cur.manifest.category}</p>
+        <div className="row"><button type="button" className="main" onClick={edit}>Open in editor</button>{!(cur.untouched && !cur.revision) && <button type="button" className="quiet" onClick={remove}>Delete</button>}</div>
+      </div>
+    )}
+    {cur && editing && <div className="controls">
+      <Choice label="Alarm" options={[[0, 'Charged'], [1, 'Low battery']]} value={low} onPick={setLow} />
+      <Choice label="Where it plays" options={[[1, 'Alarm screen'], [0, 'Over other apps']]} value={live} onPick={setLive} />
+      <button type="button" onClick={() => { if (loop.current) { loop.current.playing = !loop.current.playing; setPlaying(loop.current.playing); } }}>{playing ? 'Pause' : 'Play'}</button>
+    </div>}
+  </>;
+
+  // One frame for both, so the phone and its player stay in place when the editor opens.
+  const editor = cur && editing && <>
+      <PageHead back={{ label: 'Your effects', onClick: () => setEditing(false) }} title={cur.manifest.title || cur.id}
+        lead={<>{state}{dirty() && state !== 'Not saved yet' ? ', with unsaved changes' : ''}
+          {waits && cur.published ? `. Version ${cur.published} stays published meanwhile.` : ''}
+          {s?.status === 'rejected' && <><br />The admin wrote: {s.note}</>}</>}>
+        {btn('Save', () => act('Saved.', save), !me.admin && waits, !dirty() && !!(cur.revision || cur.untouched))}
+        {me.admin ? btn('Publish', publish, true, !result.ok || lostPreview)
+          : waits ? btn('Withdraw', withdraw)
+          : btn('Submit for review', submit, true, !result.ok || lostPreview)}
+        {me.admin && cur.published && btn('Unpublish', unpublish)}
+        {!(cur.untouched && !cur.revision) && btn('Delete', remove, false, false, true)}
+      </PageHead>
+      <p className={'small message' + (message[1] ? ' bad' : '')} aria-live="polite">{message[0]}</p>
+      <Chips label="What to edit" value={String(part)} onPick={v => setPart(Number(v))} options={[{ value: String(CODE), text: 'Code' }, { value: String(PARAMS), text: 'Parameters' }, { value: String(SETTINGS), text: 'Settings' }]} />
+      <pre className={'code out' + (result.ok ? ' soft' : ' bad')} aria-live="polite">{result.text}</pre>
+      {part === CODE && <CodeEditor key={cur.id} draft={cur} bad={result.bad} onChange={() => { setResult(r => ({ ...r, bad: [] })); clearTimeout(timer.current); timer.current = setTimeout(() => build(), 350); changed(); }} />}
+      {part === PARAMS && <div className="panel"><Params key={cur.id} draft={cur} player={player.current} onChange={() => { build(); changed(); }} /></div>}
+      {part === SETTINGS && <div className="panel"><Settings key={cur.id} draft={cur} library={library} onChange={rebuild => { if (rebuild) build(); changed(); }} /></div>}
+  </>;
 
   return (
-    <main id="main" className="studio">
-      <aside>
-        {me.guest && (
-          <p className="note small">You are a guest. Your effects are kept for this browser. <a href={signInHref('/studio')}>Sign in with GitHub</a> to keep them anywhere: they come with you.</p>
-        )}
+    <Frame stage={stage} stageLabel="Preview" keepStage={!!editor} className={'studio' + (editor ? ' editing' : '')}>
+      {editor || <>
+      <PageHead title="Your effects" lead={drafts.length ? 'Drafts, and what you sent for review. Pick one to see it on the phone.' : 'Start from scratch, or build on one of the app\u2019s effects.'}>
         <button type="button" className="main" onClick={() => create()}>New effect</button>
-        {drafts.length > 0 && <h2>Your effects</h2>}
-        <ul className="list">
-          {drafts.map(d => (
-            <li key={d.id}>
-              <button type="button" onClick={() => pick(d)} aria-current={d === cur ? 'true' : undefined}>
-                <img alt="" src={pictures[d.id]} />
-                <span><span>{d.manifest.title || d.id}</span><small>{about(d)}</small></span>
-              </button>
-            </li>
-          ))}
-        </ul>
-        <Forget />
-      </aside>
-
-      {!cur && (
-        <section className="welcome">
-          <h1>Create an effect</h1>
-          <p className="soft">Start from scratch with New effect, or build on one of these.</p>
-          <ul className="grid">{library.builtIn.map(e => (
-            <li key={e.manifest.id}><button type="button" className="card" onClick={() => create(e.manifest.id)}><img src={`/app/${e.manifest.id}.jpg`} alt="" loading="lazy" /><span className="name">{e.manifest.title}</span></button></li>
-          ))}</ul>
-        </section>
-      )}
-
-      <section className="preview" aria-label="Preview" hidden={!cur}>
-        <div className="screen">
-          <canvas ref={other} width={360} height={780} hidden={!!live} />
-          <div ref={host} className="layer" />
-          {!!live && <Face dim={cur?.manifest.dimCenter} low={low === 1} />}
-        </div>
-        {noWebGL && <p className="bad small">The preview needs WebGL2, which this browser does not have.</p>}
-        <Choice label="Alarm" options={[[0, 'Charged'], [1, 'Low battery']]} value={low} onPick={setLow} />
-        <Choice label="Where it plays" options={[[1, 'Alarm screen'], [0, 'Over other apps']]} value={live} onPick={setLive} />
-        <button type="button" onClick={() => { if (loop.current) { loop.current.playing = !loop.current.playing; setPlaying(loop.current.playing); } }}>{playing ? 'Pause' : 'Play'}</button>
-      </section>
-
-      {cur && (
-        <section className="work">
-          <div className="head">
-            <div>
-              <h1>{cur.manifest.title || cur.id}</h1>
-              <p className="small">{state}{dirty() && state !== 'Not saved yet' ? ', with unsaved changes' : ''}
-                {waits && cur.published ? `. Version ${cur.published} stays published meanwhile.` : ''}
-                {s?.status === 'rejected' && <><br />The admin wrote: {s.note}</>}</p>
-            </div>
-            <div className="row">
-              {btn('Save', () => act('Saved.', save), !me.admin && waits, !dirty() && !!(cur.revision || cur.untouched))}
-              {me.admin ? btn('Publish', publish, true, !result.ok || lostPreview)
-                : waits ? btn('Withdraw', withdraw)
-                : btn('Submit for review', submit, true, !result.ok || lostPreview)}
-              {me.admin && cur.published && btn('Unpublish', unpublish)}
-              {!(cur.untouched && !cur.revision) && btn('Delete', remove)}
-            </div>
-          </div>
-          <p className={'small' + (message[1] ? ' bad' : '')} aria-live="polite">{message[0]}</p>
-          <Choice label="What to edit" options={[[CODE, 'Code'], [PARAMS, 'Parameters'], [SETTINGS, 'Settings']]} value={part} onPick={setPart} />
-          <pre className={'code out' + (result.ok ? ' soft' : ' bad')} aria-live="polite">{result.text}</pre>
-          {part === CODE && <CodeEditor key={cur.id} draft={cur} bad={result.bad} onChange={() => { setResult(r => ({ ...r, bad: [] })); clearTimeout(timer.current); timer.current = setTimeout(() => build(), 350); changed(); }} />}
-          {part === PARAMS && <div className="panel"><Params key={cur.id} draft={cur} player={player.current} onChange={() => { build(); changed(); }} /></div>}
-          {part === SETTINGS && <div className="panel"><Settings key={cur.id} draft={cur} library={library} onChange={rebuild => { if (rebuild) build(); changed(); }} /></div>}
-        </section>
-      )}
-    </main>
+      </PageHead>
+      {me.guest && <p className="note small">You are a guest. Your effects are kept for this browser. <a href={signInHref('/studio')}>Sign in with GitHub</a> to keep them anywhere: they come with you.</p>}
+      {drafts.length > 0 && <>
+        <Tools label="Search your effects" placeholder="Search your effects by name" value={typed} onChange={setTyped}>
+          <Menu label="Category" value={filters.category} options={[['', 'All'], ...CATEGORIES.map(c => [c, c] as const)]} onPick={v => change({ category: v })} />
+          <Menu label="Sort" value={filters.sort} options={[['edited', 'Last edited'], ['name', 'A to Z']] as const} onPick={v => change({ sort: v })} />
+        </Tools>
+        <Chips label="Status" value={filters.status} options={chips} onPick={v => change({ status: v })} />
+        <p className="soft small count" aria-live="polite">{counted(shown.length, 'effect', 'effects', filters.q.trim())}</p>
+        {shown.length ? <ul className="grid">
+            {shown.map(d => {
+              const st = statusOf(d);
+              return <li key={d.id}><Card img={pictures[d.id]} tint={d.manifest.glow} title={d.manifest.title || d.id} sub={d.manifest.category} current={d === cur}
+                badge={{ text: STATUSES.find(([v]) => v === st)![2], tone: st }} onClick={() => open(d)} /></li>;
+            })}
+          </ul>
+          : <div className="state"><p><strong>None of your effects match.</strong></p><button type="button" onClick={() => change({ q: '', status: 'all', category: '' })}>Show all your effects</button></div>}
+      </>}
+      {!drafts.length && <>
+        <h2 className="section">Start from one of the app’s effects</h2>
+        <ul className="grid">{library.builtIn.map(e => (
+          <li key={e.manifest.id}><Card img={`/app/${e.manifest.id}.jpg`} title={e.manifest.title} sub={e.manifest.category} onClick={() => create(e.manifest.id)} /></li>
+        ))}</ul>
+      </>}
+      <div className="more"><Forget /></div>
+      </>}
+    </Frame>
   );
 }
+
+type Status = 'all' | 'draft' | 'waiting' | 'published' | 'changes' | 'app';
+/** The filters, and the short word on each card. */
+const STATUSES: [Status, string, string][] = [
+  ['all', 'All', ''], ['draft', 'Drafts', 'Draft'], ['waiting', 'Waiting for review', 'Waiting'], ['published', 'Published', 'Published'],
+  ['changes', 'Changes asked', 'Changes asked'], ['app', 'In the app', 'In the app'],
+];
 
 function CodeEditor({ draft, bad, onChange }: { draft: Draft; bad: number[]; onChange: () => void }) {
   const gutter = useRef<HTMLPreElement>(null), code = useRef<HTMLTextAreaElement>(null);

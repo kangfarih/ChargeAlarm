@@ -17,7 +17,7 @@ export function Terms() {
         <li>Every effect is reviewed before it is published. It can be turned down or taken down later, and an account that breaks these terms can be blocked.</li>
         <li>If someone publishes an effect and it is later taken down, people who installed it keep it.</li>
       </ul>
-      <p>To report an effect, open it under <Link to="/">Discover</Link> and press Report.</p>
+      <p>To report an effect, open it under <Link to="/">Explore</Link> and press Report.</p>
     </main>
   );
 }
@@ -54,7 +54,7 @@ export function NotFound() {
     <main id="main" className="text">
       <h1>There is no page here</h1>
       <p className="soft">The address may be old or mistyped.</p>
-      <Link className="button main" to="/">Discover effects</Link>
+      <Link className="button main" to="/">Explore effects</Link>
     </main>
   );
 }

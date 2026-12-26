@@ -195,7 +195,8 @@ export const reject = (number, note) => tx(async client => {
 // ---------------------------------------------------------------- what everyone can read
 
 export const discover = () => query(
-  `select v.id, v.version, v.entry, p.username as author from versions v left join people p on p.github_id = v.owner where listed order by v.manifest->>'title'`);
+  `select v.id, v.version, v.entry, p.username as author, coalesce(p.guest, false) as guest, v.published_at
+   from versions v left join people p on p.github_id = v.owner where listed order by v.manifest->>'title'`);
 // ---------------------------------------------------------------- searching
 
 const BUILT_IN = JSON.stringify(library.builtIn.map(e => ({ id: e.manifest.id, title: e.manifest.title, category: e.manifest.category, version: e.manifest.version ?? 1 })));

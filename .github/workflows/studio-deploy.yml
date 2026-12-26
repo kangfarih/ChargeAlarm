@@ -1,0 +1,109 @@
+name: Studio deploy
+
+# Deploys the Battery Alarm Effects Studio (web/) to Vercel production when a merge to main touches it.
+# The Vercel project stays disconnected from GitHub; this workflow uploads web/dist the same way as
+# `cd web/dist && vercel deploy --prod` on a computer. Setup: docs/releases.md
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - 'tools/effects/**'
+      - 'effects/**'
+      - 'shared/textures/**'
+      - 'android/app/src/main/assets/thumbs/**'
+      - '.github/workflows/studio-deploy.yml'
+  workflow_dispatch:
+    inputs:
+      migrate:
+        description: Update the database from web/schema.sql first
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One deploy at a time, and never cut one off halfway.
+concurrency:
+  group: studio-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: studio-production
+      url: https://battery-alarm-effects-studio.vercel.app
+    env:
+      VERCEL_ORG_ID: team_wy7sBFBl7MOMJoCQ1zRHuvqN
+      VERCEL_PROJECT_ID: prj_fyaLhzQM7hCEIKoiWbpmNCR4NxVG
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # to see whether web/schema.sql changed in this push
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Check the secrets
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: test -n "$VERCEL_TOKEN" || { echo "Secret VERCEL_TOKEN is missing (see docs/releases.md)"; exit 1; }
+
+      - name: Install the site's packages
+        working-directory: web
+        run: npm ci --no-audit --no-fund
+      - name: Check the types
+        working-directory: web
+        run: npx tsc -p .
+
+      - name: Did the database tables change?
+        id: schema
+        env:
+          BEFORE: ${{ github.event.before }}
+          MIGRATE: ${{ inputs.migrate }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            changed="$MIGRATE"
+          elif [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ] || ! git cat-file -e "$BEFORE" 2>/dev/null; then
+            changed=true    # no earlier commit to compare with, so play safe
+          elif git diff --quiet "$BEFORE" "$GITHUB_SHA" -- web/schema.sql; then
+            changed=false
+          else
+            changed=true
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          echo "web/schema.sql needs to be applied: $changed"
+
+      # The server of a new version may need new columns, so the tables are updated before the deploy.
+      # schema.sql only adds what is missing, so running it again does no harm.
+      - name: Update the database
+        if: steps.schema.outputs.changed == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ADMIN_GITHUB_ID: ${{ vars.ADMIN_GITHUB_ID }}
+          ADMIN_GITHUB_NAME: ${{ vars.ADMIN_GITHUB_NAME }}
+        run: |
+          if [ -z "$DATABASE_URL" ] || [ -z "$ADMIN_GITHUB_ID" ] || [ -z "$ADMIN_GITHUB_NAME" ]; then
+            echo "web/schema.sql changed, but DATABASE_URL, ADMIN_GITHUB_ID or ADMIN_GITHUB_NAME is not set, so nothing was deployed."
+            echo "Either add them (docs/releases.md), or run node web/import.mjs <name> on your computer and then"
+            echo "run this workflow by hand (Actions > Studio deploy > Run workflow) with the database box unticked."
+            exit 1
+          fi
+          node web/import.mjs "$ADMIN_GITHUB_NAME"
+
+      - name: Pack the site
+        run: node web/build.mjs
+
+      - name: Deploy to Vercel production
+        working-directory: web/dist
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: npx --yes vercel@69.10.0 deploy --prod --token "$VERCEL_TOKEN" > "$RUNNER_TEMP/url.txt"
+
+      - name: Say where it went
+        run: echo "Deployed $(cat "$RUNNER_TEMP/url.txt"), live at https://battery-alarm-effects-studio.vercel.app" >> "$GITHUB_STEP_SUMMARY"

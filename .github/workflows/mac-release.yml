@@ -1,6 +1,6 @@
 name: Mac release
 
-# Push a tag such as v1.9.0 to build ChargeAlarm.dmg and its updater signature and put both on a draft
+# Push a tag such as v1.9.0 to build ChargeAlarm.dmg (and its updater signature, when the key is set) and put it on a draft
 # GitHub release. Write the notes there and publish it: the app's updater only sees published releases.
 # Mac tags stay plain vX.Y.Z, because the updater in apps already installed only accepts those.
 # Setup steps: docs/releases.md
@@ -31,27 +31,37 @@ jobs:
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
-      - name: Check the update key
+      # Optional. Without the key the DMG has no .sig, so installed apps say a new version is out but
+      # leave the install to the person (they open the download page instead of updating themselves).
+      - name: Check the update key, if there is one
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.MAC_UPDATE_SIGNING_KEY }}
         run: |
-          test -n "$UPDATE_SIGNING_KEY" || { echo "Secret MAC_UPDATE_SIGNING_KEY is missing (see docs/releases.md)"; exit 1; }
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then
+            echo "No MAC_UPDATE_SIGNING_KEY, so this DMG is built without an update signature."
+            exit 0
+          fi
           public=$(cd macos && swift sign.swift public)
           grep -qF "publicKey = \"$public\"" macos/Sources/Updater.swift ||
             { echo "MAC_UPDATE_SIGNING_KEY is not the key the app trusts (publicKey in Updater.swift)"; exit 1; }
 
-      - name: Build the app, the DMG and its signature
+      - name: Build the app and the DMG
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.MAC_UPDATE_SIGNING_KEY }}
         run: |
           bash macos/build.sh
-          test -s macos/dist/ChargeAlarm.dmg.sig || { echo "The DMG was not signed"; exit 1; }
+          if [ -n "$UPDATE_SIGNING_KEY" ]; then
+            test -s macos/dist/ChargeAlarm.dmg.sig || { echo "The DMG was not signed"; exit 1; }
+          else
+            rm -f macos/dist/ChargeAlarm.dmg.sig
+          fi
 
       - name: Put them on a draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          files=(macos/dist/ChargeAlarm.dmg macos/dist/ChargeAlarm.dmg.sig)
+          files=(macos/dist/ChargeAlarm.dmg)
+          [ -f macos/dist/ChargeAlarm.dmg.sig ] && files+=(macos/dist/ChargeAlarm.dmg.sig)
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
           else

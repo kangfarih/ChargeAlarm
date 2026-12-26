@@ -1,0 +1,23 @@
+import { QueryClient, queryOptions, useQuery } from '@tanstack/react-query';
+import { api, passing, type Library, type Me } from './api';
+
+export const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: (count, e) => passing(e) && count < 2,
+      retryDelay: n => Math.min(1000 * 2 ** n, 4000),
+      staleTime: 30_000,
+      refetchOnWindowFocus: false,
+    },
+  },
+});
+
+export const meQuery = queryOptions({ queryKey: ['me'], queryFn: () => api<Me | null>('GET', '/api/me'), staleTime: 60_000 });
+export const useMe = () => useQuery(meQuery);
+
+/** The shared shader code and the app's own effects. It only changes with a deploy. */
+export const libraryQuery = queryOptions({ queryKey: ['library'], queryFn: () => api<Library>('GET', '/library.json'), staleTime: Infinity, gcTime: Infinity });
+export const useLibrary = () => useQuery(libraryQuery);
+
+/** GitHub sends people back to one of the pages the server knows; any other page comes back to Discover. */
+export const signInHref = (next: string) => '/api/auth/start?next=' + encodeURIComponent(['/', '/studio', '/admin'].includes(next) ? next : '/');

@@ -5,6 +5,14 @@ create table if not exists people (
   blocked   boolean not null default false,
   terms_at  timestamptz
 );
+-- A guest has no GitHub account: its number is negative, so it never meets a real GitHub number.
+alter table people add column if not exists guest boolean not null default false;
+-- When guest accounts were started, by a scrambled address, to limit how many one connection can make in a day.
+create table if not exists guest_starts (
+  address    text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists guest_starts_address on guest_starts (address, created_at);
 create table if not exists drafts (
   id         text primary key,
   owner      bigint not null references people,
@@ -40,6 +48,8 @@ create table if not exists versions (
   primary key (id, version)
 );
 create unique index if not exists one_listed on versions (id) where listed;
+-- For sorting by newest. Versions published before this column existed have none.
+alter table versions add column if not exists published_at timestamptz;
 -- The one signed list the app downloads. "text" is served exactly as it was signed.
 create table if not exists list (
   one       boolean primary key default true check (one),

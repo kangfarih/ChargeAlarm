@@ -1,0 +1,25 @@
+import { lazy } from 'react';
+import { createBrowserRouter } from 'react-router';
+import { Shell, RouteFailed } from './components/Shell';
+import { Discover } from './pages/Discover';
+
+// Discover is part of the first download, because most people land there. The rest loads when it is opened.
+const Studio = lazy(() => import('./pages/Studio'));
+const Review = lazy(() => import('./pages/Review'));
+const Terms = lazy(() => import('./pages/Legal').then(m => ({ default: m.Terms })));
+const Privacy = lazy(() => import('./pages/Legal').then(m => ({ default: m.Privacy })));
+const NotFound = lazy(() => import('./pages/Legal').then(m => ({ default: m.NotFound })));
+
+export const router = createBrowserRouter([{
+  element: <Shell />,
+  errorElement: <RouteFailed />,
+  children: [
+    { index: true, element: <Discover /> },
+    { path: 'effects/:id', element: <Discover /> },
+    { path: 'studio', element: <Studio /> },
+    { path: 'admin', element: <Review /> },
+    { path: 'terms', element: <Terms /> },
+    { path: 'privacy', element: <Privacy /> },
+    { path: '*', element: <NotFound /> },
+  ],
+}]);

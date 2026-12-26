@@ -1,9 +1,11 @@
 // Sign-in with GitHub, and who may do what.
 import crypto from 'node:crypto';
-import { query } from './db.mjs';
+import { query, tx } from './db.mjs';
 import { json, Refused, site } from './http.mjs';
 
-const WEEK = 7 * 24 * 3600;
+const WEEK = 7 * 24 * 3600, GUEST_DAYS = 180;
+/** How many guest accounts one connection may start in a day. */
+export const GUESTS_A_DAY = 3;
 const PAGES = ['/', '/studio', '/admin'];
 
 const need = name => {
@@ -21,9 +23,10 @@ const secure = () => (site().startsWith('https:') ? '; Secure' : '');
 const cookie = (name, value, seconds) => `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}${secure()}`;
 const cookies = request => Object.fromEntries((request.headers.get('cookie') || '').split(/;\s*/).map(c => [c.slice(0, c.indexOf('=')), c.slice(c.indexOf('=') + 1)]));
 
-export function sessionCookie(githubId) {
-  const body = 'v1.' + Buffer.from(JSON.stringify({ id: String(githubId), until: Math.floor(Date.now() / 1000) + WEEK })).toString('base64url');
-  return cookie('session', `${body}.${mac(body)}`, WEEK);
+/** A guest has nothing but this cookie to come back with, so it lasts longer than a GitHub sign-in. */
+export function sessionCookie(githubId, seconds = WEEK) {
+  const body = 'v1.' + Buffer.from(JSON.stringify({ id: String(githubId), until: Math.floor(Date.now() / 1000) + seconds })).toString('base64url');
+  return cookie('session', `${body}.${mac(body)}`, seconds);
 }
 
 /** Who is asking. Read from the database each time, so blocking someone works at once. */
@@ -33,12 +36,57 @@ export async function currentPerson(request) {
   if (at < 0 || !value.startsWith('v1.') || !same(value.slice(at + 1), mac(value.slice(0, at)))) return null;
   const { id, until } = JSON.parse(Buffer.from(value.slice(3, at), 'base64url'));
   if (until < Date.now() / 1000) return null;
-  const [row] = await query('select username, blocked, terms_at from people where github_id = $1', [id]);
-  return row ? { githubId: id, username: row.username, blocked: row.blocked, terms: !!row.terms_at, admin: id === process.env.ADMIN_GITHUB_ID } : null;
+  const [row] = await query('select username, blocked, terms_at, guest from people where github_id = $1', [id]);
+  return row ? { githubId: id, username: row.username, blocked: row.blocked, terms: !!row.terms_at, guest: row.guest, admin: !row.guest && id === process.env.ADMIN_GITHUB_ID } : null;
 }
 
 export const remember = (githubId, username) =>
   query('insert into people (github_id, username) values ($1, $2) on conflict (github_id) do update set username = excluded.username', [githubId, username]);
+
+/**
+ * Starts a guest account, for making and submitting effects without GitHub. Its number is negative, so it can
+ * never be a GitHub number. The address is kept only scrambled, and only for a day, to limit how many one
+ * connection makes.
+ */
+export async function guest(request, address) {
+  const already = await currentPerson(request);
+  if (already) return json(already);
+  const scrambled = mac('guest:' + (address || 'unknown'));
+  const person = await tx(async client => {
+    await client.query(`delete from guest_starts where created_at < now() - interval '1 day'`);
+    // One at a time for each address, so two requests at once cannot both slip under the limit.
+    await client.query('select pg_advisory_xact_lock(hashtext($1))', [scrambled]);
+    const { rows: [{ n }] } = await client.query('select count(*)::int as n from guest_starts where address = $1', [scrambled]);
+    if (n >= GUESTS_A_DAY) throw new Refused(429, 'Too many guest accounts were started from this connection today. Please try again tomorrow, or sign in with GitHub.');
+    await client.query('insert into guest_starts (address) values ($1)', [scrambled]);
+    for (;;) {
+      const id = String(-crypto.randomInt(1, 2 ** 47)), username = 'guest-' + crypto.randomBytes(4).toString('hex').slice(0, 6);
+      const { rows } = await client.query('insert into people (github_id, username, guest) values ($1, $2, true) on conflict do nothing returning github_id', [id, username]);
+      if (rows.length) return { githubId: id, username, blocked: false, terms: false, guest: true, admin: false };
+    }
+  });
+  return json(person, 200, { 'Set-Cookie': sessionCookie(person.githubId, GUEST_DAYS * 24 * 3600) });
+}
+
+/**
+ * When a guest signs in with GitHub, their effects come along, unless the guest was blocked.
+ * An effect whose name the GitHub account already uses stays with the guest.
+ */
+export async function adopt(guestId, githubId) {
+  await tx(async client => {
+    const { rows: [g] } = await client.query('select blocked from people where github_id = $1 and guest for update', [guestId]);
+    if (!g || g.blocked) return;
+    const both = [guestId, githubId];
+    await client.query('update drafts set owner = $2 where owner = $1 and id not in (select id from drafts where owner = $2)', both);
+    await client.query(`update submissions set owner = $2 where owner = $1 and id not in (select id from submissions where owner = $2 and status = 'submitted')`, both);
+    await client.query('update versions set owner = $2 where owner = $1', both);
+    await client.query('update reports set reporter = $2 where reporter = $1 and not exists (select 1 from reports r where r.reporter = $2 and r.id = reports.id and r.open)', both);
+    await client.query('update people set terms_at = coalesce(people.terms_at, g.terms_at) from people g where people.github_id = $2 and g.github_id = $1', both);
+    const { rows: [{ left }] } = await client.query(
+      `select (select count(*) from drafts where owner = $1) + (select count(*) from submissions where owner = $1) + (select count(*) from reports where reporter = $1) as left`, [guestId]);
+    if (Number(left) === 0) await client.query('delete from people where github_id = $1', [guestId]);
+  });
+}
 
 export function start(request) {
   const next = new URL(request.url).searchParams.get('next');
@@ -71,6 +119,8 @@ export async function callback(request) {
   const user = await profile.json();
   if (!profile.ok || !Number.isInteger(user.id)) throw new Refused(502, 'GitHub did not say who you are. Please try again.');
   await remember(user.id, user.login);
+  const before = await currentPerson(request).catch(() => null);
+  if (before?.guest) await adopt(before.githubId, String(user.id)).catch(e => console.error('guest effects not moved:', e));
   return back(PAGES[Number(page)] ?? '/studio', sessionCookie(user.id));
 }
 

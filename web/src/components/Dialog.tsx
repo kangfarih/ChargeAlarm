@@ -1,0 +1,53 @@
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+
+type Button = [value: string, text: string, main?: boolean];
+interface Asked { title: string; body: ReactNode; buttons: Button[]; resolve: (value: string) => void }
+
+const AskContext = createContext<(title: string, body?: ReactNode, ...buttons: Button[]) => Promise<string>>(async () => '');
+
+/** A question in a dialog. Resolves with the pressed button's value, or '' when closed. */
+export const useAsk = () => useContext(AskContext);
+
+export function DialogProvider({ children }: { children: ReactNode }) {
+  const [asked, setAsked] = useState<Asked[]>([]);
+  const ask = useCallback((title: string, body: ReactNode = null, ...buttons: Button[]) =>
+    new Promise<string>(resolve => setAsked(a => [...a, { title, body, buttons, resolve }])), []);
+  return (
+    <AskContext.Provider value={ask}>
+      {children}
+      {asked.map((a, i) => <AskDialog key={i} {...a} onDone={value => { a.resolve(value); setAsked(all => all.filter(x => x !== a)); }} />)}
+    </AskContext.Provider>
+  );
+}
+
+function AskDialog({ title, body, buttons, onDone }: Asked & { onDone: (value: string) => void }) {
+  return (
+    <Modal className="small-dialog" onClose={onDone} label={title}>
+      {close => (
+        <form method="dialog" onSubmit={e => { e.preventDefault(); close(buttons.find(b => b[2])?.[0] ?? ''); }}>
+          <h2>{title}</h2>
+          {body}
+          <div className="row end">
+            <button type="button" className="quiet" onClick={() => close('')}>{buttons.length ? 'Cancel' : 'Close'}</button>
+            {buttons.map(([value, text, main]) => <button key={value} type={main ? 'submit' : 'button'} className={main ? 'main' : ''} onClick={main ? undefined : () => close(value)}>{text}</button>)}
+          </div>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
+/** A native dialog: it keeps the focus inside, and Escape closes it. */
+export function Modal({ children, onClose, className = '', label }: { children: (close: (value?: string) => void) => ReactNode; onClose: (value: string) => void; className?: string; label?: string }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const done = useRef(onClose);
+  done.current = onClose;
+  useEffect(() => {
+    const d = ref.current!;
+    d.showModal();
+    const closed = () => done.current(d.returnValue);
+    d.addEventListener('close', closed);
+    return () => { d.removeEventListener('close', closed); if (d.open) d.close(); };
+  }, []);
+  return <dialog ref={ref} className={className} aria-label={label}>{children(v => ref.current?.close(v ?? ''))}</dialog>;
+}

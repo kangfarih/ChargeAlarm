@@ -1,5 +1,6 @@
 // What makes an effect valid. No file access, so the Studio's server and the browser use it too.
 import { resolveControls } from './params.mjs';
+import { hasEntry, shadertoyStyle } from './assemble.mjs';
 export const CATEGORIES = ['Magic', 'Weather', 'Alert', 'Retro', 'Other'];
 export const ID = /^[a-z][a-z0-9]*$/;
 
@@ -25,7 +26,11 @@ export function checkManifest(m, glsl, textureFiles) {
     if (!['repeat', 'mirror', 'clamp'].includes(t.wrap || 'repeat')) throw new Error(`${m.id}: unknown texture wrap "${t.wrap}"`);
   }
   if (textures.length > 2) throw new Error(`${m.id}: at most two textures`);
-  if (!m.native && !new RegExp(`^vec4 ${m.id}\\(\\) \\{`, 'm').test(glsl)) throw new Error(`${m.id}: effect.glsl needs "vec4 ${m.id}() {"`);
+  if (!m.native && !hasEntry(m.id, glsl)) {
+    if (!shadertoyStyle(m.id, glsl)) throw new Error(`${m.id}: effect.glsl needs "vec4 ${m.id}() {", or Shadertoy's "void mainImage(out vec4 fragColor, in vec2 fragCoord)"`);
+    // The Mac app's code is translated from "vec4 <id>() {", which mainImage code does not have.
+    if (m.bundled === true) throw new Error(`${m.id}: an effect built into the apps needs "vec4 ${m.id}() {"; mainImage code works for effects published online`);
+  }
 }
 
 /** Extra limits for effects that people make online. */

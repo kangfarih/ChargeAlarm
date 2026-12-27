@@ -1,6 +1,6 @@
 // The parts every page shares: the frame with the phone on the left, the title row, the search box with its menus,
 // the filter chips, and the cards. Explore, Create and Review look alike because they are built from these.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 
 /** The phone on the left, the page on the right. On a narrow screen the phone folds away unless the page asks for it. */
@@ -65,13 +65,30 @@ export function Chips<T extends string>({ label, options, value, onPick }: { lab
 export const glowColor = (c: number[], alpha = 1) => `rgb(${c.slice(0, 3).map(v => Math.round(Math.min(1, Math.max(0, v)) * 255)).join(' ')} / ${alpha})`;
 
 /** One effect in a grid: its picture, its name, and a line under it. Without a picture it shows its first letter. */
-export function Card({ img, tint, title, aside, sub, badge, current, onClick, onHover }: {
+export function Card({ img, draw, tint, title, aside, sub, badge, current, onClick, onHover }: {
   img?: string; tint?: number[]; title: string; aside?: ReactNode; sub?: ReactNode; badge?: { text: string; tone: string }; current?: boolean; onClick: () => void; onHover?: () => void;
+  /** Draws a picture when the card has none, once the card comes into view. */
+  draw?: () => Promise<string | null>;
 }) {
+  const ref = useRef<HTMLButtonElement>(null), [drawn, setDrawn] = useState<string | null>(null);
+  const latest = useRef(draw);
+  latest.current = draw;
+  useEffect(() => {
+    if (img || !draw || !ref.current) return;
+    let gone = false;
+    const watch = new IntersectionObserver(seen => {
+      if (!seen.some(e => e.isIntersecting)) return;
+      watch.disconnect();
+      latest.current?.().then(url => { if (!gone) setDrawn(url); });
+    }, { rootMargin: '200px' });
+    watch.observe(ref.current);
+    return () => { gone = true; watch.disconnect(); };
+  }, [img, !!draw, title]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = img || drawn;
   return (
-    <button type="button" className="card" aria-current={current ? 'true' : undefined} onClick={onClick} onMouseEnter={onHover}>
+    <button ref={ref} type="button" className="card" aria-current={current ? 'true' : undefined} onClick={onClick} onMouseEnter={onHover}>
       <span className="picture">
-        {img ? <img src={img} alt="" loading="lazy" /> : <span className="blank" aria-hidden="true" style={tint ? { backgroundImage: `radial-gradient(circle at 50% 45%, ${glowColor(tint, .55)}, transparent 70%)` } : undefined}>{title.trim().charAt(0).toUpperCase() || '?'}</span>}
+        {shown ? <img src={shown} alt="" loading="lazy" /> : <span className="blank" aria-hidden="true" style={tint ? { backgroundImage: `radial-gradient(circle at 50% 45%, ${glowColor(tint, .55)}, transparent 70%)` } : undefined}>{title.trim().charAt(0).toUpperCase() || '?'}</span>}
         {badge && <span className={'badge ' + badge.tone}>{badge.text}</span>}
       </span>
       <span className="name"><span>{title}</span>{aside}</span>

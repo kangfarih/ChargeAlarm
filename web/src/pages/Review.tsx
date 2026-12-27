@@ -7,6 +7,7 @@ import { api, type Manifest } from '../lib/api';
 import { animate, type Loop } from '../lib/animate';
 import { light } from '../lib/glow';
 import { createPlayer, type Player } from '../lib/player.js';
+import { pictureOf } from '../lib/thumbs';
 import { readControls } from '../../shared/params.mjs';
 import { heavyCode } from '../../shared/rules.mjs';
 import { signInHref, useLibrary, useMe } from '../lib/queries';
@@ -43,6 +44,7 @@ function Queue({ myId }: { myId: string }) {
   const [f, change] = useFilters({ tab: 'waiting', q: '', maker: '', sort: '' }, { tab: TABS.map(([t]) => t), maker: MAKERS.map(([m]) => m) });
   const tab = f.tab as Tab;
   const [typed, setTyped] = useTyped(f.q, v => change({ q: v }), 150);
+  const library = useLibrary();   // the shared shader code, to draw pictures of drafts
   const [subs, drafts, live, told, people] = useQueries({ queries: [
     { queryKey: ['admin', 'submissions'], queryFn: () => api<Submission[]>('GET', '/api/admin/submissions') },
     { queryKey: ['admin', 'drafts'], queryFn: () => api<Draft[]>('GET', '/api/admin/drafts') },
@@ -121,13 +123,15 @@ function Queue({ myId }: { myId: string }) {
       {message[0] && <p aria-live="polite" className={'note small' + (message[1] ? ' bad' : '')}>{message[0]}</p>}
 
       {tab === 'waiting' && (waiting.length ? <ul className="grid">{waiting.map(s => (
-          <li key={s.number}><Card img={thumbOf(live.data!, s.id)} tint={s.manifest.glow} title={s.manifest.title} current={s === pickedSub}
+          <li key={s.number}><Card img={thumbOf(live.data!, s.id)} tint={s.manifest.glow}
+            draw={library.data ? () => pictureOf(library.data!, { ...s.manifest, id: s.id }, s.glsl) : undefined} title={s.manifest.title} current={s === pickedSub}
             badge={s.published_source ? { text: 'Update', tone: 'waiting' } : { text: 'New', tone: 'draft' }}
             sub={<>by {s.username}{s.guest && <span className="tag">Guest</span>}</>} onClick={() => setPicked(String(s.number))} /></li>
         ))}</ul> : <None filtered={!!(f.q || f.maker)}>Nothing is waiting.</None>)}
 
       {tab === 'drafts' && (unsent.length ? <ul className="grid">{unsent.map(d => (
           <li key={`${d.github_id}/${d.id}`}><Card tint={d.manifest.glow} title={d.manifest.title} current={d === pickedDraft}
+            draw={library.data ? () => pictureOf(library.data!, { ...d.manifest, id: d.id }, d.glsl) : undefined}
             badge={{ text: 'Draft', tone: 'draft' }}
             sub={<>by {d.username || `account ${d.github_id}`}{d.guest && <span className="tag">Guest</span>} · saved {when(d.updated_at)}</>}
             onClick={() => setPicked(`${d.github_id}/${d.id}`)} /></li>

@@ -7,6 +7,8 @@ import { api, type Manifest } from '../lib/api';
 import { animate, type Loop } from '../lib/animate';
 import { light } from '../lib/glow';
 import { createPlayer, type Player } from '../lib/player.js';
+import { readControls } from '../../shared/params.mjs';
+import { heavyCode } from '../../shared/rules.mjs';
 import { signInHref, useLibrary, useMe } from '../lib/queries';
 
 interface Submission { number: number; id: string; manifest: Manifest; glsl: string; created_at: string; username: string; github_id: string; guest: boolean; published_source: string | null }
@@ -214,6 +216,8 @@ function Check({ s, picture, onClose, block, done }: { s: Submission; picture?: 
   const [playing, setPlaying] = useState(false);
   const [low, setLow] = useState(0), [live, setLive] = useState(1);
   const [reason, setReason] = useState('');
+  const [speed, setSpeed] = useState<{ text: string; slow: boolean } | null>(null);
+  const heavy = heavyCode(s.glsl);
   useEffect(() => { if (player.current) Object.assign(player.current.state, { live, kind: low, percent: low ? 20 : 80 }); }, [live, low, playing]);
   useEffect(() => () => { loop.current?.stop(); player.current?.destroy(); }, []);
   const stop = (text: string) => { setCanApprove(false); setNote([text, true]); };
@@ -234,6 +238,29 @@ function Check({ s, picture, onClose, block, done }: { s: Submission; picture?: 
     setCanApprove(true);
   };
   useEffect(() => { scrollTo({ top: 0 }); }, []);
+  // Times each detail level at a phone's size, on a canvas of its own, so the preview keeps playing.
+  const measure = async () => {
+    const made = library.data && createPlayer(document.createElement('canvas'), library.data);
+    if (!made) return;
+    const det = readControls(s.glsl).detail as { levels: string[] } | null;
+    const levels: [number | null, string][] = det ? det.levels.map((n, i) => [i, n]) : [[null, '']];
+    const parts: string[] = [];
+    let slow = false;
+    setSpeed({ text: 'Timing it…', slow: false });
+    await new Promise(r => setTimeout(r, 50));   // lets the page show that first
+    try {
+      for (const [level, name] of levels) {
+        made.state.detail = level;
+        if (!made.load(s.manifest, s.glsl).ok) { parts.push(`${name || 'It'} does not run`); continue; }
+        await made.ready().catch(() => {});
+        const ms = made.measure(1080, 2400);
+        if (ms === null) { parts.push(`${name || 'It'} stopped the graphics`); slow = true; break; }
+        slow ||= ms > SLOW_MS;
+        parts.push(`${name ? name + ': ' : ''}${ms.toFixed(1)} ms`);
+      }
+    } finally { made.destroy(); }
+    setSpeed({ slow, text: `${parts.join(', ')} a frame at 1080 by 2400 on this computer.${slow ? ` Over ${SLOW_MS} ms here is heavy for a phone.` : ''}` });
+  };
   const finish = async (text: string, job: () => Promise<unknown>) => {
     setCanApprove(false);
     try { await job(); await done(text); } catch (e) {
@@ -262,6 +289,9 @@ function Check({ s, picture, onClose, block, done }: { s: Submission; picture?: 
         <button type="button" className="quiet" onClick={async () => { if (await block(s.github_id, s.username)) onClose(); }}>Block this person</button>
       </PageHead>
       <p className={'small message ' + (note[1] ? 'bad' : 'soft')} aria-live="polite">{note[0]}</p>
+      {heavy.length > 0 && <p className="small bad">Too heavy for the rules people submit under. {heavy.map(h => `Line ${h.line}: ${h.text}.`).join(' ')}</p>}
+      {canApprove && <p className="row small"><button type="button" className="small" onClick={measure}>Time it</button>
+        {speed && <span className={speed.slow ? 'bad' : 'soft'} aria-live="polite">{speed.text}</span>}</p>}
       <div className="reject">
         <label className="field">Or say why not<textarea rows={2} maxLength={1000} value={reason} onChange={e => setReason(e.target.value)} /></label>
         <button type="button" onClick={() => reason.trim() ? finish(`${s.manifest.title} was rejected.`, () => api('POST', `/api/admin/submissions/${s.number}/reject`, { note: reason })) : stop('Write a short note, so they know what to change.')}>Reject</button>
@@ -271,6 +301,9 @@ function Check({ s, picture, onClose, block, done }: { s: Submission; picture?: 
     </Frame>
   );
 }
+
+/** Above this many milliseconds a frame on the computer that reviews, an effect is likely to stutter on phones. */
+const SLOW_MS = 8;
 
 function Code({ s }: { s: Submission }) {
   const now = s.glsl.split('\n'), old = s.published_source?.split('\n');

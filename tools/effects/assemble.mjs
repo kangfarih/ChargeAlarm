@@ -99,6 +99,28 @@ export function assembleGlsl({ common, platform, effects, mode, banner = '', mar
   return out.join('\n');
 }
 
+/**
+ * The effect as GLSL ES 3.10 in the form Vulkan wants (uniforms in a block, locations on in and out), so the
+ * server can check it with glslang, the reference compiler. 3.10 only adds to 3.00, so code that compiles for
+ * the phones compiles here. [start] is the line before the effect's own code, to give errors its line numbers.
+ */
+export function checkSource({ common, platform, manifest, glsl, detail }) {
+  const web = assembleGlsl({ common, platform, effects: [{ manifest, glsl }], mode: 'web', markStart: true, detail });
+  const m = withControls(manifest, glsl);
+  const head = ['precision highp float;', 'precision highp int;', '',
+    'layout(std140, set = 0, binding = 0) uniform Engine {',
+    '    vec2 uSize; float uTime, uStrength, uFade, uKind, uPercent, uLive, uAmount; vec2 uCursor;',
+    ...paramsOf(m).map(p => `    ${TYPES[p.type]} ${paramUniform(m.id, p.name)};`), '};',
+    'layout(set = 0, binding = 1) uniform sampler2D uTex0;', 'layout(set = 0, binding = 2) uniform sampler2D uTex1;',
+    'layout(set = 0, binding = 3) uniform sampler2D uScreen;', '',
+    'layout(location = 0) in vec2 vUv;', 'layout(location = 0) out vec4 fragColor;', ''].join('\n');
+  if (!web.includes(GLSL_UNIFORMS)) throw new Error('the engine head changed; update checkSource');
+  const body = web.replace(GLSL_UNIFORMS, head).split('\n')
+    .map(l => (/^uniform (?:float|vec2|vec3|int|bool) p_\w+;$/.test(l) ? '' : l)).join('\n');
+  const source = `#version 310 es\n#define EFFECT ${m.id}\n${body}`;
+  return { source, start: source.split('\n').findIndex(l => l.startsWith('//@@EFFECT_START')) + 1 };
+}
+
 // ---------------------------------------------------------------- Metal
 
 function matching(s, open) { // index just after the bracket that closes the one at `open`

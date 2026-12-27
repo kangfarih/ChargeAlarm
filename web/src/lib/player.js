@@ -136,6 +136,21 @@ export function createPlayer(canvas, { common, platform, backdrop = alarmBackdro
 
   return {
     state, values, load, draw, behind,
+    /**
+     * Milliseconds a frame at w by h, over [frames] frames, waiting for the graphics to finish. null when no effect
+     * runs. It draws on this player's canvas, so use a player of its own that nobody sees.
+     */
+    measure(w, h, frames = 20) {
+      if (!program || gl.isContextLost()) return null;
+      const keep = state.time, px = new Uint8Array(4);
+      const sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);   // waits for the frames before it
+      draw(w, h); sync();
+      const start = performance.now();
+      for (let i = 0; i < frames; i++) { state.time = keep + i / 60; draw(w, h); }
+      sync();
+      state.time = keep;
+      return gl.isContextLost() ? null : (performance.now() - start) / frames;
+    },
     /** The effect's controls, after the last load that ran: the built-in two first. */
     controls: () => (manifest ? paramsOf(manifest) : []),
     ready: () => ready,

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { BUILTIN_PARAMS } from '../../shared/assemble.mjs';
 import { addControl, migrateEffect, readControls, removeControl, setDefault, TYPES } from '../../shared/params.mjs';
-import { CATEGORIES, checkManifest, checkOnline, idFromTitle } from '../../shared/rules.mjs';
+import { CATEGORIES, checkManifest, checkOnline, heavyCode, idFromTitle } from '../../shared/rules.mjs';
 import { Card, Chips, counted, Frame, matches, Menu, PageHead, Tools, useFilters, useTyped } from '../components/Browse';
 import { Choice, Face, Failed, Loading } from '../components/bits';
 import { CodeEditor, helpersOf, type CodeError } from '../components/CodeEditor';
@@ -207,7 +207,10 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
     return `Published as version ${r.version}. The app offers it the next time it is opened.`;
   });
   const submit = () => act('Submitted. The admin will review it, and you will see the answer here.', async () => {
-    mustRun(); await save();
+    mustRun();
+    const [heavy] = heavyCode(cur!.glsl);
+    if (heavy && !me.admin) throw new Error(`It would be too slow on a phone. Line ${heavy.line}: ${heavy.text}.`);
+    await save();
     try { await api('POST', '/api/submissions', { id: cur!.id }); } catch (e) {
       if ((e as { code?: string }).code !== 'terms') throw e;
       const yes = await ask('Before your first submission', <>

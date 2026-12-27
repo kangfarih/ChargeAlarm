@@ -40,3 +40,37 @@ export function checkOnline(m, glsl) {
 export function idFromTitle(title) {
   return title.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/^[0-9]+/, '').slice(0, 40);
 }
+
+/** Most rounds one loop may run, and loops inside loops together, in an effect people submit. */
+export const LOOPS = { one: 64, nested: 256 };
+
+/**
+ * Code that would be too slow on a phone, in an effect people submit: loops without a fixed number of rounds,
+ * or with too many. Gives { line, text } for each, with the line in the effect's own code. The admin's own
+ * effects are not held to this.
+ */
+export function heavyCode(glsl) {
+  // Comments become spaces, so positions and line numbers stay as they are.
+  const code = String(glsl).replace(/\/\*[\s\S]*?\*\//g, c => c.replace(/[^\n]/g, ' ')).replace(/\/\/[^\n]*/g, c => ' '.repeat(c.length));
+  const lineAt = i => code.slice(0, i).split('\n').length;
+  const problems = [], open = [];   // open: loops whose { } we are inside, as [brace depth, rounds]
+  let depth = 0;
+  const re = /\b(for|while|do)\b|[{}]/g;
+  for (let m; (m = re.exec(code));) {
+    if (m[0] === '{') { depth++; continue; }
+    if (m[0] === '}') { depth--; while (open.length && open[open.length - 1][0] > depth) open.pop(); continue; }
+    const line = lineAt(m.index);
+    if (m[1] !== 'for') { problems.push({ line, text: `use a for loop with a fixed number of rounds instead of ${m[1]}` }); continue; }
+    const head = /^for\s*\(([^;]*);([^;]*);([^)]*)\)/.exec(code.slice(m.index));
+    const bound = head && /^\s*\w+\s*(<=?)\s*(\d+)\s*$/.exec(head[2]);
+    const from = head && /=\s*(-?\d+)\s*$/.exec(head[1]);
+    if (!bound) { problems.push({ line, text: `give the loop a fixed number of rounds, like i < ${LOOPS.one}` }); continue; }
+    const rounds = Number(bound[2]) - (from ? Number(from[1]) : 0) + (bound[1] === '<=' ? 1 : 0);
+    const inside = open.reduce((n, [, r]) => n * r, 1) * Math.max(rounds, 1);
+    if (rounds > LOOPS.one) problems.push({ line, text: `this loop runs ${rounds} rounds; at most ${LOOPS.one}` });
+    else if (inside > LOOPS.nested) problems.push({ line, text: `with the loops around it, this runs ${inside} rounds a pixel; at most ${LOOPS.nested}` });
+    const after = code.slice(m.index + head[0].length).match(/^\s*\{/);
+    if (after) open.push([depth + 1, Math.max(rounds, 1)]);
+  }
+  return problems;
+}

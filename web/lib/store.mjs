@@ -1,7 +1,8 @@
 // The effects: drafts, submissions, and what is published.
 import library from '../generated/library.json' with { type: 'json' };
 import { effectGlsl } from '../shared/assemble.mjs';
-import { CATEGORIES, checkManifest, checkOnline, ID, idFromTitle } from '../shared/rules.mjs';
+import { CATEGORIES, checkManifest, checkOnline, heavyCode, ID, idFromTitle } from '../shared/rules.mjs';
+import { compileProblems } from './compile.mjs';
 import { readControls, resolveControls } from '../shared/params.mjs';
 import { query, tx } from './db.mjs';
 import { Refused } from './http.mjs';
@@ -39,6 +40,23 @@ export function clean(id, manifest, glsl) {
     effectGlsl(result, glsl);   // fails on brackets that do not match
   } catch (e) { throw new Refused(400, e.message); }
   return result;
+}
+
+/** Refuses an effect that does not compile, at any of its detail levels. */
+async function mustCompile(m, glsl) {
+  const detail = readControls(glsl).detail;
+  const levels = detail ? detail.levels.map((_, i) => i) : [undefined];
+  const [p] = await compileProblems({ common: library.common, platform: library.platform, manifest: m, glsl, levels });
+  if (!p) return;
+  const at = p.detail !== undefined ? `at detail ${detail.levels[p.detail]}, ` : '';
+  const where = at + (p.line ? `line ${p.line}` : 'in the shared code');
+  throw new Refused(400, `It does not compile, ${where}: ${p.text}`);
+}
+
+/** Refuses loops that would make an effect too slow on a phone. */
+function mustBeLight(glsl) {
+  const [p] = heavyCode(glsl);
+  if (p) throw new Refused(400, `It would be too slow on a phone. Line ${p.line}: ${p.text}.`);
 }
 
 /** A name belongs to whoever used it first. Built-in names are the admin's. */
@@ -191,6 +209,7 @@ function readPicture(base64) {
 
 export async function publishInto(client, { id, manifest, glsl, picture, owner }) {
   const m = clean(id, manifest, glsl), image = readPicture(picture);
+  await mustCompile(m, glsl);
   const list = await lockList(client);
   const { rows: [{ last }] } = await client.query('select max(version) as last from versions where id = $1', [id]);
   const version = nextVersion({ published: last ?? 0, retired: Object.hasOwn(list.retired, id) ? list.retired[id] : 0, builtIn: builtIn(id)?.manifest.version });
@@ -224,6 +243,8 @@ export const submit = (person, id) => tx(async client => {
   if (me.blocked) throw new Refused(403, 'Your account cannot submit effects.');
   const d = await ownDraft(client, person, id);
   const m = clean(id, d.manifest, d.glsl);
+  if (!person.admin) mustBeLight(d.glsl);
+  await mustCompile(m, d.glsl);
   const { rows: waiting } = await client.query(`select id from submissions where owner = $1 and status = 'submitted'`, [person.githubId]);
   if (waiting.some(w => w.id === id)) throw new Refused(409, 'This effect is already waiting for review. Withdraw it first to send a newer one.');
   const most = person.guest ? GUEST.waiting : 5;

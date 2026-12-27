@@ -9,6 +9,7 @@ export interface Player {
   state: PlayerState;
   values: Record<string, ControlValue>;
   controls(): Control[];
+  measure(width: number, height: number, frames?: number): number | null;
   load(manifest: unknown, glsl: string): LoadResult;
   draw(width: number, height: number): boolean;
   ready(): Promise<void>;

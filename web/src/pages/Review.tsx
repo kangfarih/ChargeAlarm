@@ -10,12 +10,13 @@ import { createPlayer, type Player } from '../lib/player.js';
 import { signInHref, useLibrary, useMe } from '../lib/queries';
 
 interface Submission { number: number; id: string; manifest: Manifest; glsl: string; created_at: string; username: string; github_id: string; guest: boolean; published_source: string | null }
+interface Draft { id: string; manifest: Manifest; glsl: string; revision: number; updated_at: string; github_id: string; username: string | null; guest: boolean }
 interface Report { number: number; id: string; reason: string; created_at: string; reporter: string | null; title: string | null; author: string | null; author_id: string | null }
 interface Published { id: string; version: number; entry: { title: string; thumb: string; category?: string }; author: string | null; guest?: boolean; published_at?: string | null }
 interface Blocked { github_id: string; username: string }
 
 const when = (t: string) => new Date(t).toLocaleString();
-const TABS = [['waiting', 'Waiting'], ['reports', 'Reports'], ['published', 'Published'], ['blocked', 'Blocked people']] as const;
+const TABS = [['waiting', 'Waiting'], ['drafts', 'Saved drafts'], ['reports', 'Reports'], ['published', 'Published'], ['blocked', 'Blocked people']] as const;
 type Tab = typeof TABS[number][0];
 const MAKERS = [['', 'Anyone'], ['guest', 'Guests'], ['github', 'GitHub accounts']] as const;
 const ORDER = [['oldest', 'Oldest first'], ['newest', 'Newest first']] as const;
@@ -40,13 +41,14 @@ function Queue({ myId }: { myId: string }) {
   const [f, change] = useFilters({ tab: 'waiting', q: '', maker: '', sort: '' }, { tab: TABS.map(([t]) => t), maker: MAKERS.map(([m]) => m) });
   const tab = f.tab as Tab;
   const [typed, setTyped] = useTyped(f.q, v => change({ q: v }), 150);
-  const [subs, live, told, people] = useQueries({ queries: [
+  const [subs, drafts, live, told, people] = useQueries({ queries: [
     { queryKey: ['admin', 'submissions'], queryFn: () => api<Submission[]>('GET', '/api/admin/submissions') },
+    { queryKey: ['admin', 'drafts'], queryFn: () => api<Draft[]>('GET', '/api/admin/drafts') },
     { queryKey: ['discover'], queryFn: () => api<Published[]>('GET', '/api/discover') },
     { queryKey: ['admin', 'reports'], queryFn: () => api<Report[]>('GET', '/api/admin/reports') },
     { queryKey: ['admin', 'people'], queryFn: () => api<Blocked[]>('GET', '/api/admin/people') },
   ] });
-  const all = [subs, live, told, people];
+  const all = [subs, drafts, live, told, people];
   const refresh = () => Promise.all(all.map(q => q.refetch()));
   const say = (text: string, bad = false) => setMessage([text, bad]);
   const act = async (text: string, job: () => Promise<unknown>) => { try { await job(); say(text); } catch (e) { say((e as Error).message, true); } await refresh(); };
@@ -69,16 +71,19 @@ function Queue({ myId }: { myId: string }) {
   const newest = f.sort === 'newest';
   const waiting = subs.data!.filter(s => maker(s.guest) && matches(f.q, s.manifest.title, s.username, s.id));
   if (newest) waiting.reverse();
+  const unsent = drafts.data!.filter(d => maker(d.guest) && matches(f.q, d.manifest.title, d.username, d.id));
+  if (newest) unsent.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   const reports = told.data!.filter(r => matches(f.q, r.title, r.id, r.author, r.reporter, r.reason));
   if (newest) reports.reverse();
   const published = live.data!.filter(e => maker(!!e.guest) && matches(f.q, e.entry.title, e.author, e.id));
   if (newest) published.sort((x, y) => (y.published_at ?? '').localeCompare(x.published_at ?? ''));
   const blocked = people.data!.filter(p => matches(f.q, p.username, p.github_id));
-  const shown = { waiting: waiting.length, reports: reports.length, published: published.length, blocked: blocked.length }[tab];
-  const counts = { waiting: subs.data!.length, reports: told.data!.length, published: live.data!.length, blocked: people.data!.length };
+  const shown = { waiting: waiting.length, drafts: unsent.length, reports: reports.length, published: published.length, blocked: blocked.length }[tab];
+  const counts = { waiting: subs.data!.length, drafts: drafts.data!.length, reports: told.data!.length, published: live.data!.length, blocked: people.data!.length };
 
   // What the phone shows: the picked card of this tab, or its first.
   const pickedSub = tab === 'waiting' ? (waiting.find(s => String(s.number) === picked) ?? waiting[0]) : undefined;
+  const pickedDraft = tab === 'drafts' ? (unsent.find(d => `${d.github_id}/${d.id}` === picked) ?? unsent[0]) : undefined;
   const pickedLive = tab === 'published' ? (published.find(e => e.id === picked) ?? published[0]) : undefined;
   const pickedReport = tab === 'reports' ? (reports.find(r => String(r.number) === picked) ?? reports[0]) : undefined;
   const picture = pickedSub ? thumbOf(live.data!, pickedSub.id) : pickedLive ? '/' + pickedLive.entry.thumb : pickedReport ? thumbOf(live.data!, pickedReport.id) : undefined;
@@ -93,6 +98,11 @@ function Queue({ myId }: { myId: string }) {
       <div className="row"><button type="button" className="main" onClick={() => setOpen(pickedSub)}>Check it</button>
         {pickedSub.github_id !== myId && <button type="button" className="quiet" onClick={() => block(pickedSub.github_id, pickedSub.username)}>Block this person</button>}</div>
     </div>}
+    {pickedDraft && <div className="info">
+      <div className="title"><h2>{pickedDraft.manifest.title}</h2></div>
+      <p className="soft small">by {pickedDraft.username || `account ${pickedDraft.github_id}`}{pickedDraft.guest && <span className="tag">Guest</span>} · Saved draft</p>
+      <p className="soft small">{when(pickedDraft.updated_at)}</p>
+    </div>}
     {pickedLive && <div className="info">
       <div className="title"><h2>{pickedLive.entry.title}</h2></div>
       <p className="soft small">version {pickedLive.version}{pickedLive.author ? `, by ${pickedLive.author}` : ''}{pickedLive.guest && <span className="tag">Guest</span>}</p>
@@ -105,7 +115,7 @@ function Queue({ myId }: { myId: string }) {
     <Frame stage={stage} stageLabel="Picked effect" className="review">
       <PageHead title="Review" lead={lead}><button type="button" onClick={() => refresh()}>Refresh</button></PageHead>
       <Tools label="Search the queue" placeholder={tab === 'blocked' ? 'Search by name' : 'Search by name or maker'} value={typed} onChange={setTyped}>
-        {(tab === 'waiting' || tab === 'published') && <Menu label="Maker" value={f.maker} options={MAKERS} onPick={v => change({ maker: v })} />}
+        {(tab === 'waiting' || tab === 'drafts' || tab === 'published') && <Menu label="Maker" value={f.maker} options={MAKERS} onPick={v => change({ maker: v })} />}
         {tab === 'published' ? <Menu label="Sort" value={f.sort || 'name'} options={NAMED} onPick={v => change({ sort: v === 'name' ? '' : v })} />
           : tab !== 'blocked' && <Menu label="Sort" value={f.sort || 'oldest'} options={ORDER} onPick={v => change({ sort: v === 'oldest' ? '' : v })} />}
       </Tools>
@@ -118,6 +128,13 @@ function Queue({ myId }: { myId: string }) {
             badge={s.published_source ? { text: 'Update', tone: 'waiting' } : { text: 'New', tone: 'draft' }}
             sub={<>by {s.username}{s.guest && <span className="tag">Guest</span>}</>} onClick={() => setPicked(String(s.number))} /></li>
         ))}</ul> : <None filtered={!!(f.q || f.maker)}>Nothing is waiting.</None>)}
+
+      {tab === 'drafts' && (unsent.length ? <ul className="grid">{unsent.map(d => (
+          <li key={`${d.github_id}/${d.id}`}><Card tint={d.manifest.glow} title={d.manifest.title} current={d === pickedDraft}
+            badge={{ text: 'Draft', tone: 'draft' }}
+            sub={<>by {d.username || `account ${d.github_id}`}{d.guest && <span className="tag">Guest</span>} · saved {when(d.updated_at)}</>}
+            onClick={() => setPicked(`${d.github_id}/${d.id}`)} /></li>
+        ))}</ul> : <None filtered={!!(f.q || f.maker)}>No saved drafts.</None>)}
 
       {tab === 'published' && (published.length ? <ul className="grid">{published.map(e => (
           <li key={e.id}><Card img={'/' + e.entry.thumb} title={e.entry.title} current={e === pickedLive}

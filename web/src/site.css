@@ -187,6 +187,15 @@ button.link:hover:not(:disabled) { background: none; color: var(--mint); text-de
 .spinner { display: inline-block; width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--mint); animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(1turn); } }
 .state { display: grid; justify-items: start; gap: 4px; padding: 32px 0; }
+main > .loading-state {
+  min-height: calc(100dvh - 72px);
+  width: 100%;
+  place-content: center;
+  justify-items: center;
+  align-content: center;
+  text-align: center;
+  padding: 32px var(--gap);
+}
 .state p { margin: 0; }
 .state .spinner + p { color: var(--soft); }
 .state.failed button { margin-top: 12px; }

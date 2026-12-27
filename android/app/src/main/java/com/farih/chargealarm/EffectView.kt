@@ -53,6 +53,8 @@ class EffectView(
     /** How fast the effect moves (1 is normal) and how strong it is (1 is full). The Effects tab changes them live. */
     @Volatile var speed = 1f
     @Volatile var intensity = 1f
+    /** The effect's own controls and its detail level. The Effects tab changes them live too. */
+    @Volatile var tuning = Tuning()
 
     init {
         isOpaque = backdrop != null
@@ -92,6 +94,11 @@ class EffectView(
         private var wantedH = 1
         private var animated = 0f           // effect time: real time scaled by speed
         private var lastFrame = started
+        private var drawn: ScreenEffect? = null   // the effect the program holds: a download, or the built-in one
+        private var level: Int? = null            // the detail level the program was built with
+        private var auto: Int? = null             // the level Auto has stepped down to on this phone
+        private var slow = 0                      // frames in a row that took too long
+        private var refused: Int? = null          // a detail level whose code did not build here
 
         private val frame = object : Runnable {
             override fun run() {
@@ -103,7 +110,7 @@ class EffectView(
         init {
             handler.post {
                 if (openGl()) {
-                    program = build()
+                    program = build(detailFor(Effects.find(effect.key) ?: effect))
                     handler.post(frame)
                 }
             }
@@ -153,21 +160,71 @@ class EffectView(
             return EGL14.eglMakeCurrent(display, surface, surface, eglContext)
         }
 
-        private fun build(): Int {
+        /** The detail level to draw [target] at: the one picked for the alert, or with Auto, the effect's own until the phone is too slow. */
+        private fun detailFor(target: ScreenEffect): Int? {
+            val levels = target.detail ?: return null
+            val picked = tuning.detail
+            val own = if (picked == Tuning.AUTO) auto ?: levels.default else picked
+            return own.coerceIn(0, levels.levels.size - 1)
+        }
+
+        private fun build(detail: Int?): Int {
             val wanted = Effects.find(effect.key) ?: effect      // the newest download of it
             // Nothing wrong with a download may take the alarm down with it.
-            fun attempt(effect: ScreenEffect) = runCatching { build(effect) }
+            fun attempt(effect: ScreenEffect, detail: Int?) = runCatching { build(effect, detail) }
                 .onFailure { Log.e("ChargeAlarm", "Effect ${effect.shader} failed: $it") }.getOrDefault(0)
-            val next = attempt(wanted)
+                .also { if (it != 0) { drawn = effect; level = detail } }
+            val next = attempt(wanted, detail)
             if (next != 0 || wanted.source == null) return next
             post(onFailed)
             // An update that does not run here: show the effect that came with the app.
-            return builtInEffects.firstOrNull { it.shader == wanted.shader }?.let(::attempt) ?: 0
+            return builtInEffects.firstOrNull { it.shader == wanted.shader }?.let { attempt(it, detailFor(it)) } ?: 0
+        }
+
+        /** Builds the program again when the detail level changes: it is part of the code, not a uniform. */
+        private fun followDetail() {
+            val now = drawn ?: return
+            val wanted = detailFor(now)
+            if (wanted == level || wanted == refused) return
+            val next = build(wanted)
+            // Keep drawing the one that works, and do not try that level again on every frame.
+            if (next == 0) { refused = wanted; return }
+            GLES30.glDeleteProgram(program)
+            program = next
+        }
+
+        /** With Auto, a phone that keeps taking longer than [SLOW_MS] a frame gets the next lighter level. */
+        private fun watch(took: Long) {
+            val levels = drawn?.detail ?: return
+            if (tuning.detail != Tuning.AUTO) { slow = 0; return }
+            slow = if (took > SLOW_MS) slow + 1 else 0
+            val current = auto ?: levels.default
+            if (slow >= SLOW_FRAMES && current > 0) {
+                auto = current - 1
+                slow = 0
+                Log.i("ChargeAlarm", "Effect ${drawn?.shader} is slow here, detail ${auto}")
+            }
+        }
+
+        private fun setControls(program: Int) {
+            val now = drawn ?: return
+            val values = tuning.values
+            for (control in now.controls) {
+                val at = GLES30.glGetUniformLocation(program, "p_${now.shader}_${control.name}")
+                if (at < 0) continue                  // the code does not use it
+                val v = control.fit(values[control.name])
+                when (control.type) {
+                    "vec2" -> GLES30.glUniform2f(at, v[0], v[1])
+                    "color" -> GLES30.glUniform3f(at, v[0], v[1], v[2])
+                    "choice", "bool" -> GLES30.glUniform1i(at, v[0].toInt())
+                    else -> GLES30.glUniform1f(at, v[0])
+                }
+            }
         }
 
         private fun asset(name: String) = context.assets.open(name).bufferedReader().use { it.readText() }
 
-        private fun build(effect: ScreenEffect): Int {
+        private fun build(effect: ScreenEffect, detail: Int?): Int {
             val source = runCatching {
                 effect.source?.let { asset("engine_head.glsl") + "\n" + it.readText() + "\n" + asset("engine_main.glsl") }
                     ?: asset("effects.glsl")
@@ -183,7 +240,10 @@ class EffectView(
                 }""".trimIndent(),
             )
             val fragment =
-                compile(GLES30.GL_FRAGMENT_SHADER, "#version 300 es\n#define EFFECT ${effect.shader}\n$source")
+                compile(
+                    GLES30.GL_FRAGMENT_SHADER,
+                    "#version 300 es\n#define EFFECT ${effect.shader}\n" + (detail?.let { "#define FX_DETAIL $it\n" } ?: "") + source,
+                )
             if (vertex == 0 || fragment == 0) return 0
             val next = GLES30.glCreateProgram()
             GLES30.glAttachShader(next, vertex)
@@ -209,6 +269,8 @@ class EffectView(
         }
 
         private fun draw() {
+            val begun = SystemClock.elapsedRealtime()
+            if (program != 0) followDetail()
             // Draw at the size the buffer really has: Android can reset it behind our back.
             val size = IntArray(2)
             EGL14.eglQuerySurface(display, surface, EGL14.EGL_WIDTH, size, 0)
@@ -240,10 +302,20 @@ class EffectView(
                     location("uCursor"),
                     w * (0.5f + 0.3f * sin(time * 0.7f)), h * (0.45f + 0.22f * cos(time * 0.9f)),
                 )
+                setControls(program)
                 GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
             }
             EGL14.eglSwapBuffers(display, surface)
+            // Swapping waits while the phone is still busy with earlier frames, so this counts the effect's real cost.
+            if (program != 0) watch(SystemClock.elapsedRealtime() - begun)
         }
+    }
+
+    private companion object {
+        /** Frames are 33 ms apart. One that takes this long leaves the phone little time for anything else. */
+        const val SLOW_MS = 40L
+        /** About two seconds of slow frames in a row before Auto goes lighter. */
+        const val SLOW_FRAMES = 60
     }
 
     private fun compile(type: Int, source: String): Int {

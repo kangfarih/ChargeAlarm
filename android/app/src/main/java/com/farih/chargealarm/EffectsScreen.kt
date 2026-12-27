@@ -69,11 +69,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -104,6 +106,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /** Ways to sort all effects. The other chips are categories. */
 private const val FOR_YOU = "For you"
@@ -154,9 +157,9 @@ fun EffectsScreen(store: Store, choosing: AlertKind?, onDetail: (Boolean) -> Uni
     }
     val shownItems = order.mapNotNull { id -> items.firstOrNull { it.id == id } }
 
-    fun use(kinds: List<AlertKind>, effect: ScreenEffect, speed: Float, intensity: Float) {
+    fun use(kinds: List<AlertKind>, effect: ScreenEffect, speed: Float, intensity: Float, tuning: Tuning) {
         var next = settings
-        for (kind in kinds) next = next.withEffect(kind, effect, speed, intensity)
+        for (kind in kinds) next = next.withEffect(kind, effect, speed, intensity, tuning)
         update(next)
         val where = if (kinds.size == 2 || Section.LOOK !in next.separate) "both alerts" else kinds.first().label
         Toast.makeText(context, "${effect.title} is set for $where", Toast.LENGTH_SHORT).show()
@@ -180,8 +183,8 @@ fun EffectsScreen(store: Store, choosing: AlertKind?, onDetail: (Boolean) -> Uni
         } else if (effect != null) {
             EffectDetail(
                 effect, settings, choosing,
-                onUse = { kinds, speed, intensity ->
-                    use(kinds, effect, speed, intensity)
+                onUse = { kinds, speed, intensity, tuning ->
+                    use(kinds, effect, speed, intensity, tuning)
                     open = null
                     if (choosing != null) onChosen()
                 },
@@ -524,7 +527,7 @@ private fun EffectDetail(
     effect: ScreenEffect,
     settings: AppSettings,
     choosing: AlertKind?,
-    onUse: (List<AlertKind>, Float, Float) -> Unit,
+    onUse: (List<AlertKind>, Float, Float, Tuning) -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -540,10 +543,12 @@ private fun EffectDetail(
     // Until a slider is moved, it shows what the chosen alert already uses for this effect.
     var newSpeed by rememberSaveable(effect) { mutableStateOf<Float?>(null) }
     var newIntensity by rememberSaveable(effect) { mutableStateOf<Float?>(null) }
+    var newTuning by rememberSaveable(effect, saver = TuningSaver) { mutableStateOf<Tuning?>(null) }
     val saved = settings[kind].takeIf { it.effect == effect }
     val speed = newSpeed ?: saved?.speed ?: 1f
     val intensity = newIntensity ?: saved?.intensity ?: 1f
-    val config = settings[kind].copy(effect = effect, effectOn = true, speed = speed, intensity = intensity)
+    val tuning = newTuning ?: saved?.tuning ?: Tuning()
+    val config = settings[kind].copy(effect = effect, effectOn = true, speed = speed, intensity = intensity, tuning = tuning)
     var failed by remember(effect.key, effect.version) { mutableStateOf(false) }
 
     EffectPage(
@@ -558,6 +563,7 @@ private fun EffectDetail(
             }
             PresetRow("Speed", SPEEDS, speed) { newSpeed = it }
             PresetRow("Intensity", INTENSITIES, intensity) { newIntensity = it }
+            EffectControls(effect, tuning) { newTuning = it }
         },
     ) {
         Catalog.updates.firstOrNull { it.id == effect.shader }?.let { UpdateBar(listOf(it), "New version available", "Update") }
@@ -577,13 +583,104 @@ private fun EffectDetail(
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             // Rings for real with what is on screen now, without saving it.
             OutlinedButton(
-                onClick = { MonitorService.test(context, kind, Trial(effect, speed, intensity)) },
+                onClick = { MonitorService.test(context, kind, Trial(effect, speed, intensity, tuning)) },
                 modifier = Modifier.height(48.dp),
             ) { Text("Test") }
             Button(
-                onClick = { onUse(target.kinds, speed, intensity) },
+                onClick = { onUse(target.kinds, speed, intensity, tuning) },
                 modifier = Modifier.weight(1f).height(48.dp),
             ) { Text("Use this effect") }
+        }
+    }
+}
+
+/** A choice of settings survives turning the phone, like the sliders above it. */
+private val TuningSaver = Saver<MutableState<Tuning?>, String>(
+    save = { it.value?.toJson()?.toString().orEmpty() },
+    restore = { mutableStateOf(if (it.isEmpty()) null else Tuning.read(JSONObject(it))) },
+)
+
+/** The controls the effect's author declared in its code, starting at the author's values. */
+@Composable
+private fun EffectControls(effect: ScreenEffect, tuning: Tuning, onChange: (Tuning) -> Unit) {
+    val detail = effect.detail
+    if (effect.controls.isEmpty() && detail == null) return
+    Spacer(Modifier.height(4.dp))
+    if (detail != null) {
+        val names = listOf("Auto") + detail.levels
+        ChipRow("Detail", names, tuning.detail + 1) { onChange(tuning.copy(detail = it - 1)) }
+        if (tuning.detail == Tuning.AUTO) {
+            Text(
+                "Starts at ${detail.levels[detail.default.coerceIn(0, detail.levels.size - 1)]} and goes lighter if this phone is slow.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    for (control in effect.controls) {
+        val value = control.fit(tuning.values[control.name])
+        fun set(next: List<Float>) = onChange(tuning.with(control.name, next))
+        when (control.type) {
+            "bool" -> SwitchRow(control.label, value[0] >= 0.5f) { set(listOf(if (it) 1f else 0f)) }
+            "choice" -> ChipRow(control.label, control.options, value[0].toInt()) { set(listOf(it.toFloat())) }
+            "vec2" -> {
+                Text(control.label, Modifier.padding(top = 8.dp))
+                ControlSlider("Across", control, value[0]) { set(listOf(it, value[1])) }
+                ControlSlider("Up and down", control, value[1]) { set(listOf(value[0], it)) }
+            }
+            "color" -> {
+                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(control.label, Modifier.weight(1f))
+                    Box(
+                        Modifier.size(24.dp).clip(RoundedCornerShape(6.dp))
+                            .background(androidx.compose.ui.graphics.Color(value[0], value[1], value[2])),
+                    )
+                }
+                val whole = EffectControl(control.name, control.label, "float", 0f, 1f, 0.01f, listOf(0f))
+                listOf("Red", "Green", "Blue").forEachIndexed { i, name ->
+                    ControlSlider(name, whole, value[i]) { v -> set(value.toMutableList().also { it[i] = v }) }
+                }
+            }
+            else -> ControlSlider(control.label, control, value[0]) { set(listOf(it)) }
+        }
+    }
+    if (tuning != Tuning()) {
+        TextButton(onClick = { onChange(Tuning()) }) { Text("Back to the author's settings") }
+    }
+}
+
+@Composable
+private fun ControlSlider(label: String, control: EffectControl, value: Float, onChange: (Float) -> Unit) {
+    val span = control.max - control.min
+    // Snap to the author's step when there are few enough of them to feel like steps.
+    val count = if (control.step > 0f) Math.round(span / control.step) else 0
+    val steps = if (count in 2..100) count - 1 else 0
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Text(shown(value, control.step), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    SlimSlider(
+        value, onChange, Modifier.fillMaxWidth().semantics { contentDescription = label },
+        valueRange = control.min..control.max, steps = steps,
+    )
+}
+
+private fun shown(value: Float, step: Float): String {
+    val places = when { step >= 1f -> 0; step >= 0.1f -> 1; else -> 2 }
+    return "%.${places}f".format(value)
+}
+
+/** One choice from a few, on chips that scroll sideways when there are many. */
+@Composable
+private fun ChipRow(label: String, choices: List<String>, selected: Int, onChange: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Text(label)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            choices.forEachIndexed { i, name ->
+                FilterChip(
+                    selected = i == selected, onClick = { onChange(i) }, label = { Text(name) },
+                    modifier = Modifier.semantics { contentDescription = "$label $name" },
+                )
+            }
         }
     }
 }

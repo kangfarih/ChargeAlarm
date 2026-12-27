@@ -36,7 +36,7 @@ jobs:
         working-directory: web
         run: npm ci --no-audit --no-fund
       - name: Test how effect controls and limits are read
-        run: node --test tools/effects/params.test.mjs tools/effects/rules.test.mjs
+        run: node --test tools/effects/params.test.mjs tools/effects/rules.test.mjs tools/effects/live.test.mjs
       - name: Test that the server compiles every effect
         run: node --test web/lib/compile.test.mjs
       - name: Check the types

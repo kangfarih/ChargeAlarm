@@ -31,6 +31,10 @@ class CatalogEntry(val json: JSONObject) {
     val textures: List<String> = json.getJSONArray("textures").let { list ->
         (0 until list.length()).map { list.getJSONObject(it).getString("file") }
     }
+
+    /** Throws when a control is one this app cannot set. */
+    fun controls() = json.optJSONArray("params")?.let { a -> (0 until a.length()).map { EffectControl.read(a.getJSONObject(it)) } }
+        .orEmpty().also { json.optJSONObject("detail")?.let(DetailLevels::read) }
 }
 
 /**
@@ -45,7 +49,7 @@ object Catalog {
         "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEOVqu3upD5maUAdL6hu7yn8V5CiKCyo+ZV4geEdGoJQ5RaFpKl/M+xwOV4EeCTX6Bq3l50Vegp2WoWa8kqYPIuA=="
 
     private val ID = Regex("[a-z][a-z0-9]*")
-    private val PATH = Regex("(fx|thumb)/[a-z0-9]+-[0-9]+\\.(glsl|jpg)")
+    private val PATH = Regex("(fx|fx2|thumb)/[a-z0-9]+-[0-9]+\\.(glsl|jpg)")
 
     /** The published effects this app can use. The screens redraw when this changes. */
     var published by mutableStateOf<List<CatalogEntry>>(emptyList())
@@ -54,8 +58,11 @@ object Catalog {
     /** Newer versions of effects on this phone. Nothing is downloaded until the user asks for it. */
     val updates: List<CatalogEntry>
         get() {
-            val have = Effects.all.associate { it.shader to it.version }
-            return published.filter { entry -> have[entry.id]?.let { entry.version > it } == true }
+            val have = Effects.all.associateBy { it.shader }
+            // Code that lets this phone set the effect's controls counts as newer than the same version without.
+            return published.filter { entry ->
+                have[entry.id]?.let { entry.version > it.version || (entry.version == it.version && entry.engine > it.engine) } == true
+            }
         }
 
     /** Looks for new and updated effects. Without a connection, the list from last time stays. */
@@ -95,11 +102,15 @@ object Catalog {
         val entries = (0 until list.length())
             .mapNotNull { runCatching { CatalogEntry(list.getJSONObject(it)) }.getOrNull() }
             .filter { entry ->
-                entry.engine == Effects.ENGINE && ID.matches(entry.id) && PATH.matches(entry.glsl) && PATH.matches(entry.thumb) &&
+                entry.engine in Effects.engines && ID.matches(entry.id) && PATH.matches(entry.glsl) && PATH.matches(entry.thumb) &&
                     textures.containsAll(entry.textures) &&
                     // Not newer than the one that came with the app: nothing to offer.
-                    builtInEffects.none { it.shader == entry.id && it.version >= entry.version }
+                    builtInEffects.none { it.shader == entry.id && it.version >= entry.version } &&
+                    // A version 2 entry must say which controls the app sets, or the effect would draw with them at zero.
+                    (entry.engine != Effects.LIVE_ENGINE || runCatching { entry.controls() }.isSuccess)
             }
+            // The list holds each effect twice, once for older apps. This app takes the one it can set controls in.
+            .groupBy { it.id to it.version }.values.map { same -> same.maxBy { it.engine } }
         return o.getInt("seq") to entries
     }
 

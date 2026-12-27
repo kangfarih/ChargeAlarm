@@ -40,7 +40,7 @@ function file(url) {
     const f = path.join(PACKED, url);
     if (fs.existsSync(f) && fs.statSync(f).isFile()) return f;
     // Like vercel.json: a missing code file is a 404, so the page notices a new version; any other page is the app.
-    return /^\/(api|fx|thumb|catalog|assets)\b/.test(url) ? null : path.join(PACKED, 'index.html');
+    return /^\/(api|fx2?|thumb|catalog|assets)\b/.test(url) ? null : path.join(PACKED, 'index.html');
   }
   if (url === '/library.json') return path.join(HERE, 'generated/library.json');
   if (url.startsWith('/textures/')) return path.join(TEXTURES, path.basename(url));
@@ -67,7 +67,7 @@ http.createServer(async (req, res) => {
     return res.end(fs.readFileSync(found));
   }
   if (BUILT && url.pathname.startsWith('/assets/')) { res.writeHead(404); return res.end(); }
-  if (!BUILT && !/^\/(api|fx|thumb|catalog)\b/.test(url.pathname)) { for (const [k, v] of Object.entries(headers)) res.setHeader(k, v); return vite.middlewares(req, res); }
+  if (!BUILT && !/^\/(api|fx2?|thumb|catalog)\b/.test(url.pathname)) { for (const [k, v] of Object.entries(headers)) res.setHeader(k, v); return vite.middlewares(req, res); }
   req.headers['x-real-ip'] ??= req.socket.remoteAddress;
   const chunks = [];
   for await (const c of req) chunks.push(c);

@@ -1,5 +1,6 @@
 package com.farih.chargealarm
 
+import org.json.JSONObject
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -71,6 +72,7 @@ class MonitorService : Service() {
                 val trial = if (intent.hasExtra(EFFECT)) Trial(
                     Effects.find(intent.getStringExtra(EFFECT).orEmpty()),
                     intent.getFloatExtra(SPEED, 1f), intent.getFloatExtra(INTENSITY, 1f),
+                    runCatching { Tuning.read(JSONObject(intent.getStringExtra(TUNING).orEmpty())) }.getOrDefault(Tuning()),
                 ) else null
                 val active = Active(kind, isTest = true, percent = store.settings[kind].level, trial)
                 store.runtime = store.runtime.copy(active = active)
@@ -173,6 +175,7 @@ class MonitorService : Service() {
         private const val EFFECT = "effect"
         private const val SPEED = "speed"
         private const val INTENSITY = "intensity"
+        private const val TUNING = "tuning"
         private const val CHANNEL = "monitor"
         private const val ID = 1
 
@@ -188,6 +191,7 @@ class MonitorService : Service() {
                 Intent(context, MonitorService::class.java).setAction(TEST).putExtra(KIND, kind.name)
                     .putExtra(EFFECT, trial.effect?.key ?: "")
                     .putExtra(SPEED, trial.speed).putExtra(INTENSITY, trial.intensity)
+                    .putExtra(TUNING, trial.tuning.toJson().toString())
             )
         }
 

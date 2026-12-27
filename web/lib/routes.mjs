@@ -35,6 +35,8 @@ const NAME = '([a-z][a-z0-9]*)', NUMBER = '([0-9]{1,9})';
 route('GET', '/catalog\\.json', 'anyone', async () => download((await store.signedList())?.text, 'application/json'));
 route('GET', '/catalog\\.sig', 'anyone', async () => download((await store.signedList())?.signature, 'text/plain'));
 route('GET', `/fx/${NAME}-${NUMBER}\\.glsl`, 'anyone', async ({ params: [id, v] }) => download(await store.file('code', id, v), 'text/plain; charset=utf-8', FILE));
+// Version 2 of an effect's code, with its controls as uniforms, for apps that set them.
+route('GET', `/fx2/${NAME}-${NUMBER}\\.glsl`, 'anyone', async ({ params: [id, v] }) => download((await store.file('code2', id, v)) ?? undefined, 'text/plain; charset=utf-8', FILE));
 route('GET', `/thumb/${NAME}-${NUMBER}\\.jpg`, 'anyone', async ({ params: [id, v] }) => download(await store.file('picture', id, v), 'image/jpeg', FILE));
 
 route('GET', '/api/discover', 'anyone', async () => json(await store.discover(), 200, CACHED));

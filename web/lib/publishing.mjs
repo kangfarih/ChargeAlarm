@@ -1,6 +1,6 @@
 // Builds and signs the list the Android app downloads. No database here.
 import crypto from 'node:crypto';
-import { effectGlsl, ENGINE } from '../shared/assemble.mjs';
+import { appControls, effectGlsl, effectGlslLive, ENGINE, LIVE_ENGINE } from '../shared/assemble.mjs';
 
 const sha = data => crypto.createHash('sha256').update(data).digest('hex');
 
@@ -15,7 +15,10 @@ export function entryFor(m, glsl, picture, version) {
     textures: (m.textures || []).map(t => ({ file: t.file, wrap: t.wrap || 'repeat' })), glslSha256: sha(code),
     glsl: `fx/${m.id}-${version}.glsl`, thumb: `thumb/${m.id}-${version}.jpg`, thumbSha256: sha(picture),
   };
-  return { entry, code };
+  // The same effect for apps that set its controls themselves. Older apps take only the entry above.
+  const code2 = effectGlslLive(m, glsl), { params, detail } = appControls(m, glsl);
+  const entry2 = { ...entry, engine: LIVE_ENGINE, glslSha256: sha(code2), glsl: `fx2/${m.id}-${version}.glsl`, params, detail };
+  return { entry, code, entry2, code2 };
 }
 
 /** The app checks the signature against exactly this text, so store and serve it unchanged. */

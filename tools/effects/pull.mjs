@@ -26,7 +26,8 @@ const names = m => [m.title, m.androidName || titleToAndroid(m.title), m.swiftCa
 const taken = [...here.values()].map(m => [m.id, names(m)]);
 const textureFiles = fs.readdirSync(path.join(ROOT, 'shared/textures'));
 const indexFile = path.join(EFFECTS, 'index.json'), index = JSON.parse(fs.readFileSync(indexFile, 'utf8'));
-for (const entry of JSON.parse(text).effects) {
+// The list also holds version 2 of each effect's code, for newer apps: the source is the same, so one entry is enough.
+for (const entry of JSON.parse(text).effects.filter(e => e.engine === 1)) {
   const own = here.get(entry.id);
   if (own?.bundled || own?.native) { console.log(`${entry.id}: built into the app, left alone`); continue; }
   if (own && own.version >= entry.version) { console.log(`${entry.id}: already here`); continue; }

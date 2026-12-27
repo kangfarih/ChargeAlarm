@@ -57,6 +57,7 @@ fun AlarmFace(
                     update = {
                         it.speed = config.speed
                         it.intensity = config.intensity
+                        it.tuning = config.tuning
                     },
                     modifier = Modifier.fillMaxSize(),
                 )

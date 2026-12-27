@@ -31,6 +31,7 @@ data class AlertConfig(
     val effectOn: Boolean = true,        // off means a plain colour screen
     val speed: Float = 1f,               // how fast the effect moves, 1 is normal
     val intensity: Float = 1f,           // how strong the effect is, 1 is full
+    val tuning: Tuning = Tuning(),       // the effect's own controls and detail level, for [effect]
     val soundUri: String? = null,        // null means the phone's default alarm sound
     val volume: Float = 1f,
     val ringSeconds: Int = 60,           // 1 means play one time
@@ -48,6 +49,7 @@ data class AlertConfig(
         Section.TEXT -> copy(title = from.title, message = from.message)
         Section.LOOK -> copy(
             color = from.color, effect = from.effect, effectOn = from.effectOn, speed = from.speed, intensity = from.intensity,
+            tuning = from.tuning,
         )
         Section.SOUND -> copy(soundUri = from.soundUri, volume = from.volume, ringSeconds = from.ringSeconds)
     }
@@ -83,8 +85,8 @@ data class AppSettings(
         if (kind == AlertKind.FULL) copy(full = config) else copy(low = config)
 
     /** Gives an alert this effect, and turns effects on for it. */
-    fun withEffect(kind: AlertKind, effect: ScreenEffect?, speed: Float, intensity: Float) =
-        withLook(kind, this[kind].copy(effect = effect, effectOn = true, speed = speed, intensity = intensity))
+    fun withEffect(kind: AlertKind, effect: ScreenEffect?, speed: Float, intensity: Float, tuning: Tuning = Tuning()) =
+        withLook(kind, this[kind].copy(effect = effect, effectOn = true, speed = speed, intensity = intensity, tuning = tuning))
 
     fun withEffectOn(kind: AlertKind, on: Boolean) = withLook(kind, this[kind].copy(effectOn = on))
 
@@ -98,12 +100,15 @@ data class AppSettings(
     /** What an alarm that is ringing should use: the saved alert, with the effect being tried if there is one. */
     fun ringing(active: Active): AlertConfig = this[active.kind].let { saved ->
         val trial = active.trial ?: return saved
-        saved.copy(effect = trial.effect, effectOn = true, speed = trial.speed, intensity = trial.intensity, fullScreen = true)
+        saved.copy(
+            effect = trial.effect, effectOn = true, speed = trial.speed, intensity = trial.intensity, tuning = trial.tuning,
+            fullScreen = true,
+        )
     }
 }
 
 /** An effect being tried from its page, not saved to the alert. */
-data class Trial(val effect: ScreenEffect?, val speed: Float, val intensity: Float)
+data class Trial(val effect: ScreenEffect?, val speed: Float, val intensity: Float, val tuning: Tuning = Tuning())
 
 data class Active(val kind: AlertKind, val isTest: Boolean, val percent: Int, val trial: Trial? = null)
 

@@ -122,6 +122,10 @@ without them it skips what it can't run. The same check runs on every push (`.gi
 ## Limits
 
 - Phone GPUs are slower and less precise than a laptop. Test a heavy effect on the emulator or a phone.
-- The Studio's "bends picture" mode uses a made-up screen, not a real one.
+- The Studio's "bends picture" mode uses a made-up screen, unless you give it a background picture.
+- Online, an effect has to compile before it can be submitted or published: the server compiles it with glslang,
+  at every detail level (`web/lib/compile.mjs`). A submitted effect may only use `for` loops with a fixed number
+  of rounds, at most 64 each and 256 for loops inside loops (`heavyCode` in `tools/effects/rules.mjs`). The admin's
+  own effects are not held to the loop limits.
 - The Metal translation is a small text rewriter, not a full compiler. If it can't handle something, the build says so;
   rewrite that line in the common subset.

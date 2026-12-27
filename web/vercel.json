@@ -1,5 +1,10 @@
 {
   "cleanUrls": true,
+  "functions": {
+    "api/index.mjs": {
+      "includeFiles": "node_modules/@webgpu/glslang/dist/node-devel/**"
+    }
+  },
   "redirects": [
     {
       "source": "/:path((?!api/|fx/|thumb/|catalog\\.).*)",

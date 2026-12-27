@@ -22,7 +22,7 @@ interface Draft {
 
 export default function Studio() {
   const me = useMe();
-  useEffect(() => { document.title = 'Create - Battery Alarm Effects Studio'; return () => { document.title = 'Battery Alarm Effects Studio'; }; }, []);
+  useEffect(() => { document.title = 'Build - Battery Alarm Effects Studio'; return () => { document.title = 'Battery Alarm Effects Studio'; }; }, []);
   if (me.isPending) return <main><Loading>Checking who you are…</Loading></main>;
   if (me.isError) return <main><Failed error={me.error} retry={() => me.refetch()}>The Studio could not start.</Failed></main>;
   if (!me.data) return <Welcome />;
@@ -239,7 +239,7 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
       <label className="field">Start from<select defaultValue={start} onChange={e => { from.current = e.target.value; }}>
         <option value="">A simple glow</option>{library.builtIn.map(e => <option key={e.manifest.id} value={e.manifest.id}>{e.manifest.title}</option>)}
       </select></label>
-    </>, ['yes', 'Create', true]);
+    </>, ['yes', 'Build', true]);
     if (!yes) return;
     const base = library.builtIn.find(e => e.manifest.id === from.current), title = name.current.trim(), id = idFromTitle(title);
     const no = !id ? 'The name needs at least one letter.' : mine.current!.some(d => d.id === id) ? 'You already have an effect with that name.'
@@ -294,7 +294,7 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
 
   // One frame for both, so the phone and its player stay in place when the editor opens.
   const editor = cur && editing && <>
-      <PageHead back={{ label: 'Your effects', onClick: () => setEditing(false) }} title={cur.manifest.title || cur.id}
+      <PageHead back={{ label: 'Build effects', onClick: () => setEditing(false) }} title={cur.manifest.title || cur.id}
         lead={<>{state}{dirty() && state !== 'Not saved yet' ? ', with unsaved changes' : ''}
           {waits && cur.published ? `. Version ${cur.published} stays published meanwhile.` : ''}
           {s?.status === 'rejected' && <><br />The admin wrote: {s.note}</>}</>}>
@@ -316,7 +316,7 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
   return (
     <Frame stage={stage} stageLabel="Preview" keepStage={!!editor} className={'studio' + (editor ? ' editing' : '')}>
       {editor || <>
-      <PageHead title="Your effects" lead={drafts.length ? 'Drafts, and what you sent for review. Pick one to see it on the phone.' : 'Start from scratch, or build on one of the app\u2019s effects.'}>
+      <PageHead title="Build an effect" lead={drafts.length ? 'Drafts, and what you sent for review. Pick one to see it on the phone.' : 'Start from scratch, or build on one of the app\u2019s effects.'}>
         <button type="button" className="main" onClick={() => create()}>New effect</button>
       </PageHead>
       {me.guest && <p className="note small">You are a guest. Your effects are kept for this browser. <a href={signInHref('/studio')}>Sign in with GitHub</a> to keep them anywhere: they come with you.</p>}

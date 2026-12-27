@@ -77,7 +77,8 @@ function Loader({ me }: { me: Me }) {
   return <Editor me={me} library={library.data} first={drafts.data} pictures={online.data} reloadDrafts={async () => (await drafts.refetch()).data ?? []} />;
 }
 
-const CODE = 0, PARAMS = 1, SETTINGS = 2, HISTORY = 3;
+// The controls are not a tab: they sit beside the preview, built from the code.
+const CODE = 0, SETTINGS = 2, HISTORY = 3;
 
 /**
  * The editor. Drafts are plain objects that the inputs change in place, and render() redraws: that keeps the
@@ -326,6 +327,9 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
       <button type="button" onClick={() => { if (loop.current) { loop.current.playing = !loop.current.playing; setPlaying(loop.current.playing); } }}>{playing ? 'Pause' : 'Play'}</button>
       {result.ok && fps > 0 && <p className={'small speed ' + (fps < 45 ? 'bad' : 'soft')}>{fps} frames a second on this computer.{fps < 45 ? ' Phones are slower, so try a lower detail or fewer loops.' : ''}</p>}
     </div>}
+    {/* The controls the code declares, beside the preview they change, as in a shader previewer. */}
+    {cur && editing && <section className="tune" aria-label="Controls"><h3>Controls</h3>
+      <Params key={cur.id + ':' + opened} draft={cur} player={player.current} onChange={() => { build(); changed(); }} /></section>}
   </>;
 
   // One frame for both, so the phone and its player stay in place when the editor opens.
@@ -342,11 +346,10 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
         {!(cur.untouched && !cur.revision) && btn('Delete', remove, false, false, true)}
       </PageHead>
       <p className={'small message' + (message[1] ? ' bad' : '')} aria-live="polite">{message[0]}</p>
-      <Chips label="What to edit" value={String(part)} onPick={v => setPart(Number(v))} options={[{ value: String(CODE), text: 'Code' }, { value: String(PARAMS), text: 'Parameters' }, { value: String(SETTINGS), text: 'Settings' }, { value: String(HISTORY), text: 'History' }]} />
+      <Chips label="What to edit" value={String(part)} onPick={v => setPart(Number(v))} options={[{ value: String(CODE), text: 'Code' }, { value: String(SETTINGS), text: 'Details' }, { value: String(HISTORY), text: 'History' }]} />
       <pre className={'code out' + (result.ok ? ' soft' : ' bad')} aria-live="polite">{result.text}</pre>
       {part === CODE && <CodeEditor key={cur.id + ':' + opened} value={cur.glsl} errors={result.errors} helpers={helpers} words={readControls(cur.glsl).params.map(p => 'p_' + p.name)}
         onChange={text => { cur.glsl = text; clearTimeout(timer.current); timer.current = setTimeout(() => build(), 350); changed(); }} />}
-      {part === PARAMS && <div className="panel"><Params key={cur.id} draft={cur} player={player.current} onChange={() => { build(); changed(); }} /></div>}
       {part === SETTINGS && <div className="panel"><Settings key={cur.id} draft={cur} library={library} onChange={rebuild => { if (rebuild) build(); changed(); }} /></div>}
       {part === HISTORY && <div className="panel"><History key={cur.id + ':' + cur.revision} draft={cur} onOpen={old => {
         cur.manifest = { ...old.manifest, id: cur.id, params: [] }; cur.glsl = old.glsl;
@@ -478,7 +481,7 @@ function Params({ draft, player, onChange }: { draft: Draft; player: Player | nu
           </div>
         );
       })}
-      <p className="small soft">Controls are declared at the top of the code, like <code>uniform float p_size; // @range(0.5, 2.0) @default(1.0)</code>. Change names and ranges there. These inputs are for trying values out: people start at the @default value, and Use as default writes the value you picked into the code.</p>
+      <p className="small soft">Declared at the top of the code, like <code>uniform float p_size; // @range(0.5, 2.0) @default(1.0)</code>. Try values here, and Use as default writes one into the code.</p>
       <button type="button" onClick={add}>Add a control</button>
     </>
   );

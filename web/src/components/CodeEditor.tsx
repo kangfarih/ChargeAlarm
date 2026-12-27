@@ -35,7 +35,9 @@ const look = HighlightStyle.define([
   { tag: t.meta, color: '#c9a7ff' }, { tag: t.operator, color: '#d7efe6' },
 ]);
 const theme = EditorView.theme({
+  // The page's own styles do not reach into the shadow root, so the editor's whole look is here.
   '&': { height: '100%', background: 'transparent', color: 'var(--ink)' },
+  '&.cm-focused': { outline: 'none' },
   '.cm-scroller': { fontFamily: 'ui-monospace, Menlo, Consolas, monospace', fontSize: '13px', lineHeight: '1.55' },
   '.cm-content': { padding: '14px 0', caretColor: 'var(--mint)' },
   '.cm-gutters': { background: 'transparent', color: 'var(--soft)', border: 'none' },
@@ -63,8 +65,16 @@ export function CodeEditor({ value, errors, words, helpers, onChange }: {
       const own = latest.current.words.map(label => ({ label, type: 'variable', detail: 'control', boost: 2 }));
       return { from: word.from, options: [...own, ...ENGINE, ...latest.current.helpers, ...GLSL], validFor: /^\w*$/ };
     };
+    // CodeMirror adds its look as <style> elements, which the site's Content-Security-Policy (style-src 'self')
+    // blocks, leaving an editor with no layout and its text pushed out of sight. Inside a shadow root it uses
+    // constructed style sheets instead, which the policy allows.
+    const shadow = host.current!.shadowRoot ?? host.current!.attachShadow({ mode: 'open' });
+    const inner = document.createElement('div');
+    inner.style.height = '100%';
+    shadow.replaceChildren(inner);
     const v = new EditorView({
-      parent: host.current!,
+      root: shadow,
+      parent: inner,
       state: EditorState.create({
         doc: value,
         extensions: [
@@ -79,7 +89,7 @@ export function CodeEditor({ value, errors, words, helpers, onChange }: {
       }),
     });
     view.current = v;
-    return () => { v.destroy(); view.current = null; };
+    return () => { v.destroy(); inner.remove(); view.current = null; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The compile errors, underlined on their lines. An error in the shared code has no line here.

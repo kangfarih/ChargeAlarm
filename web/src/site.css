@@ -134,6 +134,9 @@ dialog h2 { font-size: 1.3rem; }
 .studio h2.section { margin: 8px 0 16px; }
 .studio .message { margin: 0 0 8px; min-height: 1.5em; }
 .studio .message:empty { min-height: 0; }
+.stage .tune { margin-top: 18px; }
+.stage .tune h3 { margin: 0 0 10px; font-size: 1rem; }
+.stage .param { grid-template-columns: 84px 1fr 64px; gap: 8px; }
 .param { display: grid; grid-template-columns: 110px 1fr 84px; gap: 12px; align-items: center; margin-bottom: 12px; }
 .param input { width: 100%; }
 .param .edit { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: .875rem; margin-bottom: 10px; }
@@ -144,8 +147,6 @@ dialog h2 { font-size: 1.3rem; }
 .code { font: 13px/1.55 ui-monospace, Menlo, Consolas, monospace; }
 .editor { border-radius: 16px; overflow: hidden; height: max(380px, calc(100vh - 380px)); background: var(--code); margin-top: 12px; border: 1px solid var(--line); }
 .editor:focus-within { border-color: var(--mint); box-shadow: 0 0 0 3px rgb(93 255 168 / .18); }
-.editor .cm-editor { height: 100%; }
-.editor .cm-editor.cm-focused { outline: 0; }
 .speed { margin: 4px 0 0; flex-basis: 100%; }
 label.button:focus-within { box-shadow: 0 0 0 3px rgb(93 255 168 / .4); }
 .history { list-style: none; padding: 0; margin: 0; }

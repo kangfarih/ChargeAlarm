@@ -12,6 +12,7 @@ import { api, type BuiltIn, type Library, type Manifest, type Me } from '../lib/
 import { animate, type Loop } from '../lib/animate';
 import { light } from '../lib/glow';
 import { createPlayer, type Control, type ControlValue, type Player } from '../lib/player.js';
+import { pictureOf } from '../lib/thumbs';
 import { signInHref, useLibrary, useMe } from '../lib/queries';
 import { useGuest } from '../lib/useGuest';
 import { useWide } from '../lib/useWide';
@@ -77,8 +78,8 @@ function Loader({ me }: { me: Me }) {
   return <Editor me={me} library={library.data} first={drafts.data} pictures={online.data} reloadDrafts={async () => (await drafts.refetch()).data ?? []} />;
 }
 
-// The controls are not a tab: they sit beside the preview, built from the code.
-const CODE = 0, SETTINGS = 2, HISTORY = 3;
+// Controls are read from the code; the tab only tries values out and writes defaults back into it.
+const CODE = 0, PARAMS = 1, SETTINGS = 2, HISTORY = 3;
 
 /**
  * The editor. Drafts are plain objects that the inputs change in place, and render() redraws: that keeps the
@@ -327,9 +328,7 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
       <button type="button" onClick={() => { if (loop.current) { loop.current.playing = !loop.current.playing; setPlaying(loop.current.playing); } }}>{playing ? 'Pause' : 'Play'}</button>
       {result.ok && fps > 0 && <p className={'small speed ' + (fps < 45 ? 'bad' : 'soft')}>{fps} frames a second on this computer.{fps < 45 ? ' Phones are slower, so try a lower detail or fewer loops.' : ''}</p>}
     </div>}
-    {/* The controls the code declares, beside the preview they change, as in a shader previewer. */}
-    {cur && editing && <section className="tune" aria-label="Controls"><h3>Controls</h3>
-      <Params key={cur.id + ':' + opened} draft={cur} player={player.current} onChange={() => { build(); changed(); }} /></section>}
+
   </>;
 
   // One frame for both, so the phone and its player stay in place when the editor opens.
@@ -346,10 +345,11 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
         {!(cur.untouched && !cur.revision) && btn('Delete', remove, false, false, true)}
       </PageHead>
       <p className={'small message' + (message[1] ? ' bad' : '')} aria-live="polite">{message[0]}</p>
-      <Chips label="What to edit" value={String(part)} onPick={v => setPart(Number(v))} options={[{ value: String(CODE), text: 'Code' }, { value: String(SETTINGS), text: 'Details' }, { value: String(HISTORY), text: 'History' }]} />
+      <Chips label="What to edit" value={String(part)} onPick={v => setPart(Number(v))} options={[{ value: String(CODE), text: 'Code' }, { value: String(PARAMS), text: 'Controls' }, { value: String(SETTINGS), text: 'Details' }, { value: String(HISTORY), text: 'History' }]} />
       <pre className={'code out' + (result.ok ? ' soft' : ' bad')} aria-live="polite">{result.text}</pre>
       {part === CODE && <CodeEditor key={cur.id + ':' + opened} value={cur.glsl} errors={result.errors} helpers={helpers} words={readControls(cur.glsl).params.map(p => 'p_' + p.name)}
         onChange={text => { cur.glsl = text; clearTimeout(timer.current); timer.current = setTimeout(() => build(), 350); changed(); }} />}
+      {part === PARAMS && <div className="panel controls-panel"><Params key={cur.id + ':' + opened} draft={cur} player={player.current} onChange={() => { build(); changed(); }} /></div>}
       {part === SETTINGS && <div className="panel"><Settings key={cur.id} draft={cur} library={library} onChange={rebuild => { if (rebuild) build(); changed(); }} /></div>}
       {part === HISTORY && <div className="panel"><History key={cur.id + ':' + cur.revision} draft={cur} onOpen={old => {
         cur.manifest = { ...old.manifest, id: cur.id, params: [] }; cur.glsl = old.glsl;
@@ -375,7 +375,7 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
         {shown.length ? <ul className="grid">
             {shown.map(d => {
               const st = statusOf(d);
-              return <li key={d.id}><Card img={pictures[d.id]} tint={d.manifest.glow} title={d.manifest.title || d.id} sub={d.manifest.category} current={d === cur}
+              return <li key={d.id}><Card img={pictures[d.id]} draw={() => pictureOf(library, { ...d.manifest, id: d.id }, d.glsl)} tint={d.manifest.glow} title={d.manifest.title || d.id} sub={d.manifest.category} current={d === cur}
                 badge={{ text: STATUSES.find(([v]) => v === st)![2], tone: st }} onClick={() => open(d)} /></li>;
             })}
           </ul>
@@ -431,21 +431,47 @@ const hex = (rgb: number[]) => '#' + rgb.map(v => Math.round(Math.max(0, Math.mi
 const unhex = (h: string) => [1, 3, 5].map(i => Math.round(parseInt(h.slice(i, i + 2), 16) / 255 * 100) / 100);
 const KINDS = [['float', 'Slider'], ['vec2', 'Position (two sliders)'], ['color', 'Colour'], ['choice', 'Choice'], ['bool', 'On or off']] as const;
 
-/** One control, the way it is shown for trying out values. */
+const places = (step?: number) => (!step || step < 0.1 ? 2 : step < 1 ? 1 : 0);
+
+/** A full-width slider under its label, with the value on the right. */
+function Slider({ label, min = 0, max = 1, step = 0.01, value, put }: { label: string; min?: number; max?: number; step?: number; value: number; put: (n: number) => void }) {
+  const fill = max > min ? Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100)) : 0;
+  return (
+    <div className="ctl">
+      <div className="ctl-head"><span>{label}</span>
+        <output className="ctl-value">{value.toFixed(places(step))}</output></div>
+      {/* --fill colours the track up to the thumb; set through the style object, which the page's rules allow */}
+      <input type="range" className="ctl-range" min={min} max={max} step={step} value={value} aria-label={label} style={{ '--fill': `${fill}%` } as React.CSSProperties} onChange={e => put(Number(e.target.value))} />
+    </div>
+  );
+}
+
+/** One control, the way it is shown for trying out values: each kind in the same stacked layout. */
 function ControlInput({ p, value, set }: { p: Control; value: ControlValue; set: (v: ControlValue) => void }) {
-  const label = p.label || p.name;
-  const slider = (v: number, put: (n: number) => void, part = '') => <>
-    <input type="range" min={p.min} max={p.max} step={p.step || 0.01} value={v} aria-label={label + part} onChange={e => put(Number(e.target.value))} />
-    <input type="number" step={p.step || 0.01} value={v} aria-label={label + part + ' value'} onChange={e => put(Number(e.target.value))} />
-  </>;
+  const label = p.label || p.name, step = p.step || 0.01;
   if (p.type === 'vec2') {
     const v = value as number[];
-    return <div className="xy">{slider(v[0], n => set([n, v[1]]), ', across')}{slider(v[1], n => set([v[0], n]), ', down')}</div>;
+    return <>
+      <Slider label={`${label}: left and right`} min={p.min} max={p.max} step={step} value={v[0]} put={n => set([n, v[1]])} />
+      <Slider label={`${label}: up and down`} min={p.min} max={p.max} step={step} value={v[1]} put={n => set([v[0], n])} />
+    </>;
   }
-  if (p.type === 'color') return <input type="color" value={hex(value as number[])} aria-label={label} onChange={e => set(unhex(e.target.value))} />;
-  if (p.type === 'choice') return <select value={value as number} aria-label={label} onChange={e => set(Number(e.target.value))}>{p.options!.map((o, i) => <option key={i} value={i}>{o}</option>)}</select>;
-  if (p.type === 'bool') return <input type="checkbox" checked={!!value} aria-label={label} onChange={e => set(e.target.checked)} />;
-  return slider(value as number, set);
+  if (p.type === 'color') return (
+    <div className="ctl"><div className="ctl-head"><span>{label}</span>
+      <label className="ctl-swatch"><span className="soft">{hex(value as number[])}</span>
+        <input type="color" value={hex(value as number[])} aria-label={label} onChange={e => set(unhex(e.target.value))} /></label></div></div>
+  );
+  if (p.type === 'choice') return (
+    <div className="ctl"><div className="ctl-head"><span>{label}</span><span className="soft">{p.options![value as number]}</span></div>
+      <div className="ctl-choices" role="group" aria-label={label}>{p.options!.map((o, i) => (
+        <button key={i} type="button" aria-pressed={value === i} onClick={() => set(i)}>{o}</button>
+      ))}</div></div>
+  );
+  if (p.type === 'bool') return (
+    <label className="ctl ctl-head ctl-bool"><span>{label}</span>
+      <input type="checkbox" role="switch" checked={!!value} aria-label={label} onChange={e => set(e.target.checked)} /></label>
+  );
+  return <Slider label={label} min={p.min} max={p.max} step={step} value={value as number} put={set} />;
 }
 
 /** The controls declared in the code. Ranges and names are changed in the code; this tries values out. */
@@ -473,7 +499,6 @@ function Params({ draft, player, onChange }: { draft: Draft; player: Player | nu
         const set = (v: ControlValue) => { values[p.name] = v; render(); };
         return (
           <div className="param" key={p.name}>
-            <span>{p.label || p.name}</span>
             <ControlInput p={p} value={value} set={set} />
             {own && <div className="edit soft">p_{p.name}
               <button type="button" disabled={values[p.name] === undefined} onClick={() => { const v = values[p.name]; delete values[p.name]; edit(setDefault(draft.glsl, p.name, v)); }}>Use as default</button>

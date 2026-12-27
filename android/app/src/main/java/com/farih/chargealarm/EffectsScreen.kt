@@ -450,7 +450,8 @@ private fun EffectDownload(entry: CatalogEntry?, config: AlertConfig, onBack: ()
 @Composable
 private fun MiniAlarm(config: AlertConfig, dimCenter: Boolean, picture: @Composable () -> Unit) {
     val shadow = TextStyle(shadow = Shadow(Color(0xB0000000), Offset(0f, 1f), 8f))
-    // Only a picture of an alarm, so a screen reader gets the card's name and not these words.
+    // Only a picture of an alarm, so a screen reader gets the card's name and not these words. No percent:
+    // it is the same number on every card, and the effect's own page still shows it.
     Box(Modifier.fillMaxWidth().aspectRatio(0.62f).clearAndSetSemantics {}) {
         picture()
         Box(Modifier.fillMaxSize().background(Color(0x30000000)))
@@ -461,7 +462,6 @@ private fun MiniAlarm(config: AlertConfig, dimCenter: Boolean, picture: @Composa
             Modifier.align(Alignment.Center).padding(horizontal = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("${config.level}%", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Light, style = shadow)
             Text(
                 config.filled(config.title, config.level), color = Color.White, fontSize = 12.sp, lineHeight = 15.sp,
                 fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, style = shadow,

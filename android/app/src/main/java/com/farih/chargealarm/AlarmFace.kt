@@ -30,7 +30,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 
 /**
  * What the alarm looks like: the effect, the percent, the words and the two buttons.
- * The full-screen alarm draws it as is; the Effects tab draws a [compact] copy without the buttons as a preview.
+ * The full-screen alarm draws it as is; the Effects tab draws a clean effect preview.
  */
 @Composable
 fun AlarmFace(
@@ -63,15 +63,15 @@ fun AlarmFace(
                 )
             }
         }
-        if (playing != null) Shade(playing.dimCenter)
-        Column(
-            (if (compact) Modifier.fillMaxSize().padding(16.dp) else Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp)),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Spacer(Modifier.weight(1f))
-            AlarmWords(config, percent, compact)
-            Spacer(Modifier.weight(1f))
-            if (!compact) {
+        if (!compact) {
+            if (playing != null) Shade(playing.dimCenter)
+            Column(
+                Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Spacer(Modifier.weight(1f))
+                AlarmWords(config, percent, compact = false)
+                Spacer(Modifier.weight(1f))
                 Button(
                     onClick = onSnooze,
                     colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),

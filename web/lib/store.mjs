@@ -8,7 +8,33 @@ import { query, tx } from './db.mjs';
 import { Refused } from './http.mjs';
 import { entryFor, nextVersion, signList } from './publishing.mjs';
 
-export const builtIn = id => library.builtIn.find(e => e.manifest.id === id);
+// ---------------------------------------------------------------- the effects built into the apps
+
+// The database is their main copy: the version the apps ship, plus any update of one published online since, which
+// the next app build takes in (tools/effects/pull.mjs). Until the table is filled by web/import.mjs, the repo's copy
+// stands in.
+let builtInCache = null, builtInAt = 0;
+const BUILT_IN_SECONDS = 30;
+
+/** The effects built into the apps, in the apps' order: { manifest, glsl } like the repo's copy. */
+export async function builtIns() {
+  if (builtInCache && Date.now() - builtInAt < BUILT_IN_SECONDS * 1000) return builtInCache;
+  try {
+    const rows = await query('select manifest, glsl from builtins order by position, id');
+    builtInCache = rows.length ? rows : library.builtIn;
+  } catch (e) {
+    console.error('built-in effects read from the repo copy:', e.message);
+    builtInCache = library.builtIn;
+  }
+  builtInAt = Date.now();
+  return builtInCache;
+}
+/** What the Studio's pages need besides the effects online: the shared shader code and the built-in effects. */
+export const siteLibrary = async () => ({ common: library.common, platform: library.platform, textureFiles: library.textureFiles, builtIn: await builtIns() });
+export const builtIn = async id => (await builtIns()).find(e => e.manifest.id === id);
+/** The picture the app shows for a built-in effect, when the database has one. */
+export const builtInPicture = async id => (await query('select picture from builtins where id = $1', [id]))[0]?.picture ?? undefined;
+
 
 /** What a guest may do, kept lower than for a GitHub account because a guest costs nothing to make. */
 export const GUEST = { drafts: 10, waiting: 2, queue: 30 };
@@ -61,7 +87,7 @@ function mustBeLight(glsl) {
 
 /** A name belongs to whoever used it first. Built-in names are the admin's. */
 async function mustBeFree(client, person, id) {
-  if (builtIn(id) && !person.admin) throw new Refused(409, 'That name is used by an effect in the app. Please pick another.');
+  if (await builtIn(id) && !person.admin) throw new Refused(409, 'That name is used by an effect in the app. Please pick another.');
   const { rows } = await client.query(
     `select owner from drafts where id = $1 union select owner from versions where id = $1
      union select owner from submissions where id = $1 and status = 'submitted'`, [id]);
@@ -156,7 +182,7 @@ export async function saveDraft(person, id, { manifest, glsl, revision }) {
       if (!rows.length) throw new Refused(409, 'This effect was changed or deleted somewhere else. Copy your code, then reload the page.');
       return rows[0];
     }
-    if (id !== idFromTitle(m.title) && !(person.admin && builtIn(id))) throw new Refused(400, 'The name does not fit this effect. Please make it again.');
+    if (id !== idFromTitle(m.title) && !(person.admin && await builtIn(id))) throw new Refused(400, 'The name does not fit this effect. Please make it again.');
     const { rows: [{ count }] } = await client.query('select count(*)::int from drafts where owner = $1', [person.githubId]);
     const most = person.guest ? GUEST.drafts : 50;
     if (count >= most) throw new Refused(409, `You have ${most} effects, which is the most${person.guest ? ' for a guest' : ''}. Delete one first.`);
@@ -213,7 +239,7 @@ export async function publishInto(client, { id, manifest, glsl, picture, owner }
   await mustCompile(m, glsl);
   const list = await lockList(client);
   const { rows: [{ last }] } = await client.query('select max(version) as last from versions where id = $1', [id]);
-  const version = nextVersion({ published: last ?? 0, retired: Object.hasOwn(list.retired, id) ? list.retired[id] : 0, builtIn: builtIn(id)?.manifest.version });
+  const version = nextVersion({ published: last ?? 0, retired: Object.hasOwn(list.retired, id) ? list.retired[id] : 0, builtIn: (await builtIn(id))?.manifest.version });
   const { entry, code, entry2, code2 } = entryFor(m, glsl, image, version);
   await client.query('update versions set listed = false where id = $1 and listed', [id]);
   await client.query('insert into versions (id, version, entry, code, picture, manifest, source, listed, owner, published_at, entry2, code2) values ($1,$2,$3,$4,$5,$6,$7,true,$8,now(),$9,$10)',
@@ -279,7 +305,7 @@ const waiting = async (client, number) => {
 
 export const approve = (number, picture) => tx(async client => {
   const s = await waiting(client, number);
-  if (builtIn(s.id) && s.owner !== process.env.ADMIN_GITHUB_ID) throw new Refused(409, 'An effect in the app now has this name. Reject it and ask for another name.');
+  if (await builtIn(s.id) && s.owner !== process.env.ADMIN_GITHUB_ID) throw new Refused(409, 'An effect in the app now has this name. Reject it and ask for another name.');
   const result = await publishInto(client, { id: s.id, manifest: s.manifest, glsl: s.glsl, picture, owner: s.owner });
   await client.query(`update submissions set status = 'published' where number = $1`, [number]);
   return result;
@@ -297,7 +323,7 @@ export const discover = () => query(
    from versions v left join people p on p.github_id = v.owner where listed order by v.manifest->>'title'`);
 // ---------------------------------------------------------------- searching
 
-const BUILT_IN = JSON.stringify(library.builtIn.map(e => ({ id: e.manifest.id, title: e.manifest.title, category: e.manifest.category, version: e.manifest.version ?? 1 })));
+const builtInRows = async () => JSON.stringify((await builtIns()).map(e => ({ id: e.manifest.id, title: e.manifest.title, category: e.manifest.category, version: e.manifest.version ?? 1 })));
 const ORDER = {
   popular: 'likes desc, lower(e.title), e.id',
   newest: 'e.published_at desc nulls last, lower(e.title), e.id',
@@ -330,7 +356,7 @@ export async function search({ q = '', category = '', sort = 'popular', limit = 
      where ($2 = '' or e.title ilike $2 or e.author ilike $2 or e.id ilike $2)
        and ($3 = '' or e.category = $3) and ($6 = '' or e.id = $6)
      order by ${ORDER[sort]} limit $4 offset $5`,
-    [BUILT_IN, like, category, limit, offset, id]);
+    [await builtInRows(), like, category, limit, offset, id]);
   const total = rows[0]?.total ?? 0;
   return { items: rows.map(({ total: _, ...r }) => r), total, next: offset + rows.length < total ? offset + rows.length : null };
 }

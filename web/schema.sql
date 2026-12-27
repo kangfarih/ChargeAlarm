@@ -63,6 +63,17 @@ alter table versions add column if not exists entry2 json;
 alter table versions add column if not exists code2 text;
 -- For sorting by newest. Versions published before this column existed have none.
 alter table versions add column if not exists published_at timestamptz;
+-- The effects built into the apps. This is their main copy: the app build takes them from here (pull.mjs), and
+-- effects/fx/ in the repo is the backup. manifest keeps the apps' names for them (androidName, swiftCase) and the
+-- version; publishing an update of one online moves it here too. picture is the app's own, 360 by 780.
+create table if not exists builtins (
+  id text primary key,
+  position int not null,
+  manifest json not null,
+  glsl text not null,
+  picture bytea,
+  updated_at timestamptz not null default now()
+);
 -- The one signed list the app downloads. "text" is served exactly as it was signed.
 create table if not exists list (
   one       boolean primary key default true check (one),

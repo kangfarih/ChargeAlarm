@@ -20,7 +20,7 @@
   ],
   "rewrites": [
     {
-      "source": "/:file(catalog\\.json|catalog\\.sig)",
+      "source": "/:file(catalog\\.json|catalog\\.sig|library\\.json)",
       "destination": "/api/index?__path=/:file"
     },
     {

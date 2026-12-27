@@ -31,6 +31,11 @@ jobs:
           fi
           echo "VERSION_NAME=$version" >> "$GITHUB_ENV"
 
+      # The database is the main copy of the effects. This only warns: the release builds what the repo holds.
+      - name: Look for effects the Studio has that the repo does not
+        continue-on-error: true
+        run: node tools/effects/pull.mjs --check
+
       - name: Build the signed app bundle
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}

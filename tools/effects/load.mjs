@@ -15,9 +15,10 @@ export function titleToSwift(t) {
   return w.map((x, i) => (i ? x[0].toUpperCase() + x.slice(1) : x[0].toLowerCase() + x.slice(1))).join('');
 }
 
-export function load() {
+/** skipMissing: leave out an effect whose folder is gone, for pull.mjs, which puts it back. The build never does. */
+export function load({ skipMissing = false } = {}) {
   const index = JSON.parse(read(path.join(EFFECTS, 'index.json')));
-  const effects = index.order.map(id => {
+  const effects = index.order.filter(id => !skipMissing || fs.existsSync(path.join(EFFECTS, 'fx', id, 'effect.json'))).map(id => {
     const dir = path.join(EFFECTS, 'fx', id);
     const manifest = JSON.parse(read(path.join(dir, 'effect.json')));
     if (manifest.id !== id) throw new Error(`fx/${id}/effect.json has id "${manifest.id}"`);

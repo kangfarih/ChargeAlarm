@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { load, ROOT } from '../tools/effects/load.mjs';
 import { close, tx } from './lib/db.mjs';
+import { PICTURES } from './library.mjs';
 
 const admin = process.env.DEV_ADMIN === '1' ? '1' : process.env.ADMIN_GITHUB_ID, [username, ...ids] = process.argv.slice(2);
 if (!process.env.DATABASE_URL || !/^\d+$/.test(admin || '') || !username) { console.error('Set DATABASE_URL and ADMIN_GITHUB_ID, and give the admin\'s GitHub name.'); process.exit(2); }
@@ -16,7 +17,17 @@ try {
   console.log(await tx(async client => {
     await client.query(fs.readFileSync(path.join(ROOT, 'web/schema.sql'), 'utf8'));
     await client.query('insert into people (github_id, username) values ($1, $2) on conflict do nothing', [admin, username]);
-    if ((await client.query('select 1 from list')).rows.length) return 'Tables are ready. A list is already there, so nothing was moved.';
+    // The built-in effects move in once. After that the database is their main copy, so the repo never overwrites it.
+    const order = JSON.parse(fs.readFileSync(path.join(ROOT, 'effects/index.json'), 'utf8')).order;
+    let added = 0;
+    for (const { manifest, glsl } of load().effects.filter(e => e.manifest.bundled && !e.manifest.native)) {
+      const picture = path.join(PICTURES, `${manifest.id}.jpg`);
+      const { rowCount } = await client.query('insert into builtins (id, position, manifest, glsl, picture) values ($1, $2, $3, $4, $5) on conflict (id) do nothing',
+        [manifest.id, order.indexOf(manifest.id), JSON.stringify(manifest), glsl, fs.existsSync(picture) ? fs.readFileSync(picture) : null]);
+      added += rowCount;
+    }
+    const builtIns = added ? ` Moved ${added} built-in effects in.` : '';
+    if ((await client.query('select 1 from list')).rows.length) return `Tables are ready.${builtIns} A list is already there, so nothing else was moved.`;
     // The signature covers the exact bytes, so the list goes in as it is.
     const text = fs.readFileSync(path.join(SITE, 'catalog.json'), 'utf8'), signature = fs.readFileSync(path.join(SITE, 'catalog.sig'), 'utf8');
     const { seq, effects, retired } = JSON.parse(text), sources = load().effects;
@@ -28,7 +39,7 @@ try {
       await client.query('insert into drafts (id, owner, manifest, glsl) values ($1, $2, $3, $4)', [entry.id, admin, JSON.stringify(own), glsl]);
     }
     await client.query('insert into list (seq, text, signature, retired) values ($1, $2, $3, $4)', [seq, text, signature, JSON.stringify(retired || {})]);
-    return `Tables are ready. Moved ${effects.length} effects, list number ${seq}.`;
+    return `Tables are ready.${builtIns} Moved ${effects.length} effects, list number ${seq}.`;
   }));
   if (ids.length) console.log(await tx(async client => {
     const sources = load().effects, done = [];

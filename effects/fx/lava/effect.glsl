@@ -1,3 +1,4 @@
+uniform float p_heat; // @label("Heat") @range(0.4, 1.6) @default(1.0)
 // From dark red through orange to nearly white.
 vec3 lavaHeat(float h) {
     vec3 c = mix(vec3(0.2, 0.01, 0.03), vec3(0.95, 0.16, 0.03), smoothstep(0.0, 0.45, h));

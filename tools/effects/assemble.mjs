@@ -1,20 +1,30 @@
 // Builds shader source from effects/. Pure functions, no Node APIs, so the web editor
 // imports this same file and previews exactly what the apps will run.
+import { resolveControls, stripDeclarations, TYPES } from './params.mjs';
 
 export const BUILTIN_PARAMS = [
-  { name: 'speed', label: 'Speed', min: 0.2, max: 3, step: 0.05, default: 1, note: 'Scales uTime' },
-  { name: 'intensity', label: 'Intensity', min: 0.2, max: 1, step: 0.05, default: 1, note: 'Blends the finished effect with what is behind it' },
+  { name: 'speed', label: 'Speed', type: 'float', min: 0.2, max: 3, step: 0.05, default: 1, note: 'Scales uTime' },
+  { name: 'intensity', label: 'Intensity', type: 'float', min: 0.2, max: 1, step: 0.05, default: 1, note: 'Blends the finished effect with what is behind it' },
 ];
 
+/** The effect with its controls read from its code (or, for an older effect, from its manifest). */
+export function withControls(m, glsl) {
+  if (m.native) return { ...m, params: [] };
+  const { params, detail } = resolveControls(m, glsl);
+  return { ...m, params, detail };
+}
+
 export function paramsOf(m) {
-  const own = (m.params || []).map(p => ({ step: 0.01, ...p }));
+  const own = (m.params || []).map(p => ({ step: 0.01, type: 'float', ...p }));
   return [...BUILTIN_PARAMS, ...own];
 }
 export const paramUniform = (id, name) => `p_${id}_${name}`;
 
 // The effect author writes p_speed; the file holds p_<id>_speed so effects never collide.
-export function prepareEffect(m, glsl) {
-  let s = glsl;
+// keepLines leaves the declarations as empty lines, so compile errors keep the author's line numbers.
+export function prepareEffect(manifest, glsl, keepLines = false) {
+  const m = withControls(manifest, glsl);
+  let s = stripDeclarations(glsl, keepLines);
   for (const p of paramsOf(m)) s = s.replace(new RegExp(`\\bp_${p.name}\\b`, 'g'), paramUniform(m.id, p.name));
   s = s.replace(/\buTime\b/g, `(uTime * ${paramUniform(m.id, 'speed')})`);
   // Scale the finished colour (premultiplied), so Intensity works the same in every effect.
@@ -23,6 +33,18 @@ export function prepareEffect(m, glsl) {
 }
 
 const num = v => (Number.isInteger(v) ? v.toFixed(1) : String(v));
+/** A control's value written as a GLSL (or, with metal, Metal) literal. */
+function literal(p, v, metal = false) {
+  const vec = n => (metal ? `float${n}` : `vec${n}`);
+  if (p.type === 'vec2') return `${vec(2)}(${v.map(num).join(', ')})`;
+  if (p.type === 'color') return `${vec(3)}(${v.map(num).join(', ')})`;
+  if (p.type === 'choice') return String(v);
+  if (p.type === 'bool') return v ? 'true' : 'false';
+  return num(v);
+}
+const METAL_TYPES = { float: 'float', vec2: 'float2', color: 'float3', choice: 'int', bool: 'bool' };
+// DETAIL is a define: each effect sets its own, so the shared files can hold many effects.
+const detailDef = (m, level) => (m.detail ? `#undef DETAIL\n#define DETAIL ${level ?? m.detail.default}\n` : '');
 
 export const GLSL_UNIFORMS = `precision highp float;
 precision highp int;
@@ -50,11 +72,11 @@ export const GLSL_MAIN = `void main() {
 }
 `;
 
-// mode 'web': params are uniforms the editor sets. mode 'baked': params are constants.
-function paramDecls(m, mode) {
+// mode 'web': params are uniforms the editor sets. mode 'baked': params are constants. m has its controls.
+function paramDecls(m, mode, detail) {
   return paramsOf(m).map(p => mode === 'web'
-    ? `uniform float ${paramUniform(m.id, p.name)};`
-    : `const float ${paramUniform(m.id, p.name)} = ${num(p.default)};`).join('\n') + '\n';
+    ? `uniform ${TYPES[p.type]} ${paramUniform(m.id, p.name)};`
+    : `const ${TYPES[p.type]} ${paramUniform(m.id, p.name)} = ${literal(p, p.default)};`).join('\n') + '\n' + detailDef(m, detail);
 }
 
 // The shared code around an effect. The app keeps these two halves and puts a downloaded effect between
@@ -63,13 +85,15 @@ export const ENGINE = 1;
 export const engineHead = ({ common, platform, banner = '' }) => [banner, GLSL_UNIFORMS, common, '', platform, ''].join('\n');
 export const engineMain = () => GLSL_MAIN;
 /** One effect on its own, parameters baked in: what a catalog download holds. */
-export const effectGlsl = (m, glsl) => paramDecls(m, 'baked') + prepareEffect(m, glsl);
+export const effectGlsl = (m, glsl) => paramDecls(withControls(m, glsl), 'baked') + prepareEffect(m, glsl);
 
 // Everything after the "#version" line. `only` = one effect (web editor), else all of them.
-export function assembleGlsl({ common, platform, effects, mode, banner = '', markStart = false }) {
+// detail picks a detail level for the web editor; otherwise each effect gets its default.
+export function assembleGlsl({ common, platform, effects, mode, banner = '', markStart = false, detail }) {
   const out = [banner, GLSL_UNIFORMS, common, '', platform, ''];
-  for (const { manifest: m, glsl } of effects) {
-    out.push(`// ======== ${m.title.replace(/[\r\n]+/g, ' ')} (${m.id}) ========`, paramDecls(m, mode) + (markStart ? '//@@EFFECT_START\n' : '') + prepareEffect(m, glsl), '');
+  for (const { manifest, glsl } of effects) {
+    const m = withControls(manifest, glsl);
+    out.push(`// ======== ${m.title.replace(/[\r\n]+/g, ' ')} (${m.id}) ========`, paramDecls(m, mode, detail) + (markStart ? '//@@EFFECT_START\n' : '') + prepareEffect(m, glsl, mode === 'web'), '');
   }
   out.push(GLSL_MAIN);
   return out.join('\n');
@@ -124,7 +148,8 @@ function splitEntry(id, text) {
 const UNIFORMS = { uTime: 'u.time', uSize: 'u.size', uStrength: 'u.strength', uFade: 'u.fade', uKind: 'u.kind', uPercent: 'u.percent', uLive: 'u.live', uCursor: 'u.cursor', vUv: 'in.uv' };
 const WRAP = { repeat: 'repeat', mirror: 'mirrored_repeat', clamp: 'clamp_to_edge' };
 
-export function effectToMetal(m, glsl) {
+export function effectToMetal(manifest, glsl) {
+  const m = withControls(manifest, glsl);
   const text = prepareEffect(m, glsl);
   const [before, entry, after] = splitEntry(m.id, text);
   const code = t => t.replace(/\/\/.*$/gm, '');
@@ -139,7 +164,7 @@ export function effectToMetal(m, glsl) {
   const args = tex.map((_, i) => `texture2d<float> t${i} [[texture(${i})]]`);
   const smp = tex.map((t, i) => `    constexpr sampler smp${i}(address::${WRAP[t.wrap || 'repeat']}, filter::linear);`);
   const sig = `fragment float4 ${m.id}(V in [[stage_in]], constant U& u [[buffer(0)]], ${[...args, 'texture2d<float> s [[texture(2)]]'].join(', ')})`;
-  const params = paramsOf(m).map(p => `constant float ${paramUniform(m.id, p.name)} = ${num(p.default)};`).join('\n');
+  const params = paramsOf(m).map(p => `constant ${METAL_TYPES[p.type]} ${paramUniform(m.id, p.name)} = ${literal(p, p.default, true)};`).join('\n') + (m.detail ? '\n' + detailDef(m).trimEnd() : '');
   const head = body.replace(/^\{/, `{\n${smp.join('\n')}${smp.length ? '\n' : ''}`);
   return `${params}\n${glslToMetal(before)}${sig} ${head}${glslToMetal(after)}`;
 }

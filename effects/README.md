@@ -10,8 +10,8 @@ effects/
   lib/common.glsl          helpers every effect can use (hash, fbm, edge, ...). Pure: reads no uniforms.
   lib/platform.glsl        paint(), liveOut(), scr(), blurScr(): the helpers that read uniforms (Android, web)
   lib/platform.metal       the same four for Metal (Mac). Keep the two in step.
-  fx/<id>/effect.json      name, category (which filter lists it on Android), textures, glow colour, parameters
-  fx/<id>/effect.glsl      the shader: one function  vec4 <id>() { ... }
+  fx/<id>/effect.json      name, category (which filter lists it on Android), textures, glow colour
+  fx/<id>/effect.glsl      the shader: its controls at the top, then one function  vec4 <id>() { ... }
 ```
 
 ## Edit in the Studio
@@ -72,16 +72,38 @@ Rules that keep the Mac translation working:
   `for` loops with a fixed count, `const` tables at the top of the file.
 - Name effect-local helpers so they do not clash with another effect's (all effects share one file).
 
-### Parameters
+### Controls
 
-Every effect has two built-in sliders: **Speed** scales `uTime` and **Intensity** fades the finished effect (what `paint()` and `liveOut()` return). Add your own in
-`effect.json`:
+Every effect has two built-in sliders: **Speed** scales `uTime` and **Intensity** fades the finished effect (what `paint()` and
+`liveOut()` return). Declare your own at the top of `effect.glsl`, one per line:
 
-```json
-"params": [{ "name": "orbs", "label": "Orb count", "min": 0, "max": 2, "default": 1, "step": 0.01 }]
+```glsl
+uniform float p_size;   // @label("Size") @range(0.6, 1.4) @default(1.0) @step(0.01)
+uniform vec2  p_offset; // @label("Position") @range(-0.5, 0.5) @default(-0.12, 0.15)
+uniform vec3  p_tint;   // @color @default(1.0, 0.55, 0.2)
+uniform int   p_shape;  // @options("Flat", "Diagonal") @default(1)
+uniform bool  p_stars;  // @default(true)
+// @detail("Low", "Medium", "High") @default(2)
 ```
 
-Use it in the shader as `p_orbs`. The Studio makes it a live slider. The apps get the **default** value baked in as a constant.
+| Type | Control | Settings |
+| --- | --- | --- |
+| `float` | slider | `@range(lowest, highest)` needed, `@default`, `@step` (0.01 if left out) |
+| `vec2` | two sliders, across and down | `@range` for both, `@default(x, y)` |
+| `vec3` with `@color` | colour | `@default(r, g, b)`, each 0.0 to 1.0 |
+| `int` with `@options` | choice | `@options("A", "B", ...)` (2 to 8), `@default` is the number of the option, from 0 |
+| `bool` | on or off | `@default(true)` or `false` |
+
+Every control takes `@label("...")` (the name when left out). Use them in the shader as `p_size` and so on. The
+Studio shows them as live controls. The apps get the `@default` value baked in as a constant, so a control can be
+any of these types without a new app version.
+
+`@detail` names 2 to 4 detail levels, lowest first. The shader sees the level as `DETAIL` (0 is the lowest), for
+example `#if DETAIL >= 2`, and the apps get the `@default` level for now.
+
+Effects made before controls were declared in the code keep their sliders in `effect.json` as `params`; they still
+work. `node tools/effects/migrate-params.mjs` moves them into `effect.glsl` and checks that the apps' shader stays
+exactly the same. `node --test tools/effects/params.test.mjs` tests how controls are read.
 
 ### Native effects
 

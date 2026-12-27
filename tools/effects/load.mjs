@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkManifest } from './rules.mjs';
+import { resolveControls } from './params.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const EFFECTS = path.join(ROOT, 'effects');
@@ -28,7 +29,10 @@ export function load() {
     manifest.version ||= 1;           // raised by publish.mjs when a published effect changes
     manifest.bundled ??= true;        // false: published online only, not compiled into the apps
     const file = path.join(dir, 'effect.glsl');
-    return { manifest, glsl: manifest.native ? '' : read(file) };
+    const glsl = manifest.native ? '' : read(file);
+    // The controls are declared in effect.glsl; manifest.params is only a copy for whoever reads the manifest.
+    try { if (!manifest.native) manifest.params = resolveControls(manifest, glsl).params; } catch (e) { throw new Error(`fx/${id}/effect.glsl ${e.message}`); }
+    return { manifest, glsl };
   });
   validate(effects);
   return {

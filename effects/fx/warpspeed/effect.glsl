@@ -1,3 +1,4 @@
+uniform float p_stars; // @label("Star amount") @range(0.3, 1.7) @default(1.0)
 // Streaks flying out of the middle. a is the direction from 0 to 1, r the distance.
 float warpspeedLayer(float a, float r, float many, float t, float amount) {
     float x = a * many;

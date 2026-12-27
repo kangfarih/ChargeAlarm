@@ -1,3 +1,4 @@
+uniform float p_glow; // @label("Glow") @range(0.4, 1.6) @default(1.0)
 // One jellyfish around (0, 0), its bell about 1 wide. x: the glow of the bell, y: the glow of the tentacles.
 vec2 jellyfishBody(vec2 l, float t, float seed) {
     float beat = sin(t * 2.2 + seed * 6.28);

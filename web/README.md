@@ -75,6 +75,11 @@ The app refuses a list signed with a throwaway key, unless you temporarily put i
 A merge to `main` that touches the site deploys it to production with `.github/workflows/studio-deploy.yml`
 ([docs/releases.md](../docs/releases.md)). By hand, it goes like this.
 
+Effects declare their controls at the top of their code (see [effects/README.md](../effects/README.md)). Drafts made before
+that keep their sliders in the manifest, and the Studio moves them into the code when such a draft is opened.
+`node web/migrate-controls.mjs` does the same for every draft and waiting submission in the database at once: on its
+own it only lists what it would change, and with `--write` it changes it. Published versions keep their code.
+
 When `schema.sql` changed, update the database first, with the production `DATABASE_URL`: `node web/import.mjs <admin's
 GitHub name>`. It only adds what is missing. The server of this version needs the `guest` and `published_at` columns.
 

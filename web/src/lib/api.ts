@@ -38,7 +38,8 @@ export interface Page { items: Listed[]; total: number; next: number | null }
 export interface Manifest {
   id: string; title: string; category: string; dimCenter?: boolean; glow?: number[];
   textures?: { file: string; wrap?: string }[];
-  params?: { name: string; label?: string; min: number; max: number; default: number; step?: number }[];
+  /** A copy of the controls declared in the code; older effects keep their sliders here instead. */
+  params?: unknown[];
   [other: string]: unknown;
 }
 export interface BuiltIn { manifest: Manifest & { version?: number }; glsl: string }

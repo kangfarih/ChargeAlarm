@@ -138,6 +138,9 @@ dialog h2 { font-size: 1.3rem; }
 .param input { width: 100%; }
 .param .edit { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: .875rem; margin-bottom: 10px; }
 .param .edit input { width: 80px; }
+.param > .xy, .param > select, .param > input[type=color], .param > input[type=checkbox] { grid-column: 2 / -1; }
+.param > input[type=checkbox] { width: auto; justify-self: start; }
+.param .xy { display: grid; grid-template-columns: 1fr 84px; gap: 8px 12px; align-items: center; }
 .code { font: 13px/1.55 ui-monospace, Menlo, Consolas, monospace; }
 .editor { display: grid; grid-template-columns: auto 1fr; border-radius: 16px; overflow: hidden; height: max(380px, calc(100vh - 380px)); background: var(--code); margin-top: 12px; border: 1px solid var(--line); }
 .editor:focus-within { border-color: var(--mint); box-shadow: 0 0 0 3px rgb(93 255 168 / .18); }
@@ -172,6 +175,7 @@ button.link:hover:not(:disabled) { background: none; color: var(--mint); text-de
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 12px; }
   .reject { grid-template-columns: minmax(0, 1fr); } .reject button { justify-self: start; }
   .param { grid-template-columns: 1fr 84px; } .param > span { grid-column: 1 / -1; }
+  .param > .xy, .param > select, .param > input[type=color], .param > input[type=checkbox] { grid-column: 1 / -1; }
 }
 @media (prefers-reduced-motion: reduce) { :root { transition: none; } }
 

@@ -1,5 +1,6 @@
 // Effect Studio: preview and edit screen effects. Runs the same shader text the apps get.
-import { paramsOf } from '/shared/assemble.mjs';
+import { BUILTIN_PARAMS } from '/shared/assemble.mjs';
+import { addControl, migrateEffect, readControls, removeControl, setDefault } from '/shared/params.mjs';
 import { createPlayer } from '/player.js';
 
 const $ = id => document.getElementById(id);
@@ -60,6 +61,9 @@ let fpsCount = 0, fpsT = 0;
 function select(id) {
   const e = data.effects.find(x => x.manifest.id === id);
   cur = { manifest: structuredClone(e.manifest), glsl: e.glsl };
+  // The controls are declared in the code; an older effect gets its sliders moved there.
+  Object.assign(cur, migrateEffect(cur.manifest, cur.glsl));
+  delete cur.changed;
   saved = JSON.stringify(cur);
   for (const k of Object.keys(values)) delete values[k];
   $('fn').textContent = id;
@@ -112,42 +116,56 @@ function renderMeta() {
 }
 
 function renderParams() {
-  const m = cur.manifest, box = $('params');
+  const box = $('params'), read = readControls(cur.glsl);
   box.innerHTML = '';
-  paramsOf(m).forEach((p, i) => {
+  for (const e of read.errors) { const r = document.createElement('div'); r.className = 'row p'; r.textContent = `line ${e.line}: ${e.text}`; box.appendChild(r); }
+  [...BUILTIN_PARAMS, ...read.params].forEach((p, i) => {
     const builtin = i < 2, row = document.createElement('div');
     row.className = 'row p';
-    const v = values[p.name] ?? p.default;
-    row.innerHTML = `<label title="${p.note || ''}">${p.label || p.name}</label><input type="range" min="${p.min}" max="${p.max}" step="${p.step}" value="${v}"><input type="number" step="${p.step}" value="${v}">`;
-    const [, range, num] = row.children;
-    const set = x => { values[p.name] = Number(x); range.value = x; num.value = x; };
-    range.oninput = () => set(range.value); num.oninput = () => set(num.value);
+    const v = values[p.name] ?? p.default, label = document.createElement('label');
+    label.textContent = p.label || p.name; label.title = p.note || '';
+    row.appendChild(label);
+    const set = x => { values[p.name] = x; };
+    const slider = (start, put) => {
+      const range = Object.assign(document.createElement('input'), { type: 'range', min: p.min, max: p.max, step: p.step || 0.01, value: start });
+      const num = Object.assign(document.createElement('input'), { type: 'number', step: p.step || 0.01, value: start });
+      range.oninput = () => { num.value = range.value; put(Number(range.value)); };
+      num.oninput = () => { range.value = num.value; put(Number(num.value)); };
+      return [range, num];
+    };
+    if (p.type === 'vec2') {
+      const at = [...v], span = document.createElement('span');
+      for (const k of [0, 1]) span.append(...slider(at[k], n => { at[k] = n; set([...at]); }));
+      row.append(span, document.createElement('span'));
+    } else if (p.type === 'color') {
+      const c = Object.assign(document.createElement('input'), { type: 'color', value: hex(v) });
+      c.oninput = () => set(unhex(c.value)); row.append(c, document.createElement('span'));
+    } else if (p.type === 'choice') {
+      const sel = document.createElement('select');
+      p.options.forEach((o, k) => sel.add(new Option(o, k)));
+      sel.value = v; sel.onchange = () => set(Number(sel.value)); row.append(sel, document.createElement('span'));
+    } else if (p.type === 'bool') {
+      const b = Object.assign(document.createElement('input'), { type: 'checkbox', checked: !!v });
+      b.onchange = () => set(b.checked); row.append(b, document.createElement('span'));
+    } else row.append(...slider(v, set));
     box.appendChild(row);
+    const det = document.createElement('div');
+    det.className = 'row p';
     if (!builtin) {
-      const det = document.createElement('div');
-      det.className = 'row p';
-      det.innerHTML = `<span><code>p_${p.name}</code></span><span>default <input type="number" step="${p.step}" value="${p.default}" style="width:70px"> min <input type="number" value="${p.min}" style="width:60px"> max <input type="number" value="${p.max}" style="width:60px"> <button class="x" title="Remove">×</button></span><span></span>`;
-      const [d, lo, hi] = det.querySelectorAll('input');
-      const own = m.params.find(x => x.name === p.name);
-      d.onchange = () => { own.default = Number(d.value); values[p.name] = own.default; mark(); renderParams(); };
-      lo.onchange = () => { own.min = Number(lo.value); mark(); renderParams(); };
-      hi.onchange = () => { own.max = Number(hi.value); mark(); renderParams(); };
-      det.querySelector('button').onclick = () => { m.params = m.params.filter(x => x.name !== p.name); mark(); renderParams(); build(); };
-      box.appendChild(det);
-    } else {
-      const d = document.createElement('div');
-      d.className = 'row p';
-      d.innerHTML = `<span></span><small class="hint">Saved default: ${p.default} (${p.note}). Move the slider to try; to change what the apps use, add your own parameter.</small><span></span>`;
-      box.appendChild(d);
-    }
+      det.innerHTML = `<span><code>p_${p.name}</code></span><span><button class="def">Use as default</button> <button class="x" title="Remove">×</button></span><span></span>`;
+      det.querySelector('.def').onclick = () => { if (values[p.name] === undefined) return; editCode(setDefault(cur.glsl, p.name, values[p.name])); delete values[p.name]; };
+      det.querySelector('.x').onclick = () => { delete values[p.name]; editCode(removeControl(cur.glsl, p.name)); };
+    } else det.innerHTML = `<span></span><small class="hint">Saved default: ${p.default} (${p.note}). Move the slider to try; to change what the apps use, add your own control.</small><span></span>`;
+    box.appendChild(det);
   });
 }
+// The Parameters panel changes the declarations at the top of the code.
+function editCode(glsl) { cur.glsl = glsl; $('code').value = glsl; mark(); paintGutter(); renderParams(); build(); }
 $('addParam').onclick = () => {
-  const name = prompt('Parameter name (letters and digits, starts lowercase; use it in the shader as p_name):');
+  const name = prompt('Control name (letters and digits, starts lowercase; use it in the shader as p_name):');
   if (!name) return;
-  if (!/^[a-z][a-zA-Z0-9]*$/.test(name) || paramsOf(cur.manifest).some(p => p.name === name)) return alert('That name is not allowed or already used.');
-  cur.manifest.params.push({ name, label: name, min: 0, max: 2, default: 1, step: 0.01 });
-  mark(); renderParams(); build();
+  const kind = prompt('Kind: float, vec2, color, choice or bool', 'float');
+  try { editCode(addControl(cur.glsl, name.trim(), (kind || 'float').trim())); } catch (e) { alert(e.message); }
 };
 
 function updateText() {
@@ -173,7 +191,7 @@ function paintGutter() {
 let rebuild;
 $('code').addEventListener('input', () => {
   cur.glsl = $('code').value; mark(); errorLines = []; paintGutter();
-  clearTimeout(rebuild); rebuild = setTimeout(build, 350);
+  clearTimeout(rebuild); rebuild = setTimeout(() => { build(); renderParams(); }, 350);
 });
 $('code').addEventListener('scroll', () => ($('gutter').scrollTop = $('code').scrollTop));
 $('code').addEventListener('keydown', e => {
@@ -211,8 +229,8 @@ $('new').onclick = () => {
   if (!title) return;
   const id = title.toLowerCase().replace(/[^a-z0-9]/g, '');
   if (!/^[a-z][a-z0-9]*$/.test(id) || data.effects.some(e => e.manifest.id === id)) return alert('Pick a name made of letters and digits that is not used yet.');
-  const manifest = { id, title, textures: [], category: 'Magic', bundled: false, dimCenter: false, glow: [0.2, 0.6, 1], params: [{ name: 'amount', label: 'Amount', min: 0, max: 1.5, default: 1, step: 0.01 }] };
-  const glsl = `vec4 ${id}() {\n    vec2 uv = vUv;\n    float e = edge(uv);\n    float pulse = 0.6 + 0.4 * sin(uTime * 3.0);\n    float glow = smoothstep(0.45, 1.1, e) * pulse * p_amount;\n    vec3 col = vec3(0.2, 0.6, 1.0);\n    if (uLive > 0.5) {\n        // Alarm screen: show a changed copy of the picture behind.\n        return liveOut(mix(scr(uv), col, glow), 1.0);\n    }\n    return paint(col, glow);\n}\n`;
+  const manifest = { id, title, textures: [], category: 'Magic', bundled: false, dimCenter: false, glow: [0.2, 0.6, 1], params: [] };
+  const glsl = `uniform float p_amount; // @label("Amount") @range(0.0, 1.5) @default(1.0)\nvec4 ${id}() {\n    vec2 uv = vUv;\n    float e = edge(uv);\n    float pulse = 0.6 + 0.4 * sin(uTime * 3.0);\n    float glow = smoothstep(0.45, 1.1, e) * pulse * p_amount;\n    vec3 col = vec3(0.2, 0.6, 1.0);\n    if (uLive > 0.5) {\n        // Alarm screen: show a changed copy of the picture behind.\n        return liveOut(mix(scr(uv), col, glow), 1.0);\n    }\n    return paint(col, glow);\n}\n`;
   data.effects.splice(data.effects.length - 1, 0, { manifest, glsl });
   cur = null; select(id); cur.manifest.title = title; saved = ''; mark();
 };

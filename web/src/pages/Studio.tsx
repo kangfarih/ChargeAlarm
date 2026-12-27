@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { paramsOf } from '../../shared/assemble.mjs';
+import { BUILTIN_PARAMS } from '../../shared/assemble.mjs';
+import { addControl, migrateEffect, readControls, removeControl, setDefault, TYPES } from '../../shared/params.mjs';
 import { CATEGORIES, checkManifest, checkOnline, idFromTitle } from '../../shared/rules.mjs';
 import { Card, Chips, counted, Frame, matches, Menu, PageHead, Tools, useFilters, useTyped } from '../components/Browse';
 import { Choice, Face, Failed, Loading } from '../components/bits';
@@ -9,7 +10,7 @@ import { useAsk } from '../components/Dialog';
 import { api, type BuiltIn, type Library, type Manifest, type Me } from '../lib/api';
 import { animate, type Loop } from '../lib/animate';
 import { light } from '../lib/glow';
-import { createPlayer, type Player } from '../lib/player.js';
+import { createPlayer, type Control, type ControlValue, type Player } from '../lib/player.js';
 import { signInHref, useLibrary, useMe } from '../lib/queries';
 import { useGuest } from '../lib/useGuest';
 import { useWide } from '../lib/useWide';
@@ -226,6 +227,9 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
       if (!cur.revision && !cur.untouched) mine.current = mine.current!.filter(x => x !== cur);
       else [cur.manifest, cur.glsl] = JSON.parse(saved.current);
     }
+    // An older effect keeps its sliders in the manifest: move them into the code, as declarations.
+    const moved = migrateEffect(d.manifest, d.glsl);
+    if (moved.changed) { d.manifest = moved.manifest; d.glsl = moved.glsl; }
     saved.current = d.revision || d.untouched ? text(d) : '';
     if (player.current) for (const k of Object.keys(player.current.values)) delete player.current.values[k];
     setCur(d); say(''); build(d); light(d.manifest.glow);
@@ -246,8 +250,8 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
       : !me.admin && library.builtIn.some(e => e.manifest.id === id) ? 'That name is used by an effect in the app. Please pick another.' : '';
     if (no) { await ask(no); return; }
     const d: Draft = base ? draftFrom(base, id, title) : { id, revision: null, published: null, submission: null,
-      manifest: { id, title, textures: [], category: 'Magic', dimCenter: false, glow: [0.2, 0.6, 1], params: [{ name: 'amount', label: 'Amount', min: 0, max: 1.5, default: 1, step: 0.01 }] },
-      glsl: `vec4 ${id}() {\n    vec2 uv = vUv;                       // 0,0 is the top left of the screen\n    float pulse = 0.6 + 0.4 * sin(uTime * 3.0);\n    float glow = smoothstep(0.45, 1.1, edge(uv)) * pulse * p_amount;\n    vec3 col = vec3(0.2, 0.6, 1.0);\n    if (uLive > 0.5) {\n        // Alarm screen: change the picture behind.\n        return liveOut(mix(scr(uv), col, sat(glow)), 1.0);\n    }\n    // Over other apps: paint on top, see-through where the second value is 0.\n    return paint(col, glow);\n}\n` };
+      manifest: { id, title, textures: [], category: 'Magic', dimCenter: false, glow: [0.2, 0.6, 1], params: [] },
+      glsl: `uniform float p_amount; // @label("Amount") @range(0.0, 1.5) @default(1.0)\nvec4 ${id}() {\n    vec2 uv = vUv;                       // 0,0 is the top left of the screen\n    float pulse = 0.6 + 0.4 * sin(uTime * 3.0);\n    float glow = smoothstep(0.45, 1.1, edge(uv)) * pulse * p_amount;\n    vec3 col = vec3(0.2, 0.6, 1.0);\n    if (uLive > 0.5) {\n        // Alarm screen: change the picture behind.\n        return liveOut(mix(scr(uv), col, sat(glow)), 1.0);\n    }\n    // Over other apps: paint on top, see-through where the second value is 0.\n    return paint(col, glow);\n}\n` };
     mine.current!.unshift(d);
     if (!(await pick(d))) mine.current = mine.current!.filter(x => x !== d); else edit();
     render();
@@ -395,46 +399,69 @@ function Settings({ draft, library, onChange }: { draft: Draft; library: Library
   );
 }
 
+const hex = (rgb: number[]) => '#' + rgb.map(v => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0')).join('');
+const unhex = (h: string) => [1, 3, 5].map(i => Math.round(parseInt(h.slice(i, i + 2), 16) / 255 * 100) / 100);
+const KINDS = [['float', 'Slider'], ['vec2', 'Position (two sliders)'], ['color', 'Colour'], ['choice', 'Choice'], ['bool', 'On or off']] as const;
+
+/** One control, the way it is shown for trying out values. */
+function ControlInput({ p, value, set }: { p: Control; value: ControlValue; set: (v: ControlValue) => void }) {
+  const label = p.label || p.name;
+  const slider = (v: number, put: (n: number) => void, part = '') => <>
+    <input type="range" min={p.min} max={p.max} step={p.step || 0.01} value={v} aria-label={label + part} onChange={e => put(Number(e.target.value))} />
+    <input type="number" step={p.step || 0.01} value={v} aria-label={label + part + ' value'} onChange={e => put(Number(e.target.value))} />
+  </>;
+  if (p.type === 'vec2') {
+    const v = value as number[];
+    return <div className="xy">{slider(v[0], n => set([n, v[1]]), ', across')}{slider(v[1], n => set([v[0], n]), ', down')}</div>;
+  }
+  if (p.type === 'color') return <input type="color" value={hex(value as number[])} aria-label={label} onChange={e => set(unhex(e.target.value))} />;
+  if (p.type === 'choice') return <select value={value as number} aria-label={label} onChange={e => set(Number(e.target.value))}>{p.options!.map((o, i) => <option key={i} value={i}>{o}</option>)}</select>;
+  if (p.type === 'bool') return <input type="checkbox" checked={!!value} aria-label={label} onChange={e => set(e.target.checked)} />;
+  return slider(value as number, set);
+}
+
+/** The controls declared in the code. Ranges and names are changed in the code; this tries values out. */
 function Params({ draft, player, onChange }: { draft: Draft; player: Player | null; onChange: () => void }) {
   const ask = useAsk();
   const [, render] = useReducer((n: number) => n + 1, 0);
-  const m = draft.manifest;
-  m.params ??= [];
   const values = player?.values ?? {};
+  const read = readControls(draft.glsl);
+  const controls = [...BUILTIN_PARAMS, ...read.params] as Control[];
+  const edit = (glsl: string) => { draft.glsl = glsl; onChange(); render(); };
   async function add() {
-    const name = { current: '' };
-    if (!(await ask('Add a parameter', <label className="field">Name, used in the shader as p_name<input maxLength={40} autoFocus onChange={e => { name.current = e.target.value; }} /></label>, ['yes', 'Add', true]))) return;
-    const n = name.current.trim();
-    if (!/^[a-z][a-zA-Z0-9]*$/.test(n) || paramsOf(m).some(p => p.name === n)) { await ask('Use a name that is new here: letters and digits, starting with a small letter.'); return; }
-    m.params!.push({ name: n, label: n, min: 0, max: 2, default: 1, step: 0.01 });
-    onChange();
+    const name = { current: '' }, kind = { current: 'float' };
+    const yes = await ask('Add a control', <>
+      <label className="field">Name, used in the shader as p_name<input maxLength={40} autoFocus onChange={e => { name.current = e.target.value; }} /></label>
+      <label className="field">Kind<select defaultValue="float" onChange={e => { kind.current = e.target.value; }}>{KINDS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
+    </>, ['yes', 'Add', true]);
+    if (!yes) return;
+    try { edit(addControl(draft.glsl, name.current.trim(), kind.current as keyof typeof TYPES)); } catch (e) { await ask((e as Error).message); }
   }
   return (
     <>
-      {paramsOf(m).map((p, i) => {
-        const own = i >= 2 ? m.params!.find(x => x.name === p.name) : undefined, value = values[p.name] ?? p.default;
-        const set = (v: string) => { values[p.name] = Number(v); render(); };
-        const edit = (key: 'default' | 'min' | 'max', label: string) => <>{label}<input type="number" step="any" defaultValue={own![key]} aria-label={`${label} of ${p.name}`}
-          onChange={e => { own![key] = Number(e.target.value); if (key === 'default') delete values[p.name]; onChange(); }} /></>;
+      {read.errors.map(e => <p key={e.line} className="bad small">Line {e.line}: {e.text}</p>)}
+      {controls.map(p => {
+        const own = read.params.some(x => x.name === p.name), value = values[p.name] ?? p.default;
+        const set = (v: ControlValue) => { values[p.name] = v; render(); };
         return (
           <div className="param" key={p.name}>
             <span>{p.label || p.name}</span>
-            <input type="range" min={p.min} max={p.max} step={p.step || 0.01} value={value} aria-label={p.label || p.name} onChange={e => set(e.target.value)} />
-            <input type="number" step={p.step || 0.01} value={value} aria-label={(p.label || p.name) + ' value'} onChange={e => set(e.target.value)} />
-            {own && <div className="edit soft">p_{p.name} {edit('default', 'starts at')} {edit('min', 'from')} {edit('max', 'to')}
-              <button type="button" onClick={() => { m.params = m.params!.filter(x => x !== own); onChange(); }}>Remove</button></div>}
+            <ControlInput p={p} value={value} set={set} />
+            {own && <div className="edit soft">p_{p.name}
+              <button type="button" disabled={values[p.name] === undefined} onClick={() => { const v = values[p.name]; delete values[p.name]; edit(setDefault(draft.glsl, p.name, v)); }}>Use as default</button>
+              <button type="button" onClick={() => { delete values[p.name]; edit(removeControl(draft.glsl, p.name)); }}>Remove</button></div>}
           </div>
         );
       })}
-      <p className="small soft">The sliders are for trying things out. People get the "starts at" value.</p>
-      <button type="button" onClick={add}>Add a parameter</button>
+      <p className="small soft">Controls are declared at the top of the code, like <code>uniform float p_size; // @range(0.5, 2.0) @default(1.0)</code>. Change names and ranges there. These inputs are for trying values out: people start at the @default value, and Use as default writes the value you picked into the code.</p>
+      <button type="button" onClick={add}>Add a control</button>
     </>
   );
 }
 
 function draftFrom(base: BuiltIn, id: string, title: string): Draft {
   const { androidName: _a, swiftCase: _s, version: _v, bundled: _b, native: _n, ...m } = structuredClone(base.manifest);
-  return { id, manifest: { ...m, id, title }, glsl: base.glsl.replace(new RegExp(`^vec4 ${base.manifest.id}\\(\\)`, 'm'), `vec4 ${id}()`), revision: null, published: null, submission: null };
+  return { id, manifest: { ...m, id, title, params: [] }, glsl: base.glsl.replace(new RegExp(`^vec4 ${base.manifest.id}\\(\\)`, 'm'), `vec4 ${id}()`), revision: null, published: null, submission: null };
 }
 
 /** A stand-in for whatever is on the phone's screen, for the "over other apps" view. */

@@ -44,6 +44,10 @@ create table if not exists submissions (
 );
 create unique index if not exists one_waiting on submissions (id) where status = 'submitted';
 create index if not exists submissions_owner on submissions (owner);
+-- Who made a save, when it was not the author: the admin can revise anyone's draft or waiting effect.
+alter table drafts add column if not exists saved_by bigint;
+alter table draft_history add column if not exists saved_by bigint;
+alter table submissions add column if not exists edited_by bigint;
 -- Every version ever published. Phones keep what they installed, so a number is never used twice.
 create table if not exists versions (
   id       text not null,

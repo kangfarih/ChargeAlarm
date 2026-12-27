@@ -1,7 +1,8 @@
 import { useQueries } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Card, Chips, counted, Frame, glowColor, matches, Menu, PageHead, Tools, useFilters, useTyped } from '../components/Browse';
 import { Choice, Failed, Loading } from '../components/bits';
+import { CodeEditor, helpersOf, type CodeError } from '../components/CodeEditor';
 import { useAsk } from '../components/Dialog';
 import { api, type Manifest } from '../lib/api';
 import { animate, type Loop } from '../lib/animate';
@@ -12,7 +13,7 @@ import { readControls } from '../../shared/params.mjs';
 import { heavyCode } from '../../shared/rules.mjs';
 import { signInHref, useLibrary, useMe } from '../lib/queries';
 
-interface Submission { number: number; id: string; manifest: Manifest; glsl: string; created_at: string; username: string; github_id: string; guest: boolean; published_source: string | null }
+interface Submission { number: number; id: string; manifest: Manifest; glsl: string; created_at: string; username: string; github_id: string; guest: boolean; published_source: string | null; edited?: boolean }
 interface Draft { id: string; manifest: Manifest; glsl: string; revision: number; updated_at: string; github_id: string; username: string | null; guest: boolean }
 interface Report { number: number; id: string; reason: string; created_at: string; reporter: string | null; title: string | null; author: string | null; author_id: string | null }
 interface Published { id: string; version: number; entry: { title: string; thumb: string; category?: string }; author: string | null; guest?: boolean; published_at?: string | null }
@@ -40,6 +41,8 @@ function Queue({ myId }: { myId: string }) {
   const ask = useAsk();
   const [message, setMessage] = useState<[string, boolean]>(['', false]);
   const [open, setOpen] = useState<Submission | null>(null);
+  // The admin revising someone's code: a saved draft, or an effect waiting for review.
+  const [editing, setEditing] = useState<{ draft: Draft } | { sub: Submission } | null>(null);
   const [picked, setPicked] = useState('');
   const [f, change] = useFilters({ tab: 'waiting', q: '', maker: '', sort: '' }, { tab: TABS.map(([t]) => t), maker: MAKERS.map(([m]) => m) });
   const tab = f.tab as Tab;
@@ -69,7 +72,27 @@ function Queue({ myId }: { myId: string }) {
   const failed = all.find(q => q.isError);
   if (all.some(q => q.isPending)) return <main><Loading>Loading the review queue…</Loading></main>;
   if (failed) return <main><Failed error={failed.error} retry={refresh}>The review queue could not be loaded.</Failed></main>;
-  if (open) return <Check s={open} picture={thumbOf(live.data!, open.id)} onClose={() => setOpen(null)} block={block} done={async (text, bad) => { setOpen(null); say(text, bad); await refresh(); }} />;
+  if (editing && 'draft' in editing) {
+    const d = editing.draft;
+    return <AdminEditor title={d.manifest.title} lead={<>by {d.username || `account ${d.github_id}`}{d.guest && <span className="tag">Guest</span>} · saved draft</>}
+      manifest={{ ...d.manifest, id: d.id }} glsl={d.glsl} back="Saved drafts" onClose={async () => { setEditing(null); await refresh(); }}
+      onSave={async glsl => {
+        const r = await api<{ revision: number }>('PUT', `/api/admin/drafts/${d.github_id}/${d.id}`, { manifest: d.manifest, glsl, revision: d.revision });
+        Object.assign(d, { glsl, revision: r.revision });
+        return 'Saved in their draft. It stays theirs, and their version before it is in its history.';
+      }} />;
+  }
+  if (editing) {
+    const sub = editing.sub;
+    return <AdminEditor title={sub.manifest.title} lead={<>by {sub.username}{sub.guest && <span className="tag">Guest</span>} · waiting for review</>}
+      manifest={{ ...sub.manifest, id: sub.id }} glsl={sub.glsl} back="Check it" onClose={async () => { setEditing(null); setOpen(sub); await refresh(); }}
+      onSave={async glsl => {
+        await api('PUT', `/api/admin/submissions/${sub.number}`, { manifest: sub.manifest, glsl });
+        Object.assign(sub, { glsl, edited: true });
+        return 'Saved. It is still waiting for review, now with your code, and their draft has it too. Go back to play it and approve it.';
+      }} />;
+  }
+  if (open) return <Check s={open} picture={thumbOf(live.data!, open.id)} onClose={() => setOpen(null)} block={block} onEdit={() => { setOpen(null); setEditing({ sub: open }); }} done={async (text, bad) => { setOpen(null); say(text, bad); await refresh(); }} />;
 
   const maker = (guest: boolean) => !f.maker || (f.maker === 'guest') === guest;
   const newest = f.sort === 'newest';
@@ -91,7 +114,7 @@ function Queue({ myId }: { myId: string }) {
   const pickedLive = tab === 'published' ? (published.find(e => e.id === picked) ?? published[0]) : undefined;
   const pickedReport = tab === 'reports' ? (reports.find(r => String(r.number) === picked) ?? reports[0]) : undefined;
   const picture = pickedSub ? thumbOf(live.data!, pickedSub.id) : pickedLive ? '/' + pickedLive.entry.thumb : pickedReport ? thumbOf(live.data!, pickedReport.id) : undefined;
-  const stage = pickedDraft ? <DraftPreview draft={pickedDraft} /> : <>
+  const stage = pickedDraft ? <DraftPreview draft={pickedDraft} onEdit={() => setEditing({ draft: pickedDraft })} /> : <>
     <div className="screen">
       {picture ? <img src={picture} alt="" /> : <div className="empty-screen soft small" style={pickedSub?.manifest.glow ? { backgroundImage: `radial-gradient(circle at 50% 45%, ${glowColor(pickedSub.manifest.glow, .45)}, transparent 70%)` } : undefined}>{pickedSub ? 'A new effect has no picture yet. Open it to play it.' : 'Pick an effect to see it here.'}</div>}
     </div>
@@ -167,7 +190,7 @@ const None = ({ filtered, children }: { filtered: boolean; children: string }) =
   <div className="state"><p className="soft">{filtered ? 'Nothing here matches. Try other words, or anyone as the maker.' : children}</p></div>
 );
 
-function DraftPreview({ draft }: { draft: Draft }) {
+function DraftPreview({ draft, onEdit }: { draft: Draft; onEdit: () => void }) {
   const library = useLibrary();
   const host = useRef<HTMLDivElement>(null), player = useRef<Player | null>(null), loop = useRef<Loop | null>(null);
   // Only the effect shows here, as on a charged alert. The Build page keeps the alert's words and both alerts.
@@ -206,12 +229,13 @@ function DraftPreview({ draft }: { draft: Draft }) {
           loop.current.playing = !loop.current.playing;
           setPlaying(loop.current.playing);
         }}>{playing ? 'Pause' : 'Play'}</button>
+        <button type="button" onClick={onEdit}>Edit the code</button>
       </div>
     </div>
   </>;
 }
 
-function Check({ s, picture, onClose, block, done }: { s: Submission; picture?: string; onClose: () => void; block: (id: string, name: string) => Promise<boolean>; done: (text: string, bad?: boolean) => Promise<void> }) {
+function Check({ s, picture, onClose, onEdit, block, done }: { s: Submission; picture?: string; onClose: () => void; onEdit: () => void; block: (id: string, name: string) => Promise<boolean>; done: (text: string, bad?: boolean) => Promise<void> }) {
   const library = useLibrary();
   const host = useRef<HTMLDivElement>(null), player = useRef<Player | null>(null), loop = useRef<Loop | null>(null);
   const [note, setNote] = useState<[string, boolean]>(['Read the code first. A bad effect can freeze this page once it plays.', false]);
@@ -287,8 +311,9 @@ function Check({ s, picture, onClose, block, done }: { s: Submission; picture?: 
   return (
     <Frame stage={stage} stageLabel="Preview" keepStage className="review checking">
       <PageHead back={{ label: 'Waiting for review', onClick: onClose }} title={s.manifest.title}
-        lead={<>{s.manifest.category}, by {s.username}{s.guest && <span className="tag">Guest</span>}{s.published_source ? ', an update to the published version' : ', new'}</>}>
+        lead={<>{s.manifest.category}, by {s.username}{s.guest && <span className="tag">Guest</span>}{s.published_source ? ', an update to the published version' : ', new'}{s.edited ? ', with your changes' : ''}</>}>
         <button type="button" className="main" disabled={!canApprove} onClick={() => finish(`${s.manifest.title} is published.`, async () => api('POST', `/api/admin/submissions/${s.number}/approve`, { picture: await player.current!.picture() }))}>Approve and publish</button>
+        <button type="button" onClick={onEdit}>Edit the code</button>
         <button type="button" className="quiet" onClick={async () => { if (await block(s.github_id, s.username)) onClose(); }}>Block this person</button>
       </PageHead>
       <p className={'small message ' + (note[1] ? 'bad' : 'soft')} aria-live="polite">{note[0]}</p>
@@ -321,4 +346,56 @@ function Code({ s }: { s: Submission }) {
     else all.push(['- ' + old[i++], 'del']);
   }
   return <pre className="code source">{all.map(([t, k], i) => <span key={i} className={k}>{t}</span>)}</pre>;
+}
+
+/**
+ * The admin's editor for someone else's code, with a live preview. Only the code changes here; the name, category
+ * and textures stay the author's.
+ */
+function AdminEditor({ title, lead, manifest, glsl, back, onSave, onClose }: {
+  title: string; lead: ReactNode; manifest: Manifest; glsl: string; back: string; onSave: (glsl: string) => Promise<string>; onClose: () => void;
+}) {
+  const library = useLibrary(), ask = useAsk();
+  const host = useRef<HTMLDivElement>(null), player = useRef<Player | null>(null), text = useRef(glsl), timer = useRef<number>(0);
+  const [errors, setErrors] = useState<CodeError[]>([]), [note, setNote] = useState<[string, boolean]>(['', false]);
+  const [dirty, setDirty] = useState(false), [busy, setBusy] = useState(false);
+  const run = () => {
+    const p = player.current;
+    if (!p) return;
+    const r = p.load(manifest, text.current);
+    setErrors(r.errors);
+    setNote(r.ok ? ['It runs.', false] : [r.errors.map(e => (e.line ? `Line ${e.line}: ` : '') + e.text).join('\n'), true]);
+  };
+  useEffect(() => {
+    if (!host.current || !library.data) return;
+    const canvas = document.createElement('canvas');
+    host.current.append(canvas);
+    const made = createPlayer(canvas, library.data);
+    if (!made) { setNote(['This browser has no WebGL2 preview.', true]); return; }
+    player.current = made;
+    const loop = animate(made, canvas);
+    loop.playing = true;
+    Object.assign(made.state, { live: 1, kind: 0, percent: 80 });
+    run();
+    return () => { clearTimeout(timer.current); loop.stop(); made.destroy(); canvas.remove(); player.current = null; };
+  }, [library.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { scrollTo({ top: 0 }); }, []);
+  const save = async () => {
+    setBusy(true);
+    try { setNote([await onSave(text.current), false]); setDirty(false); } catch (e) { setNote([(e as Error).message, true]); }
+    setBusy(false);
+  };
+  const leave = async () => { if (!dirty || await ask('Leave without saving?', <p>Your changes to the code are not saved yet.</p>, ['yes', 'Leave', true])) onClose(); };
+  const stage = <div className="screen"><div ref={host} className="layer" /></div>;
+  return (
+    <Frame stage={stage} stageLabel="Preview" keepStage className="review checking">
+      <PageHead back={{ label: back, onClick: leave }} title={title} lead={lead}>
+        <button type="button" className="main" disabled={!dirty || busy} onClick={save}>Save changes</button>
+      </PageHead>
+      <p className={'small message ' + (note[1] ? 'bad' : 'soft')} aria-live="polite">{note[0]}</p>
+      {library.data && <CodeEditor value={glsl} errors={errors} words={readControls(text.current).params.map(p => 'p_' + p.name)}
+        helpers={helpersOf(library.data.common, library.data.platform)}
+        onChange={t => { text.current = t; setDirty(true); clearTimeout(timer.current); timer.current = window.setTimeout(run, 350); }} />}
+    </Frame>
+  );
 }

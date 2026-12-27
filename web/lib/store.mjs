@@ -96,7 +96,7 @@ async function mustBeFree(client, person, id) {
 }
 
 export const drafts = person => query(
-  `select d.id, d.manifest, d.glsl, d.revision,
+  `select d.id, d.manifest, d.glsl, d.revision, coalesce(d.saved_by is not null and d.saved_by <> d.owner, false) as by_admin,
      (select version from versions v where v.id = d.id and listed) as published,
      (select json_build_object('number', number, 'status', status, 'note', note) from submissions s
       where s.id = d.id and s.owner = d.owner order by number desc limit 1) as submission
@@ -136,8 +136,8 @@ async function hasHistory(client) {
 async function keepOld(client, owner, id, revision) {
   if (!(await hasHistory(client))) return;
   await client.query(
-    `insert into draft_history (id, owner, revision, manifest, glsl, saved_at)
-     select id, owner, revision, manifest, glsl, updated_at from drafts where id = $1 and owner = $2 and revision = $3
+    `insert into draft_history (id, owner, revision, manifest, glsl, saved_at, saved_by)
+     select id, owner, revision, manifest, glsl, updated_at, saved_by from drafts where id = $1 and owner = $2 and revision = $3
      on conflict do nothing`, [id, owner, revision]);
   await client.query(
     `delete from draft_history where id = $1 and owner = $2 and revision not in
@@ -146,7 +146,9 @@ async function keepOld(client, owner, id, revision) {
 
 export const history = (person, id) => tx(async client => {
   if (!(await hasHistory(client))) return [];
-  const { rows } = await client.query('select revision, saved_at from draft_history where id = $1 and owner = $2 order by revision desc', [id, person.githubId]);
+  // by_admin: someone other than the author made that save, which only the admin can.
+  const { rows } = await client.query(`select revision, saved_at, coalesce(saved_by is not null and saved_by <> owner, false) as by_admin
+    from draft_history where id = $1 and owner = $2 order by revision desc`, [id, person.githubId]);
   return rows;
 });
 
@@ -157,15 +159,34 @@ export const savedVersion = (person, id, revision) => tx(async client => {
   return rows[0];
 });
 
-export const saveAdminDraft = (githubId, id, { manifest, glsl, revision }) => tx(async client => {
+/** The admin revises someone's draft. It stays theirs; the save is marked as the admin's, and theirs is kept in history. */
+export const saveAdminDraft = (admin, githubId, id, { manifest, glsl, revision }) => tx(async client => {
   const m = clean(id, manifest, glsl);
   await keepOld(client, githubId, id, revision);
   const { rows } = await client.query(
-    `update drafts set manifest = $1, glsl = $2, revision = revision + 1, updated_at = now()
+    `update drafts set manifest = $1, glsl = $2, revision = revision + 1, updated_at = now(), saved_by = $6
      where owner = $3 and id = $4 and revision = $5 returning revision`,
-    [JSON.stringify(m), glsl, githubId, id, revision]);
+    [JSON.stringify(m), glsl, githubId, id, revision, admin.githubId]);
   if (!rows.length) throw new Refused(409, 'This draft changed or was deleted. Reload and try again.');
   return rows[0];
+});
+
+/**
+ * The admin revises an effect waiting for review. It stays waiting, now with the revised code, so Approve
+ * publishes what the admin checked. The author's draft gets the same change, with their own version kept in history.
+ */
+export const editSubmission = (admin, number, { manifest, glsl }) => tx(async client => {
+  const s = await waiting(client, number);
+  const m = clean(s.id, manifest, glsl);
+  await mustCompile(m, glsl);
+  await client.query('update submissions set manifest = $2, glsl = $3, edited_by = $4 where number = $1', [number, JSON.stringify(m), glsl, admin.githubId]);
+  const { rows: [draft] } = await client.query('select revision from drafts where id = $1 and owner = $2 for update', [s.id, s.owner]);
+  if (draft) {
+    await keepOld(client, s.owner, s.id, draft.revision);
+    await client.query('update drafts set manifest = $3, glsl = $4, revision = revision + 1, updated_at = now(), saved_by = $5 where id = $1 and owner = $2',
+      [s.id, s.owner, JSON.stringify(m), glsl, admin.githubId]);
+  }
+  return { ok: true };
 });
 
 export async function saveDraft(person, id, { manifest, glsl, revision }) {
@@ -177,7 +198,7 @@ export async function saveDraft(person, id, { manifest, glsl, revision }) {
     if (revision) {
       await keepOld(client, person.githubId, id, revision);
       const { rows } = await client.query(
-        'update drafts set manifest = $1, glsl = $2, revision = revision + 1, updated_at = now() where id = $3 and owner = $4 and revision = $5 returning revision',
+        'update drafts set manifest = $1, glsl = $2, revision = revision + 1, updated_at = now(), saved_by = $4 where id = $3 and owner = $4 and revision = $5 returning revision',
         [JSON.stringify(m), glsl, id, person.githubId, revision]);
       if (!rows.length) throw new Refused(409, 'This effect was changed or deleted somewhere else. Copy your code, then reload the page.');
       return rows[0];
@@ -294,6 +315,7 @@ export async function withdraw(person, number) {
 
 export const queue = () => query(
   `select s.number, s.id, s.manifest, s.glsl, s.created_at, p.username, p.github_id, coalesce(p.guest, false) as guest,
+     s.edited_by is not null as edited,
      (select source from versions v where v.id = s.id and listed) as published_source
    from submissions s left join people p on p.github_id = s.owner where status = 'submitted' order by number`);
 

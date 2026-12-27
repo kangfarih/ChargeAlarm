@@ -59,4 +59,4 @@ Not started until the effects and battery readings can be tried on real hardware
 
 macOS keeps its `vX.Y.Z` tags. Other platforms use `android-vX.Y.Z` and
 `windows-vX.Y.Z`, so the "latest release" download link in the README must then
-point at specific tags.
+point at specific tags. The workflows for each are in [releases.md](releases.md).

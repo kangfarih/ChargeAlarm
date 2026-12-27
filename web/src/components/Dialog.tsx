@@ -45,7 +45,8 @@ export function Modal({ children, onClose, className = '', label }: { children: 
   useEffect(() => {
     const d = ref.current!;
     d.showModal();
-    const closed = () => done.current(d.returnValue);
+    // In development React runs this twice; the first close then arrives after the dialog opened again, and is not a real close.
+    const closed = () => { if (!d.open) done.current(d.returnValue); };
     d.addEventListener('close', closed);
     return () => { d.removeEventListener('close', closed); if (d.open) d.close(); };
   }, []);

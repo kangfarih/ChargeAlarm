@@ -1,7 +1,8 @@
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { CATEGORIES } from '../../shared/rules.mjs';
+import { Card, Chips, counted, Frame, Menu, PageHead, Tools, useFilters, useTyped } from '../components/Browse';
 import { Failed, Likes, Loading } from '../components/bits';
 import { Modal, useAsk } from '../components/Dialog';
 import { EffectScreen } from '../components/EffectScreen';
@@ -15,27 +16,13 @@ import { useWide } from '../lib/useWide';
 const PAGE = 24;
 
 export function Discover() {
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const { id } = useParams();
   const navigate = useNavigate();
   const wide = useWide();
-  const q = params.get('q') ?? '', category = CATEGORIES.includes(params.get('category') ?? '') ? params.get('category')! : '';
-  const sort: Sort = SORTS.some(([s]) => s === params.get('sort')) ? (params.get('sort') as Sort) : 'popular';
-
-  // Typing updates the address a moment after the last key, so each letter does not start a search.
-  const [typed, setTyped] = useState(q);
-  useEffect(() => { setTyped(q); }, [q]);
-  useEffect(() => {
-    if (typed.trim() === q) return;
-    const t = setTimeout(() => change({ q: typed.trim() }), 300);
-    return () => clearTimeout(t);
-  });
-  const change = (next: Record<string, string>) => setParams(p => {
-    const n = new URLSearchParams(p);
-    for (const [k, v] of Object.entries(next)) { if (v) n.set(k, v); else n.delete(k); }
-    if (n.get('sort') === 'popular') n.delete('sort');
-    return n;
-  }, { replace: true });
+  const [{ q, category, sort: picked }, change] = useFilters({ q: '', category: '', sort: 'popular' }, { category: ['', ...CATEGORIES], sort: SORTS.map(([s]) => s) });
+  const sort = picked as Sort;
+  const [typed, setTyped] = useTyped(q, v => change({ q: v }));
 
   const list = useInfiniteQuery({
     queryKey: ['effects', { q, category, sort }],
@@ -73,60 +60,43 @@ export function Discover() {
   const open = (e: Listed) => navigate(`/effects/${e.id}${search}`, { replace: wide && !!id });
   const close = () => navigate('/' + search);
 
+  const stage = wide ? (chosen ? <Stage effect={chosen} key={chosen.id} />
+    : id && single.isError ? <Failed error={single.error}>This effect could not be opened.</Failed>
+    : <div className="screen placeholder" />) : null;
+
   return (
-    <main id="main" className="discover">
-      {wide && (
-        <section className="stage" aria-label="Playing now">
-          {chosen ? <Stage effect={chosen} key={chosen.id} />
-            : id && single.isError ? <Failed error={single.error}>This effect could not be opened.</Failed>
-            : <div className="screen placeholder" />}
-        </section>
-      )}
-      <section className="browse">
-        <div className="bar">
-          <h1>Discover effects</h1>
-          <Link className="button main" to="/studio">Make your own</Link>
-        </div>
-        <div className="tools" role="search">
-          <label className="search">
-            <span className="hidden">Search effects</span>
-            <input type="search" placeholder="Search by name or maker" value={typed} maxLength={60} onChange={e => setTyped(e.target.value)} />
-          </label>
-          <label className="sort">
-            <span className="soft small">Sort</span>
-            <select value={sort} onChange={e => change({ sort: e.target.value })}>{SORTS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>
-          </label>
-        </div>
-        <div className="filters" role="group" aria-label="Category">
-          {['', ...CATEGORIES].map(c => <button key={c} type="button" aria-pressed={c === category} onClick={() => change({ category: c })}>{c || 'All'}</button>)}
-        </div>
-        <p className="soft small count" aria-live="polite">
-          {list.isPending ? '\u00a0' : list.isError && !items.length ? '' : `${total.toLocaleString()} ${total === 1 ? 'effect' : 'effects'}${q ? ` for “${q}”` : ''}${list.isFetching && !list.isFetchingNextPage ? ' · updating' : ''}`}
-        </p>
+    <Frame stage={stage} stageLabel="Playing now" className="discover">
+      <PageHead title="Explore effects" lead="Effects people made for the alarm, and the ones the app comes with.">
+        <Link className="button main" to="/studio">Make your own</Link>
+      </PageHead>
+      <Tools label="Search effects" placeholder="Search by name or maker" value={typed} onChange={setTyped}>
+        <Menu label="Sort" value={sort} options={SORTS} onPick={v => change({ sort: v })} />
+      </Tools>
+      <Chips label="Category" value={category} onPick={c => change({ category: c })} options={[{ value: '', text: 'All' }, ...CATEGORIES.map(c => ({ value: c, text: c }))]} />
+      <p className="soft small count" aria-live="polite">
+        {list.isPending ? '\u00a0' : list.isError && !items.length ? '' : counted(total, 'effect', 'effects', q) + (list.isFetching && !list.isFetchingNextPage ? ' · updating' : '')}
+      </p>
 
-        {list.isPending ? <Skeletons />
-          : list.isError && !items.length ? <Failed error={list.error} retry={() => list.refetch()}>The effects could not be loaded.</Failed>
-          : !items.length ? <Empty q={q} category={category} reset={() => change({ q: '', category: '' })} />
-          : <ul className={'grid' + (list.isPlaceholderData ? ' dimmed' : '')}>
-              {items.map(e => (
-                <li key={e.id}>
-                  <button type="button" className="card" aria-current={chosen?.id === e.id ? 'true' : undefined} onClick={() => open(e)}
-                    onMouseEnter={() => !e.built_in && client.prefetchQuery({ queryKey: ['source', e.id, e.version], queryFn: () => api('GET', `/api/effects/${e.id}/source`), staleTime: 60_000 })}>
-                    <img src={e.thumb} alt="" loading="lazy" />
-                    <span className="name"><span>{e.title}</span>{e.likes > 0 && <Likes n={e.likes} />}</span>
-                    <span className="by soft small">{e.author ? `by ${e.author}` : e.built_in ? 'In the app' : e.category}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>}
+      {list.isPending ? <Skeletons />
+        : list.isError && !items.length ? <Failed error={list.error} retry={() => list.refetch()}>The effects could not be loaded.</Failed>
+        : !items.length ? <Empty q={q} category={category} reset={() => change({ q: '', category: '' })} />
+        : <ul className={'grid' + (list.isPlaceholderData ? ' dimmed' : '')}>
+            {items.map(e => (
+              <li key={e.id}>
+                <Card img={e.thumb} title={e.title} current={chosen?.id === e.id} onClick={() => open(e)}
+                  aside={e.likes > 0 && <Likes n={e.likes} />}
+                  sub={e.author ? `by ${e.author}` : e.built_in ? 'In the app' : e.category}
+                  onHover={() => !e.built_in && client.prefetchQuery({ queryKey: ['source', e.id, e.version], queryFn: () => api('GET', `/api/effects/${e.id}/source`), staleTime: 60_000 })} />
+              </li>
+            ))}
+          </ul>}
 
-        <div ref={end} className="more">
-          {list.isFetchingNextPage ? <Loading>Loading more…</Loading>
-            : list.isError && items.length ? <Failed error={list.error} retry={() => list.fetchNextPage()}>More effects could not be loaded.</Failed>
-            : list.hasNextPage ? <button type="button" onClick={() => list.fetchNextPage()}>Show more</button>
-            : items.length > PAGE ? <p className="soft small">That is all of them.</p> : null}
-        </div>
-      </section>
+      <div ref={end} className="more">
+        {list.isFetchingNextPage ? <Loading>Loading more…</Loading>
+          : list.isError && items.length ? <Failed error={list.error} retry={() => list.fetchNextPage()}>More effects could not be loaded.</Failed>
+          : list.hasNextPage ? <button type="button" onClick={() => list.fetchNextPage()}>Show more</button>
+          : items.length > PAGE ? <p className="soft small">That is all of them.</p> : null}
+      </div>
 
       {!wide && id && (chosen
         ? <Modal className="stage full" label={chosen.title} onClose={close} key={chosen.id}>
@@ -134,7 +104,7 @@ export function Discover() {
           </Modal>
         : single.isError ? <Modal className="small-dialog" onClose={close}>{done => <><Failed error={single.error}>This effect could not be opened.</Failed><button type="button" onClick={() => done()}>Close</button></>}</Modal>
         : null)}
-    </main>
+    </Frame>
   );
 }
 
@@ -174,7 +144,7 @@ function useReport() {
 }
 
 const Skeletons = () => (
-  <ul className="grid" aria-hidden="true">{Array.from({ length: 12 }, (_, i) => <li key={i}><span className="card skeleton"><span /><span className="line" /></span></li>)}</ul>
+  <ul className="grid" aria-hidden="true">{Array.from({ length: 10 }, (_, i) => <li key={i}><span className="card skeleton"><span /><span className="line" /></span></li>)}</ul>
 );
 
 const Empty = ({ q, category, reset }: { q: string; category: string; reset: () => void }) => (

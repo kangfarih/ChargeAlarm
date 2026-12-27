@@ -1,7 +1,7 @@
 import { useQueries } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Card, Chips, counted, Frame, glowColor, matches, Menu, PageHead, Tools, useFilters, useTyped } from '../components/Browse';
-import { Choice, Face, Failed, Loading } from '../components/bits';
+import { Choice, Failed, Loading } from '../components/bits';
 import { useAsk } from '../components/Dialog';
 import { api, type Manifest } from '../lib/api';
 import { animate, type Loop } from '../lib/animate';
@@ -94,7 +94,6 @@ function Queue({ myId }: { myId: string }) {
   const stage = pickedDraft ? <DraftPreview draft={pickedDraft} /> : <>
     <div className="screen">
       {picture ? <img src={picture} alt="" /> : <div className="empty-screen soft small" style={pickedSub?.manifest.glow ? { backgroundImage: `radial-gradient(circle at 50% 45%, ${glowColor(pickedSub.manifest.glow, .45)}, transparent 70%)` } : undefined}>{pickedSub ? 'A new effect has no picture yet. Open it to play it.' : 'Pick an effect to see it here.'}</div>}
-      {picture && <Face />}
     </div>
     {pickedSub && <div className="info">
       <div className="title"><h2>{pickedSub.manifest.title}</h2></div>
@@ -171,7 +170,8 @@ const None = ({ filtered, children }: { filtered: boolean; children: string }) =
 function DraftPreview({ draft }: { draft: Draft }) {
   const library = useLibrary();
   const host = useRef<HTMLDivElement>(null), player = useRef<Player | null>(null), loop = useRef<Loop | null>(null);
-  const [low, setLow] = useState(0), [live, setLive] = useState(1);
+  // Only the effect shows here, as on a charged alert. The Build page keeps the alert's words and both alerts.
+  const low = 0, [live, setLive] = useState(1);
   const [playing, setPlaying] = useState(true), [message, setMessage] = useState('');
   useEffect(() => {
     if (!host.current || !library.data) return;
@@ -193,14 +193,13 @@ function DraftPreview({ draft }: { draft: Draft }) {
   }, [live, low]);
   return <>
     <div className="screen">
-      <div ref={host} className="layer" /><Face dim={draft.manifest.dimCenter} low={low === 1} />
+      <div ref={host} className="layer" />
     </div>
     <div className="info">
       <div className="title"><h2>{draft.manifest.title}</h2></div>
       <p className="soft small">by {draft.username || `account ${draft.github_id}`}{draft.guest && <span className="tag">Guest</span>} · Saved draft</p>
       <p className={'small ' + (message ? 'bad' : 'soft')} aria-live="polite">{message || 'It runs.'}</p>
       <div className="controls">
-        <Choice label="Alarm" options={[[0, 'Charged'], [1, 'Low battery']]} value={low} onPick={setLow} />
         <Choice label="Where it plays" options={[[1, 'Alarm screen'], [0, 'Over other apps']]} value={live} onPick={setLive} />
         <button type="button" onClick={() => {
           if (!loop.current) return;
@@ -218,7 +217,8 @@ function Check({ s, picture, onClose, block, done }: { s: Submission; picture?: 
   const [note, setNote] = useState<[string, boolean]>(['Read the code first. A bad effect can freeze this page once it plays.', false]);
   const [canApprove, setCanApprove] = useState(false);
   const [playing, setPlaying] = useState(false);
-  const [low, setLow] = useState(0), [live, setLive] = useState(1);
+  // Only the effect shows here, as on a charged alert. The Build page keeps the alert's words and both alerts.
+  const low = 0, [live, setLive] = useState(1);
   const [reason, setReason] = useState('');
   const [speed, setSpeed] = useState<{ text: string; slow: boolean } | null>(null);
   const heavy = heavyCode(s.glsl);
@@ -276,10 +276,9 @@ function Check({ s, picture, onClose, block, done }: { s: Submission; picture?: 
   const stage = <>
     <div className="screen">
       {picture && !playing && !player.current && <img src={picture} alt="" />}
-      <div ref={host} className="layer" /><Face dim={s.manifest.dimCenter} low={low === 1} />
+      <div ref={host} className="layer" />
     </div>
     <div className="controls">
-      <Choice label="Alarm" options={[[0, 'Charged'], [1, 'Low battery']]} value={low} onPick={setLow} />
       <Choice label="Where it plays" options={[[1, 'Alarm screen'], [0, 'Over other apps']]} value={live} onPick={setLive} />
       <button type="button" className={player.current ? '' : 'main'} onClick={play} disabled={library.isPending}>{playing ? 'Pause' : 'Play'}</button>
     </div>

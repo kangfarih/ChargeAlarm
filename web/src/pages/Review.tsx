@@ -87,7 +87,7 @@ function Queue({ myId }: { myId: string }) {
   const pickedLive = tab === 'published' ? (published.find(e => e.id === picked) ?? published[0]) : undefined;
   const pickedReport = tab === 'reports' ? (reports.find(r => String(r.number) === picked) ?? reports[0]) : undefined;
   const picture = pickedSub ? thumbOf(live.data!, pickedSub.id) : pickedLive ? '/' + pickedLive.entry.thumb : pickedReport ? thumbOf(live.data!, pickedReport.id) : undefined;
-  const stage = <>
+  const stage = pickedDraft ? <DraftPreview draft={pickedDraft} /> : <>
     <div className="screen">
       {picture ? <img src={picture} alt="" /> : <div className="empty-screen soft small" style={pickedSub?.manifest.glow ? { backgroundImage: `radial-gradient(circle at 50% 45%, ${glowColor(pickedSub.manifest.glow, .45)}, transparent 70%)` } : undefined}>{pickedSub ? 'A new effect has no picture yet. Open it to play it.' : 'Pick an effect to see it here.'}</div>}
       {picture && <Face />}
@@ -97,11 +97,6 @@ function Queue({ myId }: { myId: string }) {
       <p className="soft small">by {pickedSub.username}{pickedSub.guest && <span className="tag">Guest</span>} · {pickedSub.manifest.category}{pickedSub.published_source ? ', an update' : ', new'}</p>
       <div className="row"><button type="button" className="main" onClick={() => setOpen(pickedSub)}>Check it</button>
         {pickedSub.github_id !== myId && <button type="button" className="quiet" onClick={() => block(pickedSub.github_id, pickedSub.username)}>Block this person</button>}</div>
-    </div>}
-    {pickedDraft && <div className="info">
-      <div className="title"><h2>{pickedDraft.manifest.title}</h2></div>
-      <p className="soft small">by {pickedDraft.username || `account ${pickedDraft.github_id}`}{pickedDraft.guest && <span className="tag">Guest</span>} · Saved draft</p>
-      <p className="soft small">{when(pickedDraft.updated_at)}</p>
     </div>}
     {pickedLive && <div className="info">
       <div className="title"><h2>{pickedLive.entry.title}</h2></div>
@@ -166,6 +161,50 @@ const thumbOf = (live: Published[], id: string) => { const e = live.find(x => x.
 const None = ({ filtered, children }: { filtered: boolean; children: string }) => (
   <div className="state"><p className="soft">{filtered ? 'Nothing here matches. Try other words, or anyone as the maker.' : children}</p></div>
 );
+
+function DraftPreview({ draft }: { draft: Draft }) {
+  const library = useLibrary();
+  const host = useRef<HTMLDivElement>(null), player = useRef<Player | null>(null), loop = useRef<Loop | null>(null);
+  const [low, setLow] = useState(0), [live, setLive] = useState(1);
+  const [playing, setPlaying] = useState(true), [message, setMessage] = useState('');
+  useEffect(() => {
+    if (!host.current || !library.data) return;
+    const canvas = document.createElement('canvas');
+    host.current.append(canvas);
+    const made = createPlayer(canvas, library.data);
+    if (!made) { setMessage('This browser has no WebGL2 preview.'); return; }
+    player.current = made;
+    loop.current = animate(made, canvas);
+    const result = made.load(draft.manifest, draft.glsl);
+    setMessage(result.ok ? '' : result.errors.map(e => (e.line ? `Line ${e.line}: ` : '') + e.text).join('\n'));
+    loop.current.playing = true;
+    setPlaying(true);
+    Object.assign(made.state, { live, kind: low, percent: low ? 20 : 80 });
+    return () => { loop.current?.stop(); made.destroy(); canvas.remove(); player.current = null; };
+  }, [draft, library.data]);
+  useEffect(() => {
+    if (player.current) Object.assign(player.current.state, { live, kind: low, percent: low ? 20 : 80 });
+  }, [live, low]);
+  return <>
+    <div className="screen">
+      <div ref={host} className="layer" /><Face dim={draft.manifest.dimCenter} low={low === 1} />
+    </div>
+    <div className="info">
+      <div className="title"><h2>{draft.manifest.title}</h2></div>
+      <p className="soft small">by {draft.username || `account ${draft.github_id}`}{draft.guest && <span className="tag">Guest</span>} · Saved draft</p>
+      <p className={'small ' + (message ? 'bad' : 'soft')} aria-live="polite">{message || 'It runs.'}</p>
+      <div className="controls">
+        <Choice label="Alarm" options={[[0, 'Charged'], [1, 'Low battery']]} value={low} onPick={setLow} />
+        <Choice label="Where it plays" options={[[1, 'Alarm screen'], [0, 'Over other apps']]} value={live} onPick={setLive} />
+        <button type="button" onClick={() => {
+          if (!loop.current) return;
+          loop.current.playing = !loop.current.playing;
+          setPlaying(loop.current.playing);
+        }}>{playing ? 'Pause' : 'Play'}</button>
+      </div>
+    </div>
+  </>;
+}
 
 function Check({ s, picture, onClose, block, done }: { s: Submission; picture?: string; onClose: () => void; block: (id: string, name: string) => Promise<boolean>; done: (text: string, bad?: boolean) => Promise<void> }) {
   const library = useLibrary();

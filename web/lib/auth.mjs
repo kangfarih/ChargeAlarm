@@ -77,6 +77,10 @@ export async function adopt(guestId, githubId) {
     const { rows: [g] } = await client.query('select blocked from people where github_id = $1 and guest for update', [guestId]);
     if (!g || g.blocked) return;
     const both = [guestId, githubId];
+    // The earlier saves go with the drafts that move, below.
+    if ((await client.query(`select to_regclass('draft_history') is not null as ok`)).rows[0].ok)
+      await client.query(`update draft_history set owner = $2 where owner = $1 and id in (select id from drafts where owner = $1)
+        and id not in (select id from drafts where owner = $2) and id not in (select id from draft_history where owner = $2)`, both);
     await client.query('update drafts set owner = $2 where owner = $1 and id not in (select id from drafts where owner = $2)', both);
     await client.query(`update submissions set owner = $2 where owner = $1 and id not in (select id from submissions where owner = $2 and status = 'submitted')`, both);
     await client.query('update versions set owner = $2 where owner = $1', both);

@@ -22,6 +22,16 @@ create table if not exists drafts (
   updated_at timestamptz not null default now()
 );
 create index if not exists drafts_owner on drafts (owner);
+-- Earlier saves of a draft, newest 30 kept, so its author can look back and restore one.
+create table if not exists draft_history (
+  id       text not null,
+  owner    bigint not null references people on delete cascade,
+  revision int not null,
+  manifest json not null,
+  glsl     text not null,
+  saved_at timestamptz not null,
+  primary key (owner, id, revision)
+);
 create table if not exists submissions (
   number     bigserial primary key,
   id         text not null,

@@ -139,6 +139,8 @@ export function createPlayer(canvas, { common, platform, backdrop = alarmBackdro
     /** The effect's controls, after the last load that ran: the built-in two first. */
     controls: () => (manifest ? paramsOf(manifest) : []),
     ready: () => ready,
+    /** What the effect sees behind it on the alarm screen: draw(context, width, height), or null for the alarm's own. */
+    useBackdrop(draw) { backdrop = draw || alarmBackdrop; size = [0, 0]; },
     clear: () => { program = null; },
     lost: () => gl.isContextLost(),
     /** The small picture the app shows, as base64 JPEG: the effect on the alarm screen, with its saved settings. */

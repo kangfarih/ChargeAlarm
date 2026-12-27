@@ -12,6 +12,7 @@ export interface Player {
   load(manifest: unknown, glsl: string): LoadResult;
   draw(width: number, height: number): boolean;
   ready(): Promise<void>;
+  useBackdrop(draw: ((c: CanvasRenderingContext2D, w: number, h: number) => void) | null): void;
   clear(): void;
   lost(): boolean;
   picture(): Promise<string>;

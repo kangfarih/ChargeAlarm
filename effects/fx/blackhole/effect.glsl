@@ -1,3 +1,4 @@
+uniform float p_size; // @label("Size") @range(0.6, 1.4) @default(1.0)
 // The glowing gas around the hole. r is the distance in hole radii, dir the direction, spin the turn so far.
 float blackholeGas(float r, vec2 dir, float spin) {
     float a = spin + 2.6 * log(r);                       // arms trail behind, like water around a drain

@@ -1,3 +1,4 @@
+uniform float p_glow; // @label("Glow") @range(0.4, 1.6) @default(1.0)
 // Blades of grass. up is the height above the ground. Returns how much of a blade is here.
 float firefliesGrass(float x, float up, float many, float high, float sway) {
     float bent = (x + sway * up * up) * many;

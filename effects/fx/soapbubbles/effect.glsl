@@ -1,3 +1,4 @@
+uniform float p_shine; // @label("Rainbow shine") @range(0.3, 1.6) @default(1.0)
 vec3 soapbubblesFilm(float v) {
     return 0.55 + 0.45 * cos(6.28318 * (v + vec3(0.0, 0.33, 0.67)));
 }

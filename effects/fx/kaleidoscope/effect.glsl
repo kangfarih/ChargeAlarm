@@ -1,3 +1,4 @@
+uniform float p_detail; // @label("Detail") @range(0.6, 1.5) @default(1.0)
 vec3 kaleidoscopeTint(float v) {
     return 0.5 + 0.5 * cos(6.28318 * (v + vec3(0.0, 0.36, 0.62)));
 }

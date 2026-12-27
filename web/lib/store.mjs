@@ -2,6 +2,7 @@
 import library from '../generated/library.json' with { type: 'json' };
 import { effectGlsl } from '../shared/assemble.mjs';
 import { CATEGORIES, checkManifest, checkOnline, ID, idFromTitle } from '../shared/rules.mjs';
+import { readControls, resolveControls } from '../shared/params.mjs';
 import { query, tx } from './db.mjs';
 import { Refused } from './http.mjs';
 import { entryFor, nextVersion, signList } from './publishing.mjs';
@@ -20,11 +21,18 @@ export function clean(id, manifest, glsl) {
   // Such characters can break the database, or hide lines from whoever reviews the effect.
   const texts = [m.title, ...list(m.params).flatMap(p => [p?.name, p?.label])].filter(t => typeof t === 'string');
   if (texts.some(t => /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(t) || !t.isWellFormed()) || glsl.includes('\0') || !glsl.isWellFormed()) throw new Refused(400, 'The effect contains characters that are not allowed.');
+  // The controls are declared in the code. An older effect without declarations keeps its sliders in the manifest.
+  const declared = readControls(glsl);
+  if (declared.errors.length) throw new Refused(400, `Line ${declared.errors[0].line}: ${declared.errors[0].text}`);
+  if (declared.params.flatMap(p => [p.label, ...(p.options || [])]).some(t => /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(t))) throw new Refused(400, 'The effect contains characters that are not allowed.');
+  const legacy = declared.declared ? [] : list(m.params).map(p => ({ name: word(p?.name, 40), label: word(p?.label || p?.name, 40), min: p?.min, max: p?.max, default: p?.default, step: Number.isFinite(p?.step) && p.step > 0 ? p.step : 0.01 }));
   const result = {
     id, title: typeof m.title === 'string' ? m.title.trim() : '', category: m.category, dimCenter: m.dimCenter === true, glow: list(m.glow),
     textures: list(m.textures).map(t => ({ file: word(t?.file, 80), wrap: word(t?.wrap ?? 'repeat', 10) })),
-    params: list(m.params).map(p => ({ name: word(p?.name, 40), label: word(p?.label || p?.name, 40), min: p?.min, max: p?.max, default: p?.default, step: Number.isFinite(p?.step) && p.step > 0 ? p.step : 0.01 })),
+    params: legacy,
   };
+  // A copy of the declared controls, for whoever reads the manifest (search, the list the app gets later).
+  if (declared.declared) result.params = resolveControls(result, glsl).params;
   try {
     checkManifest({ ...result, version: 1 }, glsl, library.textureFiles);
     checkOnline(result, glsl);

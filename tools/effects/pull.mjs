@@ -9,6 +9,7 @@ import { EFFECTS, ROOT, load, titleToAndroid, titleToSwift } from './load.mjs';
 import { writeAll } from './build.mjs';
 import { effectGlsl } from './assemble.mjs';
 import { checkManifest, checkOnline } from './rules.mjs';
+import { migrateEffect } from './params.mjs';
 
 const site = process.argv[2] || 'https://battery-alarm-effects-studio.vercel.app';
 // The same key the Android app trusts.
@@ -39,8 +40,10 @@ for (const entry of JSON.parse(text).effects) {
   taken.push([full.id, mine]);
   const dir = path.join(EFFECTS, 'fx', entry.id);
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'effect.json'), JSON.stringify(full, null, 2) + '\n');
-  fs.writeFileSync(path.join(dir, 'effect.glsl'), glsl);
+  // Here the controls live in effect.glsl; an effect published in the older way gets its sliders moved there.
+  const moved = migrateEffect(full, glsl), { params: _, ...file } = moved.manifest;
+  fs.writeFileSync(path.join(dir, 'effect.json'), JSON.stringify(file, null, 2) + '\n');
+  fs.writeFileSync(path.join(dir, 'effect.glsl'), moved.glsl);
   if (!index.order.includes(entry.id)) { const at = index.order.indexOf('robot'); index.order.splice(at < 0 ? index.order.length : at, 0, entry.id); }
   console.log(`${entry.id}: version ${entry.version} copied`);
 }

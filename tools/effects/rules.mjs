@@ -1,4 +1,5 @@
 // What makes an effect valid. No file access, so the Studio's server and the browser use it too.
+import { resolveControls } from './params.mjs';
 export const CATEGORIES = ['Magic', 'Weather', 'Alert', 'Retro', 'Other'];
 export const ID = /^[a-z][a-z0-9]*$/;
 
@@ -9,11 +10,14 @@ export function checkManifest(m, glsl, textureFiles) {
   if (['water', 'danger'].includes(m.id) && m.bundled === false) throw new Error(`${m.id}: it is an alert default, so it must stay bundled`);
   if (!m.title) throw new Error(`${m.id}: missing title`);
   if (!Array.isArray(m.glow) || m.glow.length !== 3 || !m.glow.every(Number.isFinite)) throw new Error(`${m.id}: glow must be [r, g, b]`);
+  // Controls declared in the code are checked as they are read; an older effect's sliders are checked here.
+  let params;
+  try { params = m.native ? [] : resolveControls(m, glsl).params; } catch (e) { throw new Error(`${m.id}: ${e.message}`); }
   const names = new Set(['speed', 'intensity']);
-  for (const p of m.params) {
+  for (const p of params) {
     if (!/^[a-z][a-zA-Z0-9]*$/.test(p.name) || names.has(p.name)) throw new Error(`${m.id}: bad or repeated param "${p.name}"`);
     names.add(p.name);
-    if (![p.min, p.max, p.default].every(Number.isFinite) || p.min >= p.max || p.default < p.min || p.default > p.max) throw new Error(`${m.id}: param ${p.name} needs min < max and a default between them`);
+    if (p.type === 'float' && (![p.min, p.max, p.default].every(Number.isFinite) || p.min >= p.max || p.default < p.min || p.default > p.max)) throw new Error(`${m.id}: param ${p.name} needs min < max and a default between them`);
   }
   const textures = m.textures || [];
   for (const t of textures) {
@@ -28,7 +32,7 @@ export function checkManifest(m, glsl, textureFiles) {
 export function checkOnline(m, glsl) {
   if (typeof m.title !== 'string' || !m.title.trim() || m.title.length > 40) throw new Error('The name needs 1 to 40 characters.');
   if (!CATEGORIES.includes(m.category)) throw new Error(`Pick one of these categories: ${CATEGORIES.join(', ')}.`);
-  if (m.params.length > 8) throw new Error('An effect can have at most 8 parameters.');
+  if (resolveControls(m, glsl).params.length > 8) throw new Error('An effect can have at most 8 controls.');
   if (new TextEncoder().encode(glsl).length > 50_000) throw new Error('The shader is too long (50 KB at most).');
 }
 

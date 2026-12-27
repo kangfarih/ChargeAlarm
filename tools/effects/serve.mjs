@@ -7,6 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { load, ROOT, EFFECTS } from './load.mjs';
 import { writeAll } from './build.mjs';
+import { migrateEffect } from './params.mjs';
 
 const PORT = Number(process.argv[2] || 5177);
 export const renderStatus = new Map();   // filled by the render page, read by check.mjs
@@ -19,16 +20,18 @@ function staticFile(url) {
   const u = decodeURIComponent(url.split('?')[0]);
   let file = null;
   if (u === '/') file = path.join(STUDIO, 'index.html');
-  else if (u === '/shared/assemble.mjs') file = path.join(ROOT, 'tools/effects/assemble.mjs');
+  else if (u === '/shared/assemble.mjs' || u === '/shared/params.mjs') file = path.join(ROOT, 'tools/effects', path.basename(u));
   else if (u === '/player.js') file = path.join(ROOT, 'web/src/lib/player.js');   // the same player the online Studio uses
   else if (u.startsWith('/textures/')) file = path.join(ROOT, 'shared/textures', path.basename(u));
   else if (/^\/[\w.-]+$/.test(u)) file = path.join(STUDIO, u.slice(1));
   return file && fs.existsSync(file) && fs.statSync(file).isFile() ? file : null;
 }
 
-export function saveEffect({ id, manifest, glsl }) {
+export function saveEffect({ id, manifest: given, glsl: code }) {
   if (!/^[a-z][a-z0-9]*$/.test(id)) throw new Error('id must be lowercase letters and digits, starting with a letter');
-  if (manifest.id !== id) throw new Error('manifest id does not match');
+  if (given.id !== id) throw new Error('manifest id does not match');
+  // The controls live in effect.glsl, so effect.json keeps no params.
+  const { manifest: { params: _, ...manifest }, glsl } = migrateEffect(given, code);
   const dir = path.join(EFFECTS, 'fx', id);
   const indexPath = path.join(EFFECTS, 'index.json');
   const index = JSON.parse(fs.readFileSync(indexPath, 'utf8'));

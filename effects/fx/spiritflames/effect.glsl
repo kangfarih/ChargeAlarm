@@ -1,3 +1,4 @@
+uniform float p_height; // @label("Flame height") @range(0.5, 1.5) @default(1.0)
 // How hot the fire is at x, up above its base. Tongues narrow and break off as they climb.
 float spiritflamesFire(float x, float up, float t, float seed) {
     float bend = 0.22 * (fbm(vec2(x * 2.2 + seed, up * 2.0 - t * 1.1)) - 0.5) * (0.3 + up * 2.0);

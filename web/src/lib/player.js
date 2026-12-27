@@ -1,5 +1,6 @@
 // Plays one effect on a canvas with WebGL2, from the same shader text the apps get.
-import { assembleGlsl, paramsOf, paramUniform } from '/shared/assemble.mjs';
+import { assembleGlsl, paramsOf, paramUniform, withControls } from '/shared/assemble.mjs';
+import { readControls } from '/shared/params.mjs';
 
 const VERT = `#version 300 es
 out vec2 vUv;
@@ -33,7 +34,8 @@ export function createPlayer(canvas, { common, platform, backdrop = alarmBackdro
   const gl = canvas.getContext('webgl2', { premultipliedAlpha: true, alpha: true, antialias: false, preserveDrawingBuffer: still });
   if (!gl) return null;
   const behind = document.createElement('canvas');
-  const state = { time: 0, fade: 1, live: 1, kind: 0, percent: 80, cursor: null };
+  // detail: the detail level to try (null = the effect's own default).
+  const state = { time: 0, fade: 1, live: 1, kind: 0, percent: 80, cursor: null, detail: null };
   const values = {};
   let program = null, uni = {}, manifest = null, ready = Promise.resolve(), size = [0, 0];
 
@@ -68,8 +70,10 @@ export function createPlayer(canvas, { common, platform, backdrop = alarmBackdro
 
   /** Compiles an effect. Errors carry the line number in the effect's own code, or null for the shared code. */
   function load(m, glsl) {
+    const declared = readControls(glsl);
+    if (declared.errors.length) { program = null; return { ok: false, errors: declared.errors }; }
     let src;
-    try { src = assembleGlsl({ common, platform, effects: [{ manifest: m, glsl }], mode: 'web', markStart: true }); }
+    try { src = assembleGlsl({ common, platform, effects: [{ manifest: m, glsl }], mode: 'web', markStart: true, detail: state.detail ?? undefined }); }
     catch (e) { program = null; return { ok: false, errors: [{ line: null, text: `Check the brackets of paint( and liveOut(: ${e.message}` }] }; }
     const full = `#version 300 es\n#define EFFECT ${m.id}\n${still ? '#define FX_ONLY\n' : ''}${src}`;
     const start = full.split('\n').findIndex(l => l.startsWith('//@@EFFECT_START')) + 1;
@@ -89,11 +93,19 @@ export function createPlayer(canvas, { common, platform, backdrop = alarmBackdro
     if (program) gl.deleteProgram(program);
     program = p; uni = {};
     for (const n of ['uSize', 'uTime', 'uStrength', 'uFade', 'uAmount', 'uKind', 'uPercent', 'uLive', 'uCursor', 'uTex0', 'uTex1', 'uScreen']) uni[n] = gl.getUniformLocation(p, n);
-    for (const pr of paramsOf(m)) uni[pr.name] = gl.getUniformLocation(p, paramUniform(m.id, pr.name));
-    manifest = { ...m, textures: m.textures || [] };
+    manifest = { ...withControls(m, glsl), textures: m.textures || [] };
+    for (const pr of paramsOf(manifest)) uni[pr.name] = gl.getUniformLocation(p, paramUniform(m.id, pr.name));
     ready = useTextures(manifest.textures);
     ready.catch(() => {});
     return { ok: true, errors: [], lines: full.split('\n').length };
+  }
+
+  function setControl(at, p, v) {
+    if (p.type === 'vec2') gl.uniform2f(at, v[0], v[1]);
+    else if (p.type === 'color') gl.uniform3f(at, v[0], v[1], v[2]);
+    else if (p.type === 'choice') gl.uniform1i(at, v);
+    else if (p.type === 'bool') gl.uniform1i(at, v ? 1 : 0);
+    else gl.uniform1f(at, v);
   }
 
   function draw(w, h) {
@@ -117,13 +129,15 @@ export function createPlayer(canvas, { common, platform, backdrop = alarmBackdro
     gl.uniform2f(uni.uCursor, ...(state.cursor || [w / 2, h / 2]));
     for (let u = 0; u < 3; u++) { gl.activeTexture(gl.TEXTURE0 + u); gl.bindTexture(gl.TEXTURE_2D, textures[u]); }
     gl.uniform1i(uni.uTex0, 0); gl.uniform1i(uni.uTex1, 1); gl.uniform1i(uni.uScreen, 2);
-    for (const pr of paramsOf(manifest)) if (uni[pr.name]) gl.uniform1f(uni[pr.name], values[pr.name] ?? pr.default);
+    for (const pr of paramsOf(manifest)) if (uni[pr.name]) setControl(uni[pr.name], pr, values[pr.name] ?? pr.default);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     return true;
   }
 
   return {
     state, values, load, draw, behind,
+    /** The effect's controls, after the last load that ran: the built-in two first. */
+    controls: () => (manifest ? paramsOf(manifest) : []),
     ready: () => ready,
     clear: () => { program = null; },
     lost: () => gl.isContextLost(),

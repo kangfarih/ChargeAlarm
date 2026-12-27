@@ -5,6 +5,14 @@
   "engines": {
     "node": "24.x"
   },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env.production.local dev.mjs",
+    "dev:built": "npm run build && node --env-file-if-exists=.env.production.local dev.mjs --built",
+    "dev:import": "DEV_ADMIN=1 node --env-file-if-exists=.env.production.local import.mjs admin",
+    "build": "node build.mjs",
+    "import": "node --env-file-if-exists=.env.production.local import.mjs",
+    "typecheck": "tsc -p ."
+  },
   "dependencies": {
     "@vercel/functions": "^4.0.8",
     "pg": "^8.23.1"

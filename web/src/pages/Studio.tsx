@@ -20,7 +20,7 @@ interface Draft {
 
 export default function Studio() {
   const me = useMe();
-  useEffect(() => { document.title = 'Create - Battery Alarm Effects Studio'; return () => { document.title = 'Battery Alarm Effects Studio'; }; }, []);
+  useEffect(() => { document.title = 'Build - Battery Alarm Effects Studio'; return () => { document.title = 'Battery Alarm Effects Studio'; }; }, []);
   if (me.isPending) return <main><Loading>Checking who you are…</Loading></main>;
   if (me.isError) return <main><Failed error={me.error} retry={() => me.refetch()}>The Studio could not start.</Failed></main>;
   if (!me.data) return <Welcome />;
@@ -67,10 +67,9 @@ function Forget() {
 function Loader({ me }: { me: Me }) {
   const library = useLibrary();
   const drafts = useQuery({ queryKey: ['drafts', me.githubId], queryFn: () => api<Draft[]>('GET', '/api/drafts'), staleTime: Infinity, gcTime: 0 });
-  const online = useQuery({ queryKey: ['discover'], queryFn: () => api<{ id: string; entry: { thumb: string } }[]>('GET', '/api/discover') });
   if (library.isPending || drafts.isPending) return <main><Loading>Opening the Studio…</Loading></main>;
   if (library.isError || drafts.isError) return <main><Failed error={library.error ?? drafts.error} retry={() => { library.refetch(); drafts.refetch(); }}>The Studio could not open.</Failed></main>;
-  return <Editor me={me} library={library.data} first={drafts.data} pictures={online.data} reloadDrafts={async () => (await drafts.refetch()).data ?? []} />;
+  return <Editor me={me} library={library.data} first={drafts.data} reloadDrafts={async () => (await drafts.refetch()).data ?? []} />;
 }
 
 const CODE = 0, PARAMS = 1, SETTINGS = 2;
@@ -79,7 +78,7 @@ const CODE = 0, PARAMS = 1, SETTINGS = 2;
  * The editor. Drafts are plain objects that the inputs change in place, and render() redraws: that keeps the
  * text and the focus where they are while someone types, the way an editor should.
  */
-function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me; library: Library; first: Draft[]; pictures?: { id: string; entry: { thumb: string } }[]; reloadDrafts: () => Promise<Draft[]> }) {
+function Editor({ me, library, first, reloadDrafts }: { me: Me; library: Library; first: Draft[]; reloadDrafts: () => Promise<Draft[]> }) {
   const ask = useAsk();
   const [, render] = useReducer((n: number) => n + 1, 0);
   const original = (e: BuiltIn): Draft => ({ ...draftFrom(e, e.manifest.id, e.manifest.title), untouched: true });
@@ -88,6 +87,13 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
   mine.current ??= [...first, ...(me.admin ? library.builtIn.filter(e => !first.some(d => d.id === e.manifest.id)).map(original) : [])];
   const drafts = mine.current;
   const [cur, setCur] = useState<Draft | null>(null);
+  const [previewBuiltIn, setPreviewBuiltIn] = useState<BuiltIn | null>(null);
+  const [previewDraft, setPreviewDraft] = useState<Draft | null>(null);
+  const [draftQuery, setDraftQuery] = useState('');
+  const [draftCategory, setDraftCategory] = useState('');
+  const [draftSort, setDraftSort] = useState<'name' | 'category'>('name');
+  type BuildFilter = 'all' | 'draft' | 'waiting' | 'published' | 'app';
+  const [buildFilter, setBuildFilter] = useState<BuildFilter>('all');
   const saved = useRef('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<[string, boolean]>(['', false]);
@@ -98,12 +104,24 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
   const [playing, setPlaying] = useState(true);
   const [lostPreview, setLost] = useState(false);
 
-  const pictures = useMemo(() => {
-    const p: Record<string, string> = {};
-    for (const e of library.builtIn) p[e.manifest.id] = `/app/${e.manifest.id}.jpg`;
-    for (const e of online ?? []) p[e.id] = '/' + e.entry.thumb;
-    return p;
-  }, [library, online]);
+  const buildText = draftQuery.trim().toLowerCase();
+  const visibleBuiltIns = useMemo(() => [...library.builtIn]
+    .filter(e => (!buildText || e.manifest.title.toLowerCase().includes(buildText) || e.manifest.id.includes(buildText))
+      && (!draftCategory || e.manifest.category === draftCategory))
+    .sort((a, b) => draftSort === 'category'
+      ? a.manifest.category.localeCompare(b.manifest.category) || a.manifest.title.localeCompare(b.manifest.title)
+      : a.manifest.title.localeCompare(b.manifest.title)), [library.builtIn, buildText, draftCategory, draftSort]);
+  const ownDrafts = useMemo(() => [...drafts].filter(d => !d.untouched), [drafts]);
+  const visibleOwnDrafts = useMemo(() => ownDrafts
+    .filter(d => (!buildText || d.manifest.title.toLowerCase().includes(buildText) || d.id.includes(buildText))
+      && (!draftCategory || d.manifest.category === draftCategory)
+      && (buildFilter === 'all'
+        || (buildFilter === 'draft' && !d.published && d.submission?.status !== 'submitted')
+        || (buildFilter === 'waiting' && d.submission?.status === 'submitted')
+        || (buildFilter === 'published' && !!d.published)))
+    .sort((a, b) => draftSort === 'category'
+      ? a.manifest.category.localeCompare(b.manifest.category) || a.manifest.title.localeCompare(b.manifest.title)
+      : a.manifest.title.localeCompare(b.manifest.title)), [ownDrafts, buildText, draftCategory, draftSort, buildFilter]);
 
   // The preview: one canvas and one player for as long as the Studio is open.
   const host = useRef<HTMLDivElement>(null), other = useRef<HTMLCanvasElement>(null);
@@ -122,6 +140,16 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
   }, [library]);
   useEffect(() => { const c = other.current?.getContext('2d'); if (c) phone(c, 360, 780); }, []);
   useEffect(() => { if (player.current) Object.assign(player.current.state, { live, kind: low, percent: low ? 20 : 80 }); }, [live, low, cur]);
+  useEffect(() => {
+    if (!previewBuiltIn || cur || !player.current) return;
+    player.current.load(previewBuiltIn.manifest, previewBuiltIn.glsl);
+    light(previewBuiltIn.manifest.glow);
+  }, [previewBuiltIn, cur]);
+  useEffect(() => {
+    if (!previewDraft || cur || !player.current) return;
+    player.current.load(previewDraft.manifest, previewDraft.glsl);
+    light(previewDraft.manifest.glow);
+  }, [previewDraft, cur]);
 
   const text = (d: Draft) => JSON.stringify([d.manifest, d.glsl]);
   const dirty = () => !!cur && text(cur) !== saved.current;
@@ -227,6 +255,24 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
     return true;
   }
 
+  async function backToBuild() {
+    if (!cur) return;
+    if (cur && dirty()) {
+      if (!(await ask('Leave without saving?', <p>Your changes to {cur.manifest.title} would be lost.</p>, ['yes', 'Leave', true]))) return;
+    }
+    if (!cur.revision && !cur.untouched) mine.current = mine.current!.filter(x => x !== cur);
+    else [cur.manifest, cur.glsl] = JSON.parse(saved.current || text(cur));
+    saved.current = '';
+    player.current?.clear();
+    light(null);
+    setCur(null);
+  }
+
+  async function editBuiltIn(effect: BuiltIn) {
+    const found = mine.current?.find(d => d.id === effect.manifest.id);
+    if (found) await pick(found);
+  }
+
   async function create(start = '') {
     const name = { current: '' }, from = { current: start };
     const yes = await ask('New effect', <>
@@ -234,7 +280,7 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
       <label className="field">Start from<select defaultValue={start} onChange={e => { from.current = e.target.value; }}>
         <option value="">A simple glow</option>{library.builtIn.map(e => <option key={e.manifest.id} value={e.manifest.id}>{e.manifest.title}</option>)}
       </select></label>
-    </>, ['yes', 'Create', true]);
+    </>, ['yes', 'Build', true]);
     if (!yes) return;
     const base = library.builtIn.find(e => e.manifest.id === from.current), title = name.current.trim(), id = idFromTitle(title);
     const no = !id ? 'The name needs at least one letter.' : mine.current!.some(d => d.id === id) ? 'You already have an effect with that name.'
@@ -255,41 +301,75 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
 
   return (
     <main id="main" className="studio">
-      <aside>
-        {me.guest && (
-          <p className="note small">You are a guest. Your effects are kept for this browser. <a href={signInHref('/studio')}>Sign in with GitHub</a> to keep them anywhere: they come with you.</p>
-        )}
-        <button type="button" className="main" onClick={() => create()}>New effect</button>
-        {drafts.length > 0 && <h2>Your effects</h2>}
-        <ul className="list">
-          {drafts.map(d => (
-            <li key={d.id}>
-              <button type="button" onClick={() => pick(d)} aria-current={d === cur ? 'true' : undefined}>
-                <img alt="" src={pictures[d.id]} />
-                <span><span>{d.manifest.title || d.id}</span><small>{about(d)}</small></span>
-              </button>
-            </li>
-          ))}
-        </ul>
-        <Forget />
-      </aside>
-
       {!cur && (
         <section className="welcome">
-          <h1>Create an effect</h1>
-          <p className="soft">Start from scratch with New effect, or build on one of these.</p>
-          <ul className="grid">{library.builtIn.map(e => (
-            <li key={e.manifest.id}><button type="button" className="card" onClick={() => create(e.manifest.id)}><img src={`/app/${e.manifest.id}.jpg`} alt="" loading="lazy" /><span className="name">{e.manifest.title}</span></button></li>
-          ))}</ul>
+          <div className="bar">
+            <div><h1>Build an effect</h1><p className="soft">Start from scratch, or build on one of the app’s effects.</p></div>
+            <button type="button" className="main" onClick={() => create()}>New effect</button>
+          </div>
+          <div className="tools" role="search">
+            <label className="search"><span className="hidden">Search effects</span><input type="search" placeholder="Search your effects" value={draftQuery} onChange={e => setDraftQuery(e.target.value)} /></label>
+            <label className="sort"><span className="soft small">Sort</span><select value={draftSort} onChange={e => setDraftSort(e.target.value as 'name' | 'category')}><option value="name">Name</option><option value="category">Category</option></select></label>
+          </div>
+          <div className="filters" role="group" aria-label="Effect category">
+            {['', ...CATEGORIES].map(category => <button key={category} type="button" aria-pressed={draftCategory === category} onClick={() => setDraftCategory(category)}>{category || 'All'}</button>)}
+          </div>
+          <div className="filters build-status-filter" role="group" aria-label="Effect status">
+            {([
+              ['all', 'All'],
+              ['draft', 'Draft'],
+              ['waiting', 'Waiting'],
+              ['published', 'Published'],
+              ['app', 'App effects'],
+            ] as [BuildFilter, string][]).map(([value, label]) => <button key={value} type="button" aria-pressed={buildFilter === value} onClick={() => setBuildFilter(value)}>{label}</button>)}
+          </div>
+          <p className="soft small count">{visibleBuiltIns.length} app effects · {visibleOwnDrafts.length} matching drafts</p>
+          <ul className="grid">
+            {(buildFilter === 'all' || buildFilter === 'app') && visibleBuiltIns.map(e => (
+            <li key={`app-${e.manifest.id}`}><div className="card effect-card" aria-current={previewBuiltIn?.manifest.id === e.manifest.id ? 'true' : undefined}
+              onMouseEnter={() => { setPreviewDraft(null); setPreviewBuiltIn(e); }}
+              onFocus={() => { setPreviewDraft(null); setPreviewBuiltIn(e); }}>
+              <button type="button" className="card-select" onClick={() => { setPreviewDraft(null); setPreviewBuiltIn(e); }} aria-label={`Preview ${e.manifest.title}`}>
+                <img src={`/app/${e.manifest.id}.jpg`} alt="" loading="lazy" />
+              </button>
+              <span className="name">{e.manifest.title}</span>
+              <button type="button" className="card-edit" onClick={() => editBuiltIn(e)}>Edit</button>
+            </div></li>
+            ))}
+            {buildFilter !== 'app' && visibleOwnDrafts.map(d => (
+            <li key={`draft-${d.id}`}><div className="card effect-card" aria-current={previewDraft?.id === d.id ? 'true' : undefined}
+              onMouseEnter={() => { setPreviewBuiltIn(null); setPreviewDraft(d); }}
+              onFocus={() => { setPreviewBuiltIn(null); setPreviewDraft(d); }}>
+              <button type="button" className="card-select" onClick={() => { setPreviewBuiltIn(null); setPreviewDraft(d); }} aria-label={`Preview ${d.manifest.title}`}>
+                <img src={d.published ? `/thumb/${d.id}-${d.published}.jpg` : `/app/${d.id}.jpg`} alt="" loading="lazy" onError={e => { e.currentTarget.src = '/icon.svg'; }} />
+              </button>
+                <span className="name">{d.manifest.title}</span>
+                <span className="by soft small">{d.submission?.status === 'submitted' ? 'Waiting for review' : d.published ? `Published, version ${d.published}` : 'Draft'}</span>
+              <button type="button" className="card-edit" onClick={() => pick(d)}>Edit</button>
+            </div></li>
+            ))}
+          </ul>
         </section>
       )}
 
-      <section className="preview" aria-label="Preview" hidden={!cur}>
+      <section className="preview" aria-label="Preview">
         <div className="screen">
           <canvas ref={other} width={360} height={780} hidden={!!live} />
           <div ref={host} className="layer" />
           {!!live && <Face dim={cur?.manifest.dimCenter} low={low === 1} />}
         </div>
+        {!cur && previewBuiltIn && (
+          <div className="preview-info">
+            <h2>{previewBuiltIn.manifest.title}</h2>
+            <p className="soft small">{previewBuiltIn.manifest.category}</p>
+          </div>
+        )}
+        {!cur && previewDraft && (
+          <div className="preview-info">
+            <h2>{previewDraft.manifest.title}</h2>
+            <p className="soft small">{previewDraft.manifest.category} · Draft</p>
+          </div>
+        )}
         {noWebGL && <p className="bad small">The preview needs WebGL2, which this browser does not have.</p>}
         <Choice label="Alarm" options={[[0, 'Charged'], [1, 'Low battery']]} value={low} onPick={setLow} />
         <Choice label="Where it plays" options={[[1, 'Alarm screen'], [0, 'Over other apps']]} value={live} onPick={setLive} />
@@ -300,6 +380,7 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
         <section className="work">
           <div className="head">
             <div>
+              <button type="button" className="quiet small" onClick={backToBuild}>← Back</button>
               <h1>{cur.manifest.title || cur.id}</h1>
               <p className="small">{state}{dirty() && state !== 'Not saved yet' ? ', with unsaved changes' : ''}
                 {waits && cur.published ? `. Version ${cur.published} stays published meanwhile.` : ''}

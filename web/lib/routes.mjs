@@ -75,6 +75,9 @@ route('POST', `/api/submissions/${NUMBER}/withdraw`, 'person', ({ person, params
 route('POST', '/api/reports', 'person', ({ person, body }) => done(store.report(person, text(body.id, 40, 'The effect'), text(body.reason, 1000, 'The reason'))));
 
 route('GET', '/api/admin/submissions', 'admin', async () => json(await store.queue()));
+route('GET', '/api/admin/drafts', 'admin', async () => json(await store.adminDrafts()));
+route('GET', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}`, 'admin', async ({ params: [githubId, id] }) => json(await store.adminDraft(githubId, id)));
+route('PUT', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}`, 'admin', async ({ params: [githubId, id], body }) => json(await store.saveAdminDraft(githubId, id, body)));
 route('POST', `/api/admin/submissions/${NUMBER}/approve`, 'admin', ({ params: [n], body }) => publicly(store.approve(n, body.picture)));
 route('POST', `/api/admin/submissions/${NUMBER}/reject`, 'admin', ({ params: [n], body }) => done(store.reject(n, text(body.note, 1000, 'The note'))));
 route('POST', '/api/admin/publish', 'admin', ({ person, body }) => publicly(store.publishDraft(person, text(body.id, 40, 'The effect'), body.picture)));

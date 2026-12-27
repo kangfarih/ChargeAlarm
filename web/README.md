@@ -11,7 +11,25 @@ as a guest can make and submit them, and the admin approves and publishes. The A
 
 ## Run it on your computer
 
-Needs a local Postgres database. Accounts are stand-ins, so GitHub is not needed. Use a throwaway key, not the real one.
+To use the same Neon database as the Vercel production deployment, keep `web/.env.production.local` and run:
+
+```bash
+cd web
+npm install
+npm run dev
+```
+
+This is the production database, not a local throwaway database. Changes made in local dev, including effects and account data,
+are saved to production.
+The first local request gets an automatic stand-in admin session. To use another account, open
+`http://127.0.0.1:5180/dev/sign-in?as=2`.
+To add an effect from `effects/fx/` to the local admin's drafts, for example Blackhole:
+
+```bash
+npm run dev:import -- blackhole
+```
+
+To use a local or throwaway Postgres database instead, Accounts are stand-ins, so GitHub is not needed. Set a throwaway key:
 
 ```bash
 cd web && npm install && cd ..

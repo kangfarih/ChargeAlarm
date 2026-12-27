@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the site on this computer only, with stand-in accounts instead of GitHub. The pages come from Vite,
 // so a change to them shows at once.
-//   DATABASE_URL=... EFFECTS_SIGNING_KEY=... node web/dev.mjs        then open http://127.0.0.1:5180
+//   cd web && npm run dev                                      uses .env.production.local, including the production database
 //   http://127.0.0.1:5180/dev/sign-in?as=1&next=/admin               1 is the admin, any other number is someone else
 //   node web/dev.mjs --built     serves what node web/build.mjs packed, with the site's real headers, the way Vercel does
 import fs from 'node:fs';
@@ -13,8 +13,10 @@ import { PICTURES, TEXTURES, writeLibrary } from './library.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), PORT = 5180;
 process.env.SITE_URL = `http://127.0.0.1:${PORT}`;
-process.env.SESSION_SECRET ||= 'only-for-this-computer-0123456789-abcdef';
+process.env.SESSION_SECRET = 'only-for-this-computer-0123456789-abcdef';
 process.env.ADMIN_GITHUB_ID = '1';
+delete process.env.VERCEL;
+process.env.VERCEL_ENV = 'development';
 writeLibrary(path.join(HERE, 'generated/library.json'));
 const { handle } = await import('./lib/routes.mjs');
 const { useStandIn } = await import('./lib/integrity.mjs');
@@ -54,6 +56,10 @@ http.createServer(async (req, res) => {
     await remember(id, id === 1 ? 'admin' : `person${id}`);
     res.writeHead(302, { 'Set-Cookie': sessionCookie(id), Location: url.searchParams.get('next') || '/studio' });
     return res.end();
+  }
+  if (!(req.headers.cookie || '').split(/;\s*/).some(c => c.startsWith('session='))) {
+    await remember(1, 'admin');
+    res.setHeader('Set-Cookie', sessionCookie(1));
   }
   const found = file(url.pathname);
   if (found && fs.existsSync(found)) {

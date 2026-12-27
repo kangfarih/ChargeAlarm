@@ -17,7 +17,7 @@ export const Face = ({ dim, low = false }: { dim?: boolean; low?: boolean }) => 
 export const Spinner = ({ label = 'Loading' }: { label?: string }) => <span className="spinner" role="status" aria-label={label} />;
 
 export function Loading({ children = 'Loading…' }: { children?: ReactNode }) {
-  return <div className="state" role="status"><Spinner label="" /><p>{children}</p></div>;
+  return <div className="state loading-state" role="status"><Spinner label="" /><p>{children}</p></div>;
 }
 
 /** What failed, in words, and a way to try again without reloading the page. */

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { load, ROOT } from '../tools/effects/load.mjs';
 import { close, tx } from './lib/db.mjs';
 
-const admin = process.env.ADMIN_GITHUB_ID, [username, ...ids] = process.argv.slice(2);
+const admin = process.env.DEV_ADMIN === '1' ? '1' : process.env.ADMIN_GITHUB_ID, [username, ...ids] = process.argv.slice(2);
 if (!process.env.DATABASE_URL || !/^\d+$/.test(admin || '') || !username) { console.error('Set DATABASE_URL and ADMIN_GITHUB_ID, and give the admin\'s GitHub name.'); process.exit(2); }
 const ownManifest = ({ androidName, swiftCase, version, bundled, native, ...own }) => own;
 const SITE = path.join(ROOT, 'catalog/site');
@@ -37,7 +37,7 @@ try {
       if (!found) throw new Error(`There is no effect ${id} in effects/fx.`);
       // A draft or name that is already there stays as it is.
       const { rows } = await client.query(`insert into drafts (id, owner, manifest, glsl) select $1, $2, $3, $4
-        where not exists (select 1 from versions where id = $1) on conflict do nothing returning id`, [id, admin, JSON.stringify(ownManifest(found.manifest)), found.glsl]);
+        where not exists (select 1 from drafts where id = $1) on conflict do nothing returning id`, [id, admin, JSON.stringify(ownManifest(found.manifest)), found.glsl]);
       done.push(`${id}: ${rows.length ? 'added to the drafts' : 'already there, left alone'}`);
     }
     return done.join('\n');

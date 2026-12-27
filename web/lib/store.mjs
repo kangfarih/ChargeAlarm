@@ -50,6 +50,36 @@ export const drafts = person => query(
       where s.id = d.id and s.owner = d.owner order by number desc limit 1) as submission
    from drafts d where owner = $1 order by updated_at desc`, [person.githubId]);
 
+export const adminDrafts = () => query(
+  `select d.id, d.manifest, d.glsl, d.revision, d.updated_at, d.owner as github_id, p.username, coalesce(p.guest, false) as guest
+   from drafts d left join people p on p.github_id = d.owner
+   where not exists (
+     select 1 from submissions s
+     where s.id = d.id and s.owner = d.owner and s.status = 'submitted'
+   )
+   order by d.updated_at desc`);
+
+export const adminDraft = (githubId, id) => tx(async client => {
+  const { rows } = await client.query(
+    `select d.id, d.manifest, d.glsl, d.revision, d.updated_at, d.owner as github_id,
+            p.username, coalesce(p.guest, false) as guest
+       from drafts d left join people p on p.github_id = d.owner
+       where d.owner = $1 and d.id = $2`,
+    [githubId, id]);
+  if (!rows.length) throw new Refused(404, 'That saved draft is no longer available.');
+  return rows[0];
+});
+
+export const saveAdminDraft = (githubId, id, { manifest, glsl, revision }) => tx(async client => {
+  const m = clean(id, manifest, glsl);
+  const { rows } = await client.query(
+    `update drafts set manifest = $1, glsl = $2, revision = revision + 1, updated_at = now()
+     where owner = $3 and id = $4 and revision = $5 returning revision`,
+    [JSON.stringify(m), glsl, githubId, id, revision]);
+  if (!rows.length) throw new Refused(409, 'This draft changed or was deleted. Reload and try again.');
+  return rows[0];
+});
+
 export async function saveDraft(person, id, { manifest, glsl, revision }) {
   if (!ID.test(id)) throw new Refused(400, 'The name needs at least one letter.');
   const m = clean(id, manifest, glsl);

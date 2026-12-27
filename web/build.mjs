@@ -13,6 +13,10 @@ for (const f of fs.readdirSync(dist)) if (f !== '.vercel') fs.rmSync(path.join(d
 await build({ configFile: path.join(web, 'vite.config.ts'), logLevel: 'warn' });   // into dist/public
 const copy = (from, to) => fs.cpSync(from, path.join(dist, to), { recursive: true });
 for (const f of ['api', 'lib', 'package.json', 'package-lock.json', 'vercel.json']) copy(path.join(web, f), f);
+const deployedPackage = path.join(dist, 'package.json');
+const deployed = JSON.parse(fs.readFileSync(deployedPackage, 'utf8'));
+delete deployed.scripts;
+fs.writeFileSync(deployedPackage, JSON.stringify(deployed, null, 2) + '\n');
 writeLibrary(path.join(dist, 'generated/library.json'));
 copy(path.join(dist, 'generated/library.json'), 'public/library.json');
 for (const f of ['assemble.mjs', 'rules.mjs']) copy(path.join(ROOT, 'tools/effects', f), `shared/${f}`);

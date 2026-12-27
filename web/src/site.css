@@ -78,8 +78,14 @@ main.discover { max-width: 1500px; }
 .card, .card:hover:not(:disabled) { display: block; width: 100%; padding: 0; background: none; border-radius: 20px; text-align: left; }
 .card img { display: block; width: 100%; aspect-ratio: 3 / 5; object-fit: cover; border-radius: 20px; background: var(--panel); }
 .card:hover img { outline: 2px solid var(--edge); }
-.card[aria-current] img { outline: 3px solid var(--mint); outline-offset: 3px; }
+.card[aria-current] img { outline: 3px solid var(--mint); outline-offset: -3px; }
 .card .name { display: flex; justify-content: space-between; gap: 8px; padding: 10px 4px 0; }
+.effect-card { text-align: left; }
+.effect-card .card-select { display: block; width: 100%; min-height: 0; padding: 0; background: none; border-radius: 20px; }
+.effect-card .card-select img { display: block; width: 100%; aspect-ratio: 3 / 5; object-fit: cover; border-radius: 20px; }
+.effect-card[aria-current] .card-select img { outline: 3px solid var(--mint); outline-offset: -3px; }
+.effect-card .card-edit { min-height: 36px; margin: 8px 4px 0; padding: 6px 12px; font-size: .875rem; }
+.effect-card .by { display: block; padding: 4px 4px 0; }
 .likes { font-weight: 400; color: var(--soft); white-space: nowrap; } .heart { color: var(--heart); }
 @media (min-width: 900px) {
   main.discover { display: grid; grid-template-columns: clamp(270px, 25vw, 340px) minmax(0, 1fr); gap: clamp(32px, 5vw, 80px); align-items: start; }
@@ -138,12 +144,20 @@ dialog h2 { font-size: 1.3rem; }
 .source span { display: block; min-height: 1.5em; }
 
 /* With room for it, Create is one screen: the list and the editor scroll on their own, the preview stays put. */
+@media (min-width: 900px) {
+  .studio { max-width: 1500px; grid-template-columns: clamp(270px, 25vw, 340px) minmax(0, 1fr); gap: clamp(32px, 5vw, 80px); align-items: start; }
+  .studio .preview { grid-column: 1; grid-row: 1; position: sticky; top: 96px; }
+  .studio .preview .screen { height: min(calc(100vh - 335px), 720px); min-height: 380px; }
+  .studio aside { grid-column: 1; grid-row: 2; }
+  .studio .welcome, .studio .work { grid-column: 2; grid-row: 1 / span 2; min-width: 0; }
+  .studio .welcome { padding: 0; }
+}
 @media (min-width: 1081px) and (min-height: 620px) {
   body:has(.studio) { height: 100dvh; min-height: 0; }
   body:has(.studio) footer { padding: 8px var(--gap); }
-  .studio { grid-template-columns: 240px minmax(240px, 300px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); align-items: stretch; min-height: 0; padding-bottom: 8px; }
+  .studio { grid-template-rows: auto minmax(0, 1fr); align-items: stretch; min-height: 0; padding-bottom: 8px; }
   .studio > * { min-height: 0; }
-  .studio aside { display: flex; flex-direction: column; align-items: stretch; }
+  .studio aside { display: flex; flex-direction: column; align-items: stretch; overflow-y: auto; }
   .studio aside > * { flex: none; }
   .studio aside .list { flex: 0 1 auto; min-height: 0; overflow-y: auto; margin-bottom: 4px; }
   .studio .preview { position: static; grid-template-rows: minmax(0, 1fr) auto auto auto; }
@@ -158,8 +172,64 @@ dialog h2 { font-size: 1.3rem; }
 }
 
 /* Review */
-.review h1 { margin-bottom: 28px; }
-.review section { margin: 0 0 40px; }
+.review { max-width: 1500px; }
+.review-stage { min-width: 0; }
+.review-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 16px 0; }
+.review-summary button { min-width: 0; min-height: 96px; padding: 12px 8px; display: grid; align-content: center; gap: 2px; background: var(--panel); }
+.review-summary button[aria-pressed=true] { outline: 2px solid var(--mint); background: var(--raised); }
+.review-summary strong { font-size: 1.5rem; }
+.review-summary span { color: var(--soft); font-size: .78rem; }
+.review-next { display: grid; gap: 4px; width: 100%; text-align: left; margin-top: 8px; padding: 16px; background: var(--panel); }
+.review-next strong { overflow-wrap: anywhere; }
+.review-preview { margin: 16px 0; }
+.review-preview .screen { width: 100%; max-width: 340px; height: min(420px, 42vh); min-height: 300px; margin: 0 auto; border-radius: 24px; }
+.review-preview > img { display: block; width: 100%; max-width: 340px; aspect-ratio: 360 / 780; object-fit: cover; margin: 0 auto; border-radius: 24px; background: var(--panel); }
+.review-preview-info { margin-top: 10px; text-align: center; }
+.review-preview-controls { display: grid; gap: 8px; justify-items: center; margin-top: 12px; }
+.review-preview-controls .choice { width: 100%; justify-content: center; }
+.mini-preview { width: 100%; aspect-ratio: 3 / 5; height: auto; border-radius: 20px; }
+.review-browse { min-width: 0; }
+.review .bar p { margin: 6px 0 0; }
+.review-section { margin: 24px 0 40px; }
+.review-section h2 { display: flex; align-items: center; gap: 8px; }
+.count-badge { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 7px; border-radius: 999px; background: var(--raised); color: var(--soft); font-size: .78rem; line-height: 1; vertical-align: middle; }
+.filters .count-badge { margin-left: 4px; background: var(--room); }
+.filters button[aria-pressed=true] .count-badge { background: var(--line); color: var(--ink); }
+.review-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.review-list { list-style: none; margin: 0; padding: 0; }
+.review-card { position: relative; display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; align-items: center; min-width: 0; min-height: 112px; padding: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.review-card { cursor: pointer; }
+.review-card.selected { border-color: var(--mint); box-shadow: inset 0 0 0 2px var(--mint); }
+.review-card .review-card-body strong { font-size: 1rem; }
+.review-card .review-card-body p { font-size: .78rem; }
+.review-card button { font-size: .875rem; }
+.review-card.waiting-card { grid-template-columns: 64px minmax(0, 1fr) auto; }
+.review-card.published-card { grid-template-columns: 52px minmax(0, 1fr) auto; }
+.review-card > img { width: 52px; height: 78px; object-fit: cover; border-radius: 10px; }
+.review-card-mark { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 14px; background: var(--raised); color: var(--mint); font-size: 1.7rem; font-weight: 700; }
+.review-card-mark span { max-width: 52px; overflow: hidden; text-overflow: ellipsis; }
+.review-card-body { min-width: 0; }
+.review-card-body strong { display: block; margin: 4px 0 2px; overflow-wrap: anywhere; }
+.review-card-body p { margin: 0; }
+.status { display: inline-block; border-radius: 999px; padding: 2px 7px; background: var(--raised); color: var(--soft); font-size: .72rem; font-weight: 700; line-height: 1.6; }
+.status.new { background: rgb(93 255 168 / .14); color: var(--mint); }
+.status.draft { color: var(--soft); }
+.status.published-status { background: rgb(93 255 168 / .14); color: var(--mint); }
+.draft-editor { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 24px; }
+.draft-preview .screen { width: 230px; max-width: 100%; }
+.draft-work { min-width: 0; }
+.draft-work h1 { margin-bottom: 4px; }
+.draft-code { width: 100%; min-height: 330px; resize: vertical; background: var(--code); border: 1px solid var(--line); border-radius: 14px; font: 13px/1.55 ui-monospace, Menlo, Consolas, monospace; white-space: pre; overflow: auto; }
+@media (min-width: 900px) {
+  main.review { display: grid; grid-template-columns: clamp(270px, 25vw, 340px) minmax(0, 1fr); gap: clamp(32px, 5vw, 80px); align-items: start; }
+  .review-stage { position: sticky; top: 96px; }
+  .review .filters { margin: 0; padding: 4px; }
+}
+@media (max-width: 899px) {
+  .review-stage { display: block; }
+  .review-stage > h2 { margin-bottom: 8px; }
+  .review-next { display: none; }
+}
 .entry { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .entry img { width: 40px; height: 56px; object-fit: cover; border-radius: 8px; }
 .entry > div:first-of-type { flex: 1 1 130px; min-width: 0; overflow-wrap: anywhere; } .entry p { margin: 0; }
@@ -181,8 +251,146 @@ dialog h2 { font-size: 1.3rem; }
   .studio, .detail { grid-template-columns: minmax(0, 1fr); }
   .studio .preview { position: static; } .detail .screen { max-width: 220px; margin: 0 auto; }
   .param { grid-template-columns: 1fr 84px; } .param > span { grid-column: 1 / -1; }
+  .draft-editor { grid-template-columns: minmax(0, 1fr); }
+  .draft-preview .screen { width: 180px; margin: 0 auto; }
 }
 @media (prefers-reduced-motion: reduce) { :root { transition: none; } }
+
+/* Discover-style two-column layout for Build and Review.
+   Keep the left side as the active/summary area and use the right side as the browse/editor area. */
+@media (min-width: 900px) {
+  body:has(.studio) { height: 100dvh; min-height: 0; }
+  body:has(.studio) footer { display: none; }
+  body:has(.studio), body:has(.review) { overflow: hidden; }
+  .studio {
+    max-width: 1500px;
+    height: calc(100dvh - 72px);
+    min-height: 0;
+    display: grid;
+    grid-template-columns: clamp(270px, 25vw, 340px) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: clamp(32px, 5vw, 80px);
+    align-items: start;
+  }
+  .studio aside {
+    grid-column: 1;
+    grid-row: 1;
+    position: sticky;
+    top: 96px;
+    max-height: calc(100dvh - 120px);
+    overflow-y: auto;
+  }
+  .studio:has(.preview:not([hidden])) aside {
+    grid-row: 2;
+    position: static;
+  }
+  .studio .preview {
+    grid-column: 1;
+    grid-row: 1;
+    position: sticky;
+    top: 96px;
+    max-height: calc(100dvh - 120px);
+    overflow-y: auto;
+  }
+  .studio .preview .screen {
+    height: min(calc(100vh - 335px), 720px);
+    min-height: 380px;
+  }
+  .studio .preview-info {
+    width: 100%;
+    max-width: 340px;
+  }
+  .studio .preview-info h2 { margin: 0; }
+  .studio .preview-info p { margin: 2px 0 0; }
+  .studio .welcome,
+  .studio .work {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+  }
+  .studio .welcome {
+    overflow-y: auto;
+    max-height: calc(100dvh - 120px);
+  }
+  .studio .work {
+    max-height: calc(100dvh - 120px);
+    overflow-y: auto;
+  }
+  .studio .editor {
+    height: max(380px, calc(100dvh - 420px));
+  }
+  .studio .build-stage {
+    margin: 0 0 20px;
+  }
+  .studio .build-stage .screen {
+    width: 100%;
+    height: min(420px, 42vh);
+    min-height: 300px;
+  }
+
+  main.review {
+    max-width: 1500px;
+    display: grid;
+    grid-template-columns: clamp(270px, 25vw, 340px) minmax(0, 1fr);
+    gap: clamp(32px, 5vw, 80px);
+    align-items: start;
+    height: calc(100dvh - 72px);
+    min-height: 0;
+    overflow: hidden;
+  }
+  .review-stage {
+    grid-column: 1;
+    grid-row: 1;
+    position: sticky;
+    top: 96px;
+    max-height: calc(100dvh - 120px);
+    overflow-y: auto;
+  }
+  .review-browse {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+    max-height: calc(100dvh - 120px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-color: var(--line) transparent;
+    scrollbar-width: thin;
+  }
+  .review-grid {
+    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+    gap: 24px 16px;
+  }
+  .review-card,
+  .review-card.waiting-card,
+  .review-card.published-card {
+    display: block;
+    min-height: 0;
+    padding: 0;
+    background: none;
+    border: 0;
+  }
+  .review-card .mini-preview,
+  .review-card-mark,
+  .review-card > img {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 3 / 5;
+    border-radius: 20px;
+  }
+  .review-card-mark {
+    margin-bottom: 10px;
+  }
+  .review-card-body {
+    padding: 0 4px;
+  }
+  .review-card > button {
+    width: 100%;
+    margin-top: 10px;
+  }
+  .review-card.published-card > button {
+    width: auto;
+  }
+}
 
 /* ---------------------------------------------------------------- the app shell */
 
@@ -196,6 +404,7 @@ dialog h2 { font-size: 1.3rem; }
 .spinner { display: inline-block; width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--mint); animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(1turn); } }
 .state { display: grid; justify-items: start; gap: 4px; padding: 32px 0; }
+main > .loading-state { min-height: calc(100dvh - 150px); place-content: center; justify-items: center; text-align: center; }
 .state p { margin: 0; }
 .state .spinner + p { color: var(--soft); }
 .state.failed button { margin-top: 12px; }

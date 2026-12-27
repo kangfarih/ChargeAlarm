@@ -42,7 +42,7 @@ export function Privacy() {
       <h2>Likes</h2>
       <p>Likes come from the Android app. For each one, the effect, the time and a scrambled ID of the phone are stored, so that one phone counts once. Tapping the heart again removes it.</p>
       <h2>Deleting your account</h2>
-      <p>Under Create, press Delete my account. That removes your username, drafts, submissions and reports. Effects that were published stay, without your name. If the account was blocked, only its number is kept, so the block holds.</p>
+      <p>Under Build, press Delete my account. That removes your username, drafts, submissions and reports. Effects that were published stay, without your name. If the account was blocked, only its number is kept, so the block holds.</p>
       <p>The app has its own <a href="https://github.com/kangfarih/ChargeAlarm/blob/main/docs/privacy-policy.md">privacy policy</a>.</p>
     </main>
   );

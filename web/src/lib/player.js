@@ -47,7 +47,9 @@ export function createPlayer(canvas, { common, platform, backdrop = alarmBackdro
     const mode = { repeat: gl.REPEAT, mirror: gl.MIRRORED_REPEAT, clamp: gl.CLAMP_TO_EDGE }[wrap || 'repeat'];
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D, textures[unit]);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    // vUv uses a top-left origin. WebGL image/canvas uploads otherwise keep
+    // the source's bottom as v=0, which turns texture effects upside down.
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);

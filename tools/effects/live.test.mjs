@@ -54,3 +54,21 @@ test('a built-in effect lists its controls for the app', () => {
   assert.match(kotlin, /EffectControl\("mode", "mode", "choice", 0\.0f, 1\.0f, 0\.01f, listOf\(1\.0f\), listOf\("Calm", "Wild"\)\)/);
   assert.match(kotlin, /detail = DetailLevels\(listOf\("Low", "High"\), 1\)/);
 });
+
+test('Shadertoy code with mainImage gets an entry that turns vUv round', async () => {
+  const { checkManifest } = await import('./rules.mjs');
+  const toy = `void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = fragCoord / iResolution.xy;
+    fragColor = vec4(uv, 0.5 + 0.5 * sin(iTime), 1.0);
+}
+`;
+  const t = { id: 'toy', title: 'Toy', category: 'Other', version: 1, glow: [0.5, 0.5, 0.5], textures: [] };
+  checkManifest(t, toy, []);
+  assert.throws(() => checkManifest({ ...t, bundled: true }, toy, []), /built into the apps needs "vec4 toy\(\) \{"/);
+  const code = effectGlsl(t, toy);
+  assert.match(code, /vec2 uv = fragCoord \/ vec3\(uSize, 1\.0\)\.xy;/);
+  assert.match(code, /mainImage\(shadertoyColor, vec2\(vUv\.x, 1\.0 - vUv\.y\) \* uSize\)/);
+  assert.match(code, /sin\(\(uTime \* p_toy_speed\)\)/);
+  // An effect with its own entry is left as it is, even if it also has a mainImage.
+  assert.doesNotMatch(effectGlsl(m, CODE + toy.replace(/fx/g, 'x')), /shadertoyColor/);
+});

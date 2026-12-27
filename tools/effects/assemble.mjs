@@ -20,11 +20,32 @@ export function paramsOf(m) {
 }
 export const paramUniform = (id, name) => `p_${id}_${name}`;
 
+// Code written for Shadertoy (or a previewer like it) has mainImage(out vec4 fragColor, in vec2 fragCoord) in
+// place of "vec4 <id>() {". Its fragCoord counts pixels from the bottom left, while vUv here starts at the top left,
+// so the entry below turns vUv round before it calls mainImage. Without that, pasted code shows upside down.
+const MAIN_IMAGE = /^[ \t]*void\s+mainImage\s*\(\s*out\s+vec4\s+\w+\s*,\s*(?:in\s+)?vec2\s+\w+\s*\)/m;
+export const hasEntry = (id, glsl) => new RegExp(`^vec4 ${id}\\(\\) \\{`, 'm').test(glsl);
+/** True for code with mainImage and no "vec4 <id>() {" of its own. */
+export const shadertoyStyle = (id, glsl) => !hasEntry(id, glsl) && MAIN_IMAGE.test(glsl);
+function fromShadertoy(id, s) {
+  // Shadertoy's inputs, as this engine has them. Replaced in place, so line numbers stay the author's.
+  s = s.replace(/\biResolution\b/g, 'vec3(uSize, 1.0)').replace(/\biTime\b/g, 'uTime').replace(/\biFrame\b/g, 'int(uTime * 60.0)')
+    .replace(/\biMouse\b/g, 'vec4(uCursor.x, uSize.y - uCursor.y, 0.0, 0.0)').replace(/\biChannel([01])\b/g, 'uTex$1');
+  return `${s}
+vec4 ${id}() {
+    vec4 shadertoyColor = vec4(0.0);
+    mainImage(shadertoyColor, vec2(vUv.x, 1.0 - vUv.y) * uSize);   // fragCoord from the bottom left, as Shadertoy has it
+    return paint(shadertoyColor.rgb, 1.0);
+}
+`;
+}
+
 // The effect author writes p_speed; the file holds p_<id>_speed so effects never collide.
 // keepLines leaves the declarations as empty lines, so compile errors keep the author's line numbers.
 export function prepareEffect(manifest, glsl, keepLines = false) {
   const m = withControls(manifest, glsl);
   let s = stripDeclarations(glsl, keepLines);
+  if (shadertoyStyle(m.id, glsl)) s = fromShadertoy(m.id, s);
   for (const p of paramsOf(m)) s = s.replace(new RegExp(`\\bp_${p.name}\\b`, 'g'), paramUniform(m.id, p.name));
   s = s.replace(/\buTime\b/g, `(uTime * ${paramUniform(m.id, 'speed')})`);
   // Scale the finished colour (premultiplied), so Intensity works the same in every effect.

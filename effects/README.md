@@ -80,6 +80,13 @@ Inputs: `vUv` (0..1, top-left origin), `uSize` (pixels), `uTime` (seconds), `uSt
 `uFade`, `uKind` (0 charged alert, 1 low battery), `uPercent`, `uCursor`, textures `uTex0`/`uTex1` and the screen `uScreen`
 (use `scr(uv)` and `blurScr(uv, r)`).
 
+`vUv` starts at the top left, so `vUv.y` grows downwards. Shadertoy and most shader previewers start at the bottom
+left, so code pasted from them comes out upside down if it uses `vUv` in place of `fragCoord / iResolution.xy`.
+Code written for Shadertoy can also stay as it is: with `void mainImage(out vec4 fragColor, in vec2 fragCoord)` and
+no `vec4 <id>()`, the build adds the entry itself, gives `fragCoord` from the bottom left and maps `iResolution`,
+`iTime`, `iMouse`, `iFrame` and `iChannel0`/`1`. That works on the web and Android; an effect built into the apps
+still needs `vec4 <id>()`, because the Mac translation starts from it.
+
 Rules that keep the Mac translation working:
 
 - Helper functions inside an effect file may not read `uTime`, `uSize`, `vUv` or any other uniform. Pass the value in.

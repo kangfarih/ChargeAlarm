@@ -58,6 +58,9 @@ create table if not exists versions (
   primary key (id, version)
 );
 create unique index if not exists one_listed on versions (id) where listed;
+-- The same effect for apps that set its controls themselves (version 2 of the code). Older versions have none.
+alter table versions add column if not exists entry2 json;
+alter table versions add column if not exists code2 text;
 -- For sorting by newest. Versions published before this column existed have none.
 alter table versions add column if not exists published_at timestamptz;
 -- The one signed list the app downloads. "text" is served exactly as it was signed.

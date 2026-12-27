@@ -20,7 +20,7 @@ try {
     // The signature covers the exact bytes, so the list goes in as it is.
     const text = fs.readFileSync(path.join(SITE, 'catalog.json'), 'utf8'), signature = fs.readFileSync(path.join(SITE, 'catalog.sig'), 'utf8');
     const { seq, effects, retired } = JSON.parse(text), sources = load().effects;
-    for (const entry of effects) {
+    for (const entry of effects.filter(e => e.engine === 1)) {
       const { manifest, glsl } = sources.find(e => e.manifest.id === entry.id);
       const own = ownManifest(manifest);
       await client.query('insert into versions (id, version, entry, code, picture, manifest, source, listed, owner) values ($1,$2,$3,$4,$5,$6,$7,true,$8)',

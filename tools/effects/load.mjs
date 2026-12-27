@@ -31,7 +31,7 @@ export function load() {
     const file = path.join(dir, 'effect.glsl');
     const glsl = manifest.native ? '' : read(file);
     // The controls are declared in effect.glsl; manifest.params is only a copy for whoever reads the manifest.
-    try { if (!manifest.native) manifest.params = resolveControls(manifest, glsl).params; } catch (e) { throw new Error(`fx/${id}/effect.glsl ${e.message}`); }
+    try { if (!manifest.native) Object.assign(manifest, resolveControls(manifest, glsl)); } catch (e) { throw new Error(`fx/${id}/effect.glsl ${e.message}`); }
     return { manifest, glsl };
   });
   validate(effects);

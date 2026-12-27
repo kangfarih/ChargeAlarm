@@ -189,8 +189,9 @@ async function lockList(client) {
 }
 async function saveList(client, seq, retired) {
   if (!process.env.EFFECTS_SIGNING_KEY) throw new Error('EFFECTS_SIGNING_KEY is not set');
-  const { rows } = await client.query('select entry from versions where listed');
-  const { text, signature } = signList({ seq, entries: rows.map(r => r.entry), retired }, process.env.EFFECTS_SIGNING_KEY);
+  const { rows } = await client.query('select entry, entry2 from versions where listed');
+  const entries = rows.flatMap(r => (r.entry2 ? [r.entry, r.entry2] : [r.entry]));
+  const { text, signature } = signList({ seq, entries, retired }, process.env.EFFECTS_SIGNING_KEY);
   await client.query('update list set seq = $1, text = $2, signature = $3, retired = $4', [seq, text, signature, JSON.stringify(retired)]);
 }
 
@@ -213,10 +214,10 @@ export async function publishInto(client, { id, manifest, glsl, picture, owner }
   const list = await lockList(client);
   const { rows: [{ last }] } = await client.query('select max(version) as last from versions where id = $1', [id]);
   const version = nextVersion({ published: last ?? 0, retired: Object.hasOwn(list.retired, id) ? list.retired[id] : 0, builtIn: builtIn(id)?.manifest.version });
-  const { entry, code } = entryFor(m, glsl, image, version);
+  const { entry, code, entry2, code2 } = entryFor(m, glsl, image, version);
   await client.query('update versions set listed = false where id = $1 and listed', [id]);
-  await client.query('insert into versions (id, version, entry, code, picture, manifest, source, listed, owner, published_at) values ($1,$2,$3,$4,$5,$6,$7,true,$8,now())',
-    [id, version, JSON.stringify(entry), code, image, JSON.stringify(m), glsl, owner]);
+  await client.query('insert into versions (id, version, entry, code, picture, manifest, source, listed, owner, published_at, entry2, code2) values ($1,$2,$3,$4,$5,$6,$7,true,$8,now(),$9,$10)',
+    [id, version, JSON.stringify(entry), code, image, JSON.stringify(m), glsl, owner, JSON.stringify(entry2), code2]);
   const { [id]: _, ...retired } = list.retired;
   await saveList(client, list.seq + 1, retired);
   return { version, seq: list.seq + 1 };
@@ -338,7 +339,7 @@ export const source = async id => (await query('select manifest, source as glsl 
 export const signedList = async () => (await query('select text, signature from list where seq > 0'))[0];
 /** An older version still downloads while the effect is published: a phone may hold a list from a moment ago. */
 export const file = async (column, id, version) =>
-  (await query(`select ${column === 'code' ? 'code' : 'picture'} as data from versions v where id = $1 and version = $2 and exists (select 1 from versions w where w.id = v.id and listed)`, [id, version]))[0]?.data;
+  (await query(`select ${{ code: 'code', code2: 'code2' }[column] ?? 'picture'} as data from versions v where id = $1 and version = $2 and exists (select 1 from versions w where w.id = v.id and listed)`, [id, version]))[0]?.data;
 
 // ---------------------------------------------------------------- people and reports
 

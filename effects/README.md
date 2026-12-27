@@ -95,11 +95,22 @@ uniform bool  p_stars;  // @default(true)
 | `bool` | on or off | `@default(true)` or `false` |
 
 Every control takes `@label("...")` (the name when left out). Use them in the shader as `p_size` and so on. The
-Studio shows them as live controls. The apps get the `@default` value baked in as a constant, so a control can be
-any of these types without a new app version.
+Studio shows them as live controls. The Android app shows them too, on the effect's page, starting at the
+`@default` values, and saves what someone picks with each alert. The Mac app gets the `@default` value baked in as a
+constant.
 
 `@detail` names 2 to 4 detail levels, lowest first. The shader sees the level as `DETAIL` (0 is the lowest), for
-example `#if DETAIL >= 2`, and the apps get the `@default` level for now.
+example `#if DETAIL >= 2`. On Android someone can pick a level, or leave it on Auto: that starts at the `@default`
+level and goes one lighter each time the phone takes longer than 40 ms a frame for about two seconds. The Mac app
+uses the `@default` level.
+
+### How phones get the controls
+
+Publishing stores two versions of each effect's code. Version 1 (`fx/`, `ENGINE`) has every control fixed at its
+default, for apps from before controls. Version 2 (`fx2/`, `LIVE_ENGINE`) declares the effect's own controls as
+uniforms, and its catalog entry lists them under `params` and `detail`, which the app reads. Both go in the one
+signed list. The effects built into the Android app use version 2 too. Effects published before version 2 existed
+reach phones as version 1 until they are published again.
 
 Effects made before controls were declared in the code keep their sliders in `effect.json` as `params`; they still
 work. `node tools/effects/migrate-params.mjs` moves them into `effect.glsl` and checks that the apps' shader stays

@@ -24,7 +24,7 @@
       "destination": "/api/index?__path=/:file"
     },
     {
-      "source": "/:folder(fx|thumb)/:file",
+      "source": "/:folder(fx|fx2|thumb)/:file",
       "destination": "/api/index?__path=/:folder/:file"
     },
     {
@@ -32,7 +32,7 @@
       "destination": "/api/index?__path=/api/:path*"
     },
     {
-      "source": "/((?!api/|fx/|thumb/|assets/|app/|textures/|catalog\\.|library\\.json).*)",
+      "source": "/((?!api/|fx/|fx2/|thumb/|assets/|app/|textures/|catalog\\.|library\\.json).*)",
       "destination": "/"
     }
   ],

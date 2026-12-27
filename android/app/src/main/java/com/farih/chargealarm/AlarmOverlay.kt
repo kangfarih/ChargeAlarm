@@ -27,7 +27,7 @@ object AlarmOverlay {
 
     fun show(
         context: Context, kind: AlertKind, percent: Int, effect: ScreenEffect, snoozeMinutes: Int,
-        speed: Float = 1f, intensity: Float = 1f,
+        speed: Float = 1f, intensity: Float = 1f, tuning: Tuning = Tuning(),
     ) {
         hide()
         val inUse = context.getSystemService(PowerManager::class.java).isInteractive &&
@@ -39,6 +39,7 @@ object AlarmOverlay {
         val layer = EffectView(app, effect, kind, percent, backdrop = null).also {
             it.speed = speed
             it.intensity = intensity
+            it.tuning = tuning
         }
         val bar = bar(app, snoozeMinutes)
         runCatching {

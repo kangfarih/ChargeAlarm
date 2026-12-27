@@ -34,7 +34,7 @@ class Store(context: Context) {
     private fun encode(c: AlertConfig) = JSONObject()
         .put("enabled", c.enabled).put("level", c.level)
         .put("fullScreen", c.fullScreen).put("playSound", c.playSound).put("repeat", c.repeatMinutes)
-        .put("effect", c.effect?.key ?: "").put("effectOn", c.effectOn).put("speed", c.speed.toDouble()).put("intensity", c.intensity.toDouble()).put("title", c.title).put("message", c.message).put("color", c.color)
+        .put("effect", c.effect?.key ?: "").put("effectOn", c.effectOn).put("speed", c.speed.toDouble()).put("intensity", c.intensity.toDouble()).put("tuning", c.tuning.toJson()).put("title", c.title).put("message", c.message).put("color", c.color)
         .put("sound", c.soundUri ?: JSONObject.NULL).put("volume", c.volume.toDouble()).put("ring", c.ringSeconds)
 
     // Settings saved before effects existed take the default effect of that alert.
@@ -44,6 +44,7 @@ class Store(context: Context) {
         // Before there was a switch, "" meant no effect.
         effectOn = o.optBoolean("effectOn", o.optString("effect", "-").isNotEmpty()),
         speed = o.optDouble("speed", 1.0).toFloat(), intensity = o.optDouble("intensity", 1.0).toFloat(),
+        tuning = Tuning.read(o.optJSONObject("tuning")),
         enabled = o.getBoolean("enabled"), level = o.getInt("level"),
         fullScreen = o.getBoolean("fullScreen"), playSound = o.getBoolean("playSound"),
         repeatMinutes = o.getInt("repeat"), title = o.getString("title"), message = o.getString("message"),
@@ -74,6 +75,7 @@ class Store(context: Context) {
                 .put("trial", it.trial?.let { trial ->
                     JSONObject().put("effect", trial.effect?.key ?: "")
                         .put("speed", trial.speed.toDouble()).put("intensity", trial.intensity.toDouble())
+                        .put("tuning", trial.tuning.toJson())
                 } ?: JSONObject.NULL)
         } ?: JSONObject.NULL)
 
@@ -91,6 +93,7 @@ class Store(context: Context) {
                         Trial(
                             Effects.find(trial.getString("effect")),
                             trial.getDouble("speed").toFloat(), trial.getDouble("intensity").toFloat(),
+                            Tuning.read(trial.optJSONObject("tuning")),
                         )
                     },
                 )

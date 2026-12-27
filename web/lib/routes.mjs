@@ -84,7 +84,9 @@ route('POST', '/api/reports', 'person', ({ person, body }) => done(store.report(
 route('GET', '/api/admin/submissions', 'admin', async () => json(await store.queue()));
 route('GET', '/api/admin/drafts', 'admin', async () => json(await store.adminDrafts()));
 route('GET', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}`, 'admin', async ({ params: [githubId, id] }) => json(await store.adminDraft(githubId, id)));
-route('PUT', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}`, 'admin', async ({ params: [githubId, id], body }) => json(await store.saveAdminDraft(githubId, id, body)));
+route('PUT', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}`, 'admin', async ({ person, params: [githubId, id], body }) => json(await store.saveAdminDraft(person, githubId, id, body)));
+// The admin revises an effect waiting for review: it stays waiting, with the new code.
+route('PUT', `/api/admin/submissions/${NUMBER}`, 'admin', async ({ person, params: [n], body }) => json(await store.editSubmission(person, n, body)));
 route('POST', `/api/admin/submissions/${NUMBER}/approve`, 'admin', ({ params: [n], body }) => publicly(store.approve(n, body.picture)));
 route('POST', `/api/admin/submissions/${NUMBER}/reject`, 'admin', ({ params: [n], body }) => done(store.reject(n, text(body.note, 1000, 'The note'))));
 route('POST', '/api/admin/publish', 'admin', ({ person, body }) => publicly(store.publishDraft(person, text(body.id, 40, 'The effect'), body.picture)));

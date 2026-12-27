@@ -18,7 +18,7 @@ import { useGuest } from '../lib/useGuest';
 import { useWide } from '../lib/useWide';
 
 interface Draft {
-  id: string; manifest: Manifest; glsl: string; revision: number | null; published: number | null;
+  id: string; manifest: Manifest; glsl: string; revision: number | null; published: number | null; by_admin?: boolean;
   submission: { number: number; status: 'submitted' | 'published' | 'rejected'; note: string } | null;
   untouched?: boolean;
 }
@@ -519,7 +519,7 @@ function History({ draft, onOpen }: { draft: Draft; onOpen: (old: Saved) => void
   const ask = useAsk();
   const list = useQuery({
     queryKey: ['history', draft.id, draft.revision], enabled: !!draft.revision, gcTime: 0,
-    queryFn: () => api<{ revision: number; saved_at: string }[]>('GET', `/api/drafts/${draft.id}/history`),
+    queryFn: () => api<{ revision: number; saved_at: string; by_admin?: boolean }[]>('GET', `/api/drafts/${draft.id}/history`),
   });
   if (!draft.revision) return <p className="soft small">Earlier saves show here once you have saved this effect twice.</p>;
   if (list.isPending) return <Loading>Looking for earlier saves…</Loading>;
@@ -527,9 +527,9 @@ function History({ draft, onOpen }: { draft: Draft; onOpen: (old: Saved) => void
   if (!list.data.length) return <p className="soft small">No earlier saves yet. Each time you save, the version before it is kept here, the newest 30.</p>;
   return (
     <>
-      <p className="soft small">The version before each save, newest first. This is save {draft.revision}.</p>
+      <p className="soft small">The version before each save, newest first. This is save {draft.revision}{draft.by_admin ? ', changed by the admin' : ''}.</p>
       <ul className="history">{list.data.map(h => (
-        <li key={h.revision}><span>Save {h.revision} <span className="soft small">{new Date(h.saved_at).toLocaleString()}</span></span>
+        <li key={h.revision}><span>Save {h.revision} <span className="soft small">{new Date(h.saved_at).toLocaleString()}</span>{h.by_admin && <span className="tag">changed by the admin</span>}</span>
           <button type="button" className="small" onClick={async () => {
             try { onOpen(await api<Saved>('GET', `/api/drafts/${draft.id}/history/${h.revision}`)); } catch (e) { ask((e as Error).message); }
           }}>Open</button></li>

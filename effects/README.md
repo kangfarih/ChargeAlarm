@@ -49,8 +49,23 @@ The Android app downloads published effects without a new release. (The Mac app 
 Publishing happens in the [online Studio](https://battery-alarm-effects-studio.vercel.app/studio): people sign in and
 submit, the admin approves. Its database is the only record of what is published; see [web/README.md](../web/README.md).
 
-`node tools/effects/pull.mjs` copies what is published into `effects/fx/` as a backup. Commit the result.
-It leaves the effects built into the apps alone.
+## The database is the main copy
+
+The Studio's database holds every effect: what is published online, and the effects built into the apps (table
+`builtins`, filled once from this folder by `web/import.mjs`). The site reads the built-in effects from there, and
+`effects/fx/` is the backup that the apps are built from.
+
+To change a built-in effect, open it in the Studio as the admin and publish it. Phones with today's app get it as an
+update right away. Before the next app release, bring it into the repo:
+
+    node tools/effects/pull.mjs            # copies newer effects, rebuilds the app code
+    git diff                               # look over what came in, then commit it
+
+`pull.mjs` copies every effect published online that is newer than the one here, built-in effects included (their
+Android and Swift names stay, so alerts saved with them keep working, and their picture comes too). It checks each
+one against the signed list. A built-in effect whose folder is missing here is put back from the database. The
+Android release workflow runs `node tools/effects/pull.mjs --check` and warns when the repo is behind, without
+stopping the release. Effects drawn by the apps' own code (`"native": true`) live only here.
 
 If you change `lib/common.glsl`, `lib/platform.glsl` or the uniforms in a way published effects depend on, raise `ENGINE` in
 `assemble.mjs` and `Effects.kt`; older apps then skip the effects made for the new engine. Effects published before

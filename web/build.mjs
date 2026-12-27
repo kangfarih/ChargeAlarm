@@ -18,7 +18,6 @@ const deployed = JSON.parse(fs.readFileSync(deployedPackage, 'utf8'));
 delete deployed.scripts;
 fs.writeFileSync(deployedPackage, JSON.stringify(deployed, null, 2) + '\n');
 writeLibrary(path.join(dist, 'generated/library.json'));
-copy(path.join(dist, 'generated/library.json'), 'public/library.json');
 for (const f of ['assemble.mjs', 'params.mjs', 'rules.mjs']) copy(path.join(ROOT, 'tools/effects', f), `shared/${f}`);
 for (const f of fs.readdirSync(TEXTURES)) if (/\.(png|jpg)$/.test(f)) copy(path.join(TEXTURES, f), 'public/textures/' + f);
 copy(PICTURES, 'public/app');

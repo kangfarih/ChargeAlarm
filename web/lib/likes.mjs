@@ -22,7 +22,7 @@ export async function setLike(address, { id, liked, device, token }) {
   if (typeof id !== 'string' || !/^[a-z][a-z0-9]{0,39}$/.test(id) || typeof liked !== 'boolean' ||
     typeof device !== 'string' || !/^[0-9a-f]{64}$/.test(device) || typeof token !== 'string' || !token || token.length > 20_000) throw new Refused(400, 'That is not a like.');
   slowDown(address);
-  if (!builtIn(id) && !(await source(id))) throw new Refused(404, 'That effect is not published.');
+  if (!(await builtIn(id)) && !(await source(id))) throw new Refused(404, 'That effect is not published.');
   await prove(token, { id, liked, device });
   // Sending the same like again changes nothing, so a repeated or copied request cannot add up.
   if (liked) await query('insert into likes (id, device) values ($1, $2) on conflict do nothing', [id, device]);

@@ -37,6 +37,9 @@ route('GET', '/catalog\\.sig', 'anyone', async () => download((await store.signe
 route('GET', `/fx/${NAME}-${NUMBER}\\.glsl`, 'anyone', async ({ params: [id, v] }) => download(await store.file('code', id, v), 'text/plain; charset=utf-8', FILE));
 // Version 2 of an effect's code, with its controls as uniforms, for apps that set them.
 route('GET', `/fx2/${NAME}-${NUMBER}\\.glsl`, 'anyone', async ({ params: [id, v] }) => download((await store.file('code2', id, v)) ?? undefined, 'text/plain; charset=utf-8', FILE));
+// The shared shader code and the built-in effects, which the database holds.
+route('GET', '/library\\.json', 'anyone', async () => json(await store.siteLibrary(), 200, CACHED));
+route('GET', `/api/builtins/${NAME}\\.jpg`, 'anyone', async ({ params: [id] }) => download(await store.builtInPicture(id), 'image/jpeg', FILE));
 route('GET', `/thumb/${NAME}-${NUMBER}\\.jpg`, 'anyone', async ({ params: [id, v] }) => download(await store.file('picture', id, v), 'image/jpeg', FILE));
 
 route('GET', '/api/discover', 'anyone', async () => json(await store.discover(), 200, CACHED));

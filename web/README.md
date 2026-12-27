@@ -8,6 +8,10 @@ as a guest can make and submit them, and the admin approves and publishes. The A
 - `static/` files copied as they are. `lib/` the server, `api/index.mjs` the one Vercel Function, `schema.sql` the tables (Postgres).
 - `lib/routes.mjs` lists every address and who may use it. The role is required for each one.
 - The shader code is shared with the apps: `shared` links to `tools/effects`.
+- The database is the main copy of every effect, the ones built into the apps too (table `builtins`). The server
+  answers `/library.json` (the shared shader code and the built-in effects) from it, and falls back to the copy in the
+  repo until `import.mjs` has filled the table. See [effects/README.md](../effects/README.md) for bringing changes
+  into the repo before an app release.
 
 ## Run it on your computer
 

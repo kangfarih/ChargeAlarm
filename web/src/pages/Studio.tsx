@@ -6,6 +6,7 @@ import { addControl, migrateEffect, readControls, removeControl, setDefault, TYP
 import { CATEGORIES, checkManifest, checkOnline, idFromTitle } from '../../shared/rules.mjs';
 import { Card, Chips, counted, Frame, matches, Menu, PageHead, Tools, useFilters, useTyped } from '../components/Browse';
 import { Choice, Face, Failed, Loading } from '../components/bits';
+import { CodeEditor, helpersOf, type CodeError } from '../components/CodeEditor';
 import { useAsk } from '../components/Dialog';
 import { api, type BuiltIn, type Library, type Manifest, type Me } from '../lib/api';
 import { animate, type Loop } from '../lib/animate';
@@ -76,7 +77,7 @@ function Loader({ me }: { me: Me }) {
   return <Editor me={me} library={library.data} first={drafts.data} pictures={online.data} reloadDrafts={async () => (await drafts.refetch()).data ?? []} />;
 }
 
-const CODE = 0, PARAMS = 1, SETTINGS = 2;
+const CODE = 0, PARAMS = 1, SETTINGS = 2, HISTORY = 3;
 
 /**
  * The editor. Drafts are plain objects that the inputs change in place, and render() redraws: that keeps the
@@ -101,7 +102,12 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
   const [part, setPart] = useState(CODE);
   const [low, setLow] = useState(0);
   const [live, setLive] = useState(1);
-  const [result, setResult] = useState<{ ok: boolean; text: string; bad: number[] }>({ ok: false, text: '', bad: [] });
+  const [result, setResult] = useState<{ ok: boolean; text: string; errors: CodeError[] }>({ ok: false, text: '', errors: [] });
+  // The detail level being tried (null: the effect's own default), a picture to put behind it, and how fast it runs here.
+  const [detail, setDetail] = useState<number | null>(null);
+  const [picture, setPicture] = useState<ImageBitmap | null>(null);
+  const [fps, setFps] = useState(0);
+  const helpers = useMemo(() => helpersOf(library.common, library.platform), [library]);
   const [playing, setPlaying] = useState(true);
   const [lostPreview, setLost] = useState(false);
 
@@ -122,12 +128,22 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
     const made = createPlayer(canvas, library);
     if (!made) { setNoWebGL(true); canvas.remove(); return; }
     player.current = made;
-    loop.current = animate(made, canvas);
-    loop.current.onlost = () => { setLost(true); setResult({ ok: false, text: 'The effect was too heavy and the preview stopped. Save your work, then reload the page.', bad: [] }); };
+    let frames = 0, since = 0;
+    loop.current = animate(made, canvas, now => {
+      frames++;
+      if (!since) since = now;
+      else if (now - since > 1000) { setFps(Math.round(frames * 1000 / (now - since))); frames = 0; since = now; }
+    });
+    loop.current.onlost = () => { setLost(true); setResult({ ok: false, text: 'The effect was too heavy and the preview stopped. Save your work, then reload the page.', errors: [] }); };
     setPlaying(loop.current.playing);
     return () => { loop.current?.stop(); made.destroy(); canvas.remove(); player.current = null; };
   }, [library]);
-  useEffect(() => { const c = other.current?.getContext('2d'); if (c) phone(c, 360, 780); }, []);
+  // The picture behind the effect: on the alarm screen the effect bends it, over other apps it stands for the app.
+  useEffect(() => {
+    const c = other.current?.getContext('2d');
+    if (c) { if (picture) cover(c, picture, 360, 780); else phone(c, 360, 780); }
+    player.current?.useBackdrop(picture ? (b, w, h) => cover(b, picture, w, h) : null);
+  }, [picture]);
   useEffect(() => { if (player.current) Object.assign(player.current.state, { live, kind: low, percent: low ? 20 : 80 }); }, [live, low, cur]);
 
   const text = (d: Draft) => JSON.stringify([d.manifest, d.glsl]);
@@ -142,8 +158,7 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
   const build = (d = cur): boolean => {
     if (!d || !player.current) return false;
     const r = player.current.load(d.manifest, d.glsl);
-    const bad = r.errors.map(e => e.line).filter((l): l is number => !!l);
-    setResult({ ok: r.ok, bad, text: r.ok ? 'It runs.' : r.errors.map(e => (e.line ? `Line ${e.line}: ` : '') + e.text).join('\n') });
+    setResult({ ok: r.ok, errors: r.errors, text: r.ok ? 'It runs.' : r.errors.map(e => (e.line ? `Line ${e.line}: ` : '') + e.text).join('\n') });
     player.current.ready().catch(e => setResult(x => ({ ...x, ok: false, text: e.message })));
     return r.ok;
   };
@@ -181,7 +196,9 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
     saved.current = sent;
     render();
   }
-  const mustRun = () => { clearTimeout(timer.current); if (!build()) throw new Error('Fix the shader first. The problem is shown under the code.'); };
+  // The picture people see is drawn at the effect's own detail level.
+  const mustRun = () => { clearTimeout(timer.current); tryDetail(null); if (!build()) throw new Error('Fix the shader first. The problem is shown under the code.'); };
+  const tryDetail = (level: number | null) => { setDetail(level); if (player.current) player.current.state.detail = level; };
   const publish = () => act('', async () => {
     mustRun(); await save();
     const picture = await player.current!.picture();
@@ -232,6 +249,7 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
     if (moved.changed) { d.manifest = moved.manifest; d.glsl = moved.glsl; }
     saved.current = d.revision || d.untouched ? text(d) : '';
     if (player.current) for (const k of Object.keys(player.current.values)) delete player.current.values[k];
+    tryDetail(null);
     setCur(d); say(''); build(d); light(d.manifest.glow);
     return true;
   }
@@ -258,6 +276,8 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
   }
 
   const changed = () => render();
+  const levels = cur ? readControls(cur.glsl).detail as { levels: string[]; default: number } | null : null;
+  const [opened, setOpened] = useState(0);   // a new number starts the code editor over with the draft's text
   const s = cur?.submission, waits = s?.status === 'submitted', state = cur ? about(cur) : '';
   const btn = (label: string, onClick: () => void, main?: boolean, off?: boolean, quiet?: boolean) =>
     <button type="button" key={label} className={main ? 'main' : quiet ? 'quiet' : ''} disabled={busy || !!off} onClick={onClick}>{label}</button>;
@@ -292,7 +312,16 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
     {cur && editing && <div className="controls">
       <Choice label="Alarm" options={[[0, 'Charged'], [1, 'Low battery']]} value={low} onPick={setLow} />
       <Choice label="Where it plays" options={[[1, 'Alarm screen'], [0, 'Over other apps']]} value={live} onPick={setLive} />
+      {levels && <Choice label="Detail" options={levels.levels.map((l, i) => [i, l] as [number, string])} value={detail ?? levels.default} onPick={v => { tryDetail(v); build(); }} />}
+      <label className="button small">Background picture<input type="file" accept="image/*" className="hidden" onChange={async e => {
+        const f = e.target.files?.[0];
+        e.target.value = '';
+        if (!f) return;
+        try { setPicture(await createImageBitmap(f)); } catch { say('That picture could not be opened. Try a JPEG or PNG.', true); }
+      }} /></label>
+      {picture && <button type="button" className="quiet small" onClick={() => setPicture(null)}>Remove picture</button>}
       <button type="button" onClick={() => { if (loop.current) { loop.current.playing = !loop.current.playing; setPlaying(loop.current.playing); } }}>{playing ? 'Pause' : 'Play'}</button>
+      {result.ok && fps > 0 && <p className={'small speed ' + (fps < 45 ? 'bad' : 'soft')}>{fps} frames a second on this computer.{fps < 45 ? ' Phones are slower, so try a lower detail or fewer loops.' : ''}</p>}
     </div>}
   </>;
 
@@ -310,11 +339,17 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
         {!(cur.untouched && !cur.revision) && btn('Delete', remove, false, false, true)}
       </PageHead>
       <p className={'small message' + (message[1] ? ' bad' : '')} aria-live="polite">{message[0]}</p>
-      <Chips label="What to edit" value={String(part)} onPick={v => setPart(Number(v))} options={[{ value: String(CODE), text: 'Code' }, { value: String(PARAMS), text: 'Parameters' }, { value: String(SETTINGS), text: 'Settings' }]} />
+      <Chips label="What to edit" value={String(part)} onPick={v => setPart(Number(v))} options={[{ value: String(CODE), text: 'Code' }, { value: String(PARAMS), text: 'Parameters' }, { value: String(SETTINGS), text: 'Settings' }, { value: String(HISTORY), text: 'History' }]} />
       <pre className={'code out' + (result.ok ? ' soft' : ' bad')} aria-live="polite">{result.text}</pre>
-      {part === CODE && <CodeEditor key={cur.id} draft={cur} bad={result.bad} onChange={() => { setResult(r => ({ ...r, bad: [] })); clearTimeout(timer.current); timer.current = setTimeout(() => build(), 350); changed(); }} />}
+      {part === CODE && <CodeEditor key={cur.id + ':' + opened} value={cur.glsl} errors={result.errors} helpers={helpers} words={readControls(cur.glsl).params.map(p => 'p_' + p.name)}
+        onChange={text => { cur.glsl = text; clearTimeout(timer.current); timer.current = setTimeout(() => build(), 350); changed(); }} />}
       {part === PARAMS && <div className="panel"><Params key={cur.id} draft={cur} player={player.current} onChange={() => { build(); changed(); }} /></div>}
       {part === SETTINGS && <div className="panel"><Settings key={cur.id} draft={cur} library={library} onChange={rebuild => { if (rebuild) build(); changed(); }} /></div>}
+      {part === HISTORY && <div className="panel"><History key={cur.id + ':' + cur.revision} draft={cur} onOpen={old => {
+        cur.manifest = { ...old.manifest, id: cur.id, params: [] }; cur.glsl = old.glsl;
+        setOpened(n => n + 1); build(); changed(); setPart(CODE);
+        say(`Opened save ${old.revision}, from ${new Date(old.saved_at).toLocaleString()}. Save to keep it, or leave without saving to go back.`);
+      }} /></div>}
   </>;
 
   return (
@@ -358,19 +393,6 @@ const STATUSES: [Status, string, string][] = [
   ['all', 'All', ''], ['draft', 'Drafts', 'Draft'], ['waiting', 'Waiting for review', 'Waiting'], ['published', 'Published', 'Published'],
   ['changes', 'Changes asked', 'Changes asked'], ['app', 'In the app', 'In the app'],
 ];
-
-function CodeEditor({ draft, bad, onChange }: { draft: Draft; bad: number[]; onChange: () => void }) {
-  const gutter = useRef<HTMLPreElement>(null), code = useRef<HTMLTextAreaElement>(null);
-  const lines = draft.glsl.split('\n').length;
-  return (
-    <div className="editor">
-      <pre ref={gutter} className="code" aria-hidden="true">{Array.from({ length: lines }, (_, i) => <span key={i} className={bad.includes(i + 1) ? 'bad' : ''}>{i + 1}{'\n'}</span>)}</pre>
-      <textarea ref={code} className="code" spellCheck={false} wrap="off" aria-label="Shader code" defaultValue={draft.glsl}
-        onInput={e => { draft.glsl = e.currentTarget.value; onChange(); }}
-        onScroll={e => { if (gutter.current) gutter.current.scrollTop = e.currentTarget.scrollTop; }} />
-    </div>
-  );
-}
 
 function Settings({ draft, library, onChange }: { draft: Draft; library: Library; onChange: (rebuild: boolean) => void }) {
   const m = draft.manifest;
@@ -457,6 +479,39 @@ function Params({ draft, player, onChange }: { draft: Draft; player: Player | nu
       <button type="button" onClick={add}>Add a control</button>
     </>
   );
+}
+
+interface Saved { revision: number; saved_at: string; manifest: Manifest; glsl: string }
+
+/** Earlier saves of the draft, newest first. Opening one puts it in the editor; saving keeps it. */
+function History({ draft, onOpen }: { draft: Draft; onOpen: (old: Saved) => void }) {
+  const ask = useAsk();
+  const list = useQuery({
+    queryKey: ['history', draft.id, draft.revision], enabled: !!draft.revision, gcTime: 0,
+    queryFn: () => api<{ revision: number; saved_at: string }[]>('GET', `/api/drafts/${draft.id}/history`),
+  });
+  if (!draft.revision) return <p className="soft small">Earlier saves show here once you have saved this effect twice.</p>;
+  if (list.isPending) return <Loading>Looking for earlier saves…</Loading>;
+  if (list.isError) return <Failed error={list.error} retry={() => list.refetch()}>The earlier saves could not be loaded.</Failed>;
+  if (!list.data.length) return <p className="soft small">No earlier saves yet. Each time you save, the version before it is kept here, the newest 30.</p>;
+  return (
+    <>
+      <p className="soft small">The version before each save, newest first. This is save {draft.revision}.</p>
+      <ul className="history">{list.data.map(h => (
+        <li key={h.revision}><span>Save {h.revision} <span className="soft small">{new Date(h.saved_at).toLocaleString()}</span></span>
+          <button type="button" className="small" onClick={async () => {
+            try { onOpen(await api<Saved>('GET', `/api/drafts/${draft.id}/history/${h.revision}`)); } catch (e) { ask((e as Error).message); }
+          }}>Open</button></li>
+      ))}</ul>
+    </>
+  );
+}
+
+/** Draws [image] to fill w by h, cut to fit, like the alarm's own background picture. */
+function cover(c: CanvasRenderingContext2D, image: ImageBitmap, w: number, h: number) {
+  const k = Math.max(w / image.width, h / image.height), iw = image.width * k, ih = image.height * k;
+  c.fillStyle = '#05080a'; c.fillRect(0, 0, w, h);
+  c.drawImage(image, (w - iw) / 2, (h - ih) / 2, iw, ih);
 }
 
 function draftFrom(base: BuiltIn, id: string, title: string): Draft {

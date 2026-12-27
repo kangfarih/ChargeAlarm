@@ -142,11 +142,14 @@ dialog h2 { font-size: 1.3rem; }
 .param > input[type=checkbox] { width: auto; justify-self: start; }
 .param .xy { display: grid; grid-template-columns: 1fr 84px; gap: 8px 12px; align-items: center; }
 .code { font: 13px/1.55 ui-monospace, Menlo, Consolas, monospace; }
-.editor { display: grid; grid-template-columns: auto 1fr; border-radius: 16px; overflow: hidden; height: max(380px, calc(100vh - 380px)); background: var(--code); margin-top: 12px; border: 1px solid var(--line); }
+.editor { border-radius: 16px; overflow: hidden; height: max(380px, calc(100vh - 380px)); background: var(--code); margin-top: 12px; border: 1px solid var(--line); }
 .editor:focus-within { border-color: var(--mint); box-shadow: 0 0 0 3px rgb(93 255 168 / .18); }
-.editor pre { margin: 0; padding: 14px 8px 14px 14px; text-align: right; color: var(--soft); overflow: hidden; user-select: none; }
-.editor pre .bad { font-weight: 700; color: var(--bad); }
-.editor textarea { border: 0; border-radius: 0; background: none; box-shadow: none; resize: none; white-space: pre; padding: 14px 10px; overflow: auto; outline: 0; }
+.editor .cm-editor { height: 100%; }
+.editor .cm-editor.cm-focused { outline: 0; }
+.speed { margin: 4px 0 0; flex-basis: 100%; }
+label.button:focus-within { box-shadow: 0 0 0 3px rgb(93 255 168 / .4); }
+.history { list-style: none; padding: 0; margin: 0; }
+.history li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .out { white-space: pre-wrap; overflow-wrap: anywhere; margin: 12px 0 0; max-height: 160px; overflow: auto; }
 .source { background: var(--code); border-radius: 16px; padding: 16px; overflow: auto; max-height: 420px; margin: 0; }
 .source .add { background: rgb(60 220 130 / .22); } .source .del { background: rgb(255 90 80 / .26); }

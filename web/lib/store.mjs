@@ -78,8 +78,44 @@ export const adminDraft = (githubId, id) => tx(async client => {
   return rows[0];
 });
 
+// ---------------------------------------------------------------- history of saves
+
+/** How many earlier saves of a draft are kept. */
+export const HISTORY = 30;
+let historyReady = false;
+/** The site may run before the database has the history table; then saves work as before, without history. */
+async function hasHistory(client) {
+  historyReady ||= (await client.query(`select to_regclass('draft_history') is not null as ok`)).rows[0].ok;
+  return historyReady;
+}
+/** Keeps the draft as it is now, before a save changes it. */
+async function keepOld(client, owner, id, revision) {
+  if (!(await hasHistory(client))) return;
+  await client.query(
+    `insert into draft_history (id, owner, revision, manifest, glsl, saved_at)
+     select id, owner, revision, manifest, glsl, updated_at from drafts where id = $1 and owner = $2 and revision = $3
+     on conflict do nothing`, [id, owner, revision]);
+  await client.query(
+    `delete from draft_history where id = $1 and owner = $2 and revision not in
+       (select revision from draft_history where id = $1 and owner = $2 order by revision desc limit $3)`, [id, owner, HISTORY]);
+}
+
+export const history = (person, id) => tx(async client => {
+  if (!(await hasHistory(client))) return [];
+  const { rows } = await client.query('select revision, saved_at from draft_history where id = $1 and owner = $2 order by revision desc', [id, person.githubId]);
+  return rows;
+});
+
+export const savedVersion = (person, id, revision) => tx(async client => {
+  const rows = (await hasHistory(client))
+    ? (await client.query('select revision, manifest, glsl, saved_at from draft_history where id = $1 and owner = $2 and revision = $3', [id, person.githubId, revision])).rows : [];
+  if (!rows.length) throw new Refused(404, 'That save is no longer kept.');
+  return rows[0];
+});
+
 export const saveAdminDraft = (githubId, id, { manifest, glsl, revision }) => tx(async client => {
   const m = clean(id, manifest, glsl);
+  await keepOld(client, githubId, id, revision);
   const { rows } = await client.query(
     `update drafts set manifest = $1, glsl = $2, revision = revision + 1, updated_at = now()
      where owner = $3 and id = $4 and revision = $5 returning revision`,
@@ -95,6 +131,7 @@ export async function saveDraft(person, id, { manifest, glsl, revision }) {
     await client.query('select 1 from people where github_id = $1 for update', [person.githubId]);
     await mustBeFree(client, person, id);
     if (revision) {
+      await keepOld(client, person.githubId, id, revision);
       const { rows } = await client.query(
         'update drafts set manifest = $1, glsl = $2, revision = revision + 1, updated_at = now() where id = $3 and owner = $4 and revision = $5 returning revision',
         [JSON.stringify(m), glsl, id, person.githubId, revision]);
@@ -122,6 +159,7 @@ export const deleteDraft = (person, id) => tx(async client => {
   await ownDraft(client, person, id);
   await client.query(`delete from submissions where id = $1 and owner = $2 and status <> 'published'`, [id, person.githubId]);
   await client.query('delete from drafts where id = $1', [id]);
+  if (await hasHistory(client)) await client.query('delete from draft_history where id = $1 and owner = $2', [id, person.githubId]);
 });
 
 // ---------------------------------------------------------------- publishing
@@ -308,6 +346,7 @@ export const forget = person => tx(async client => {
   const id = [person.githubId];
   const { rows: [me] } = await client.query('select blocked from people where github_id = $1 for update', id);
   await client.query('delete from drafts where owner = $1', id);
+  if (await hasHistory(client)) await client.query('delete from draft_history where owner = $1', id);
   await client.query(`delete from submissions where owner = $1 and status <> 'published'`, id);
   await client.query('update submissions set owner = null where owner = $1', id);
   await client.query('update versions set owner = null where owner = $1', id);

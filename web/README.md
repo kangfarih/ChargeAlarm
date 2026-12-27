@@ -80,6 +80,9 @@ that keep their sliders in the manifest, and the Studio moves them into the code
 `node web/migrate-controls.mjs` does the same for every draft and waiting submission in the database at once: on its
 own it only lists what it would change, and with `--write` it changes it. Published versions keep their code.
 
+The Studio keeps the newest 30 earlier saves of each draft in `draft_history` (History in the editor). Until that
+table is in the database, saving works as before and History stays empty.
+
 When `schema.sql` changed, update the database first, with the production `DATABASE_URL`: `node web/import.mjs <admin's
 GitHub name>`. It only adds what is missing. The server of this version needs the `guest` and `published_at` columns.
 

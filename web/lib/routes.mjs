@@ -101,6 +101,7 @@ route('POST', '/api/admin/unpublish', 'admin', ({ body }) => publicly(store.unpu
 route('GET', '/api/admin/categories', 'admin', async () => json(await store.adminCategories()));
 route('POST', '/api/admin/categories', 'admin', ({ body }) => publicly(store.addCategory(body.name)));
 route('POST', '/api/admin/categories/rename', 'admin', ({ body }) => publicly(store.renameCategory(text(body.from, 24, 'The category'), body.to)));
+route('POST', '/api/admin/categories/order', 'admin', ({ body }) => publicly(store.setCategoryOrder(body.names)));
 route('POST', '/api/admin/categories/move', 'admin', ({ body }) => publicly(store.moveCategory(text(body.name, 24, 'The category'), Number(body.by))));
 route('POST', '/api/admin/categories/delete', 'admin', ({ body }) => publicly(store.deleteCategory(text(body.name, 24, 'The category'))));
 route('PUT', `/api/admin/effects/${NAME}/categories`, 'admin', ({ params: [id], body }) => publicly(store.setEffectCategories(id, body.categories)));

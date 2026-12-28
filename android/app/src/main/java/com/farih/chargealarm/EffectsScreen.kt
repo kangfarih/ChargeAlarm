@@ -137,16 +137,19 @@ fun EffectsScreen(store: Store, choosing: AlertKind?, onDetail: (Boolean) -> Uni
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Likes.refresh(context) } }
 
     val installed = Effects.all
-    val items = published.filter { entry -> installed.none { it.shader == entry.id } }.map { EffectItem(it.id, it.category, entry = it) } +
-        installed.map { EffectItem(it.shader, it.category, effect = it) }
+    val items = published.filter { entry -> installed.none { it.shader == entry.id } }.map { EffectItem(it.id, Catalog.categoriesFor(it.id, it.category), entry = it) } +
+        installed.map { EffectItem(it.shader, Catalog.categoriesFor(it.shader, it.category), effect = it) }
+    // The chips follow the admin's order; a category only this phone knows comes after.
+    val present = items.flatMap { it.categories }.distinct()
+    val chips = Catalog.categoryOrder.filter { it in present } + present.filter { it !in Catalog.categoryOrder }
     // Kept while this tab is open, so nothing moves away under the finger after a like or a download.
-    val order = remember(filter, shuffle, items.map { it.id }.toSet(), Likes.counts.isEmpty()) {
+    val order = remember(filter, shuffle, items.map { it.id to it.categories }.toSet(), Likes.counts.isEmpty()) {
         when (filter) {
             FOR_YOU -> recommended(items, settings, Likes.mine, Likes.counts)
             POPULAR -> items.sortedByDescending { Likes.counts[it.id] ?: 0 }
             RANDOM -> items.sortedBy { it.id }.shuffled(kotlin.random.Random(shuffle))
             ALL -> items
-            else -> items.filter { it.category == filter }
+            else -> items.filter { filter in it.categories }
         }.map { it.id }
     }
     val shownItems = order.mapNotNull { id -> items.firstOrNull { it.id == id } }
@@ -186,7 +189,7 @@ fun EffectsScreen(store: Store, choosing: AlertKind?, onDetail: (Boolean) -> Uni
             )
         } else {
             EffectGrid(
-                grid, settings, choosing, onChosen, items.map { it.category }.distinct(), shownItems, filter,
+                grid, settings, choosing, onChosen, chips, shownItems, filter,
                 onFilter = {
                     if (it == RANDOM) shuffle++      // a new order each time
                     filter = it

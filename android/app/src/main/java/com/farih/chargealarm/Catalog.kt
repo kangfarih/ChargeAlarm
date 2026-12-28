@@ -23,6 +23,10 @@ class CatalogEntry(val json: JSONObject) {
     val engine: Int = json.getInt("engine")
     val title: String = json.getString("title")
     val category: String = json.getString("category")
+    /** Every category the admin put it in, first one first. Lists from before several were possible name one. */
+    val categories: List<String> = json.optJSONArray("categories")
+        ?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).takeIf(String::isNotBlank) } }
+        ?.takeIf { it.isNotEmpty() } ?: listOf(category)
     val glsl: String = json.getString("glsl")
     val glslSha256: String = json.getString("glslSha256")
     val thumb: String = json.getString("thumb")
@@ -55,6 +59,25 @@ object Catalog {
     var published by mutableStateOf<List<CatalogEntry>>(emptyList())
         private set
 
+    /** The categories in the order the admin keeps them. Empty until a list that names them arrives. */
+    var categoryOrder by mutableStateOf<List<String>>(emptyList())
+        private set
+
+    /** Each effect's categories, the app's own included, as the latest list has them. */
+    var categoriesOf by mutableStateOf<Map<String, List<String>>>(emptyMap())
+        private set
+
+    /** The categories an effect is in: from the list when it names them, otherwise the one it came with. */
+    fun categoriesFor(id: String, fallback: String): List<String> = categoriesOf[id]?.takeIf { it.isNotEmpty() } ?: listOf(fallback)
+
+    private class Opened(val seq: Int, val entries: List<CatalogEntry>, val order: List<String>, val categories: Map<String, List<String>>)
+
+    private fun use(list: Opened) {
+        published = list.entries
+        categoryOrder = list.order
+        categoriesOf = list.categories
+    }
+
     /** Newer versions of effects on this phone. Nothing is downloaded until the user asks for it. */
     val updates: List<CatalogEntry>
         get() {
@@ -68,30 +91,31 @@ object Catalog {
     /** Looks for new and updated effects. Without a connection, the list from last time stays. */
     @Synchronized
     fun refresh(context: Context) {
-        if (published.isEmpty()) published = runCatching { saved(context) }.getOrDefault(emptyList())
+        if (published.isEmpty()) runCatching { saved(context) }.onSuccess(::use)
         runCatching { fetch(context) }
-            .onSuccess { published = it }
+            .onSuccess(::use)
             .onFailure { Log.w("ChargeAlarm", "Effect list not updated: $it") }
     }
 
-    private fun fetch(context: Context): List<CatalogEntry> {
+    private fun fetch(context: Context): Opened {
         val bytes = download("catalog.json")
         val signature = download("catalog.sig")
-        val (seq, entries) = open(context, bytes, signature)
+        val opened = open(context, bytes, signature)
+        val seq = opened.seq
         val prefs = context.getSharedPreferences("catalog", Context.MODE_PRIVATE)
         // An old list served again could bring back an effect that was taken down.
         require(seq >= prefs.getInt("seq", 0)) { "the list is older than the last one" }
         File(context.filesDir, "catalog.json").writeBytes(bytes)
         File(context.filesDir, "catalog.sig").writeBytes(signature)
         prefs.edit().putInt("seq", seq).apply()
-        return entries
+        return opened
     }
 
     private fun saved(context: Context) =
-        open(context, File(context.filesDir, "catalog.json").readBytes(), File(context.filesDir, "catalog.sig").readBytes()).second
+        open(context, File(context.filesDir, "catalog.json").readBytes(), File(context.filesDir, "catalog.sig").readBytes())
 
     /** Checks the signature, then reads the list. Entries this app cannot use are left out. */
-    private fun open(context: Context, bytes: ByteArray, signature: ByteArray): Pair<Int, List<CatalogEntry>> {
+    private fun open(context: Context, bytes: ByteArray, signature: ByteArray): Opened {
         val key = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(Base64.decode(PUBLIC_KEY, Base64.DEFAULT)))
         val check = Signature.getInstance("SHA256withECDSA").apply { initVerify(key); update(bytes) }
         require(check.verify(Base64.decode(String(signature).trim(), Base64.DEFAULT))) { "the list's signature is wrong" }
@@ -111,7 +135,17 @@ object Catalog {
             }
             // The list holds each effect twice, once for older apps. This app takes the one it can set controls in.
             .groupBy { it.id to it.version }.values.map { same -> same.maxBy { it.engine } }
-        return o.getInt("seq") to entries
+        // Newer lists name the categories in order, and those of the app's own effects too.
+        val names = { a: org.json.JSONArray? -> a?.let { (0 until it.length()).mapNotNull { i -> it.optString(i).takeIf(String::isNotBlank) } }.orEmpty() }
+        val order = names(o.optJSONArray("categories"))
+        val categories = mutableMapOf<String, List<String>>()
+        o.optJSONObject("builtInCategories")?.let { b -> for (id in b.keys()) names(b.optJSONArray(id)).takeIf { it.isNotEmpty() }?.let { categories[id] = it } }
+        // Read from the list itself, so an effect this app leaves out still keeps its categories.
+        for (i in 0 until list.length()) list.optJSONObject(i)?.let { e ->
+            val id = e.optString("id"); val all = names(e.optJSONArray("categories"))
+            if (id.isNotEmpty() && all.isNotEmpty() && order.isNotEmpty()) categories[id] = all
+        }
+        return Opened(o.getInt("seq"), entries, order, categories)
     }
 
     /** The picture for an effect that is not on the phone yet. */

@@ -150,7 +150,10 @@ object Likes {
 }
 
 /** An effect as the Effects tab lists it: on this phone ([effect]), or only online so far ([entry]). */
-class EffectItem(val id: String, val category: String, val effect: ScreenEffect? = null, val entry: CatalogEntry? = null)
+class EffectItem(val id: String, val categories: List<String>, val effect: ScreenEffect? = null, val entry: CatalogEntry? = null) {
+    /** The first category, which counts most toward what someone likes. */
+    val category: String get() = categories.first()
+}
 
 /**
  * What someone may like, best first: the kinds of effect they like, use and download, then what is popular.

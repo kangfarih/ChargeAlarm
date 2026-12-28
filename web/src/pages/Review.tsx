@@ -1,15 +1,15 @@
 import { useQueries } from '@tanstack/react-query';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import { Card, Chips, counted, Frame, glowColor, matches, Menu, PageHead, Tools, useFilters, useTyped } from '../components/Browse';
 import { Choice, Failed, Loading } from '../components/bits';
-import { CodeEditor, helpersOf, type CodeError } from '../components/CodeEditor';
 import { useAsk } from '../components/Dialog';
-import { api, type Manifest } from '../lib/api';
+import { standard, useWorkbench, type WorkDraft } from '../components/Workbench';
+import { api, type Library, type Manifest } from '../lib/api';
 import { animate, type Loop } from '../lib/animate';
 import { light } from '../lib/glow';
 import { createPlayer, type Player } from '../lib/player.js';
 import { pictureOf } from '../lib/thumbs';
-import { readControls } from '../../shared/params.mjs';
+import { migrateEffect, readControls } from '../../shared/params.mjs';
 import { heavyCode } from '../../shared/rules.mjs';
 import { signInHref, useLibrary, useMe } from '../lib/queries';
 
@@ -75,20 +75,25 @@ function Queue({ myId }: { myId: string }) {
   if (editing && 'draft' in editing) {
     const d = editing.draft;
     return <AdminEditor title={d.manifest.title} lead={<>by {d.username || `account ${d.github_id}`}{d.guest && <span className="tag">Guest</span>} · saved draft</>}
-      manifest={{ ...d.manifest, id: d.id }} glsl={d.glsl} back="Saved drafts" onClose={async () => { setEditing(null); await refresh(); }}
-      onSave={async glsl => {
-        const r = await api<{ revision: number }>('PUT', `/api/admin/drafts/${d.github_id}/${d.id}`, { manifest: d.manifest, glsl, revision: d.revision });
-        Object.assign(d, { glsl, revision: r.revision });
+      draft={{ id: d.id, manifest: d.manifest, glsl: d.glsl, revision: d.revision }} history={`/api/admin/drafts/${d.github_id}/${d.id}`}
+      back="Saved drafts" onClose={async () => { setEditing(null); await refresh(); }}
+      onSave={async w => {
+        const r = await api<{ revision: number }>('PUT', `/api/admin/drafts/${d.github_id}/${d.id}`, { manifest: w.manifest, glsl: w.glsl, revision: d.revision });
+        Object.assign(d, { manifest: w.manifest, glsl: w.glsl, revision: r.revision });
+        w.revision = r.revision; w.by_admin = true;
         return 'Saved in their draft. It stays theirs, and their version before it is in its history.';
       }} />;
   }
   if (editing) {
     const sub = editing.sub;
+    // The author's draft holds the earlier saves; its revision is not known here, so any number lists them.
     return <AdminEditor title={sub.manifest.title} lead={<>by {sub.username}{sub.guest && <span className="tag">Guest</span>} · waiting for review</>}
-      manifest={{ ...sub.manifest, id: sub.id }} glsl={sub.glsl} back="Check it" onClose={async () => { setEditing(null); setOpen(sub); await refresh(); }}
-      onSave={async glsl => {
-        await api('PUT', `/api/admin/submissions/${sub.number}`, { manifest: sub.manifest, glsl });
-        Object.assign(sub, { glsl, edited: true });
+      draft={{ id: sub.id, manifest: sub.manifest, glsl: sub.glsl, revision: 1 }} history={`/api/admin/drafts/${sub.github_id}/${sub.id}`}
+      back="Check it" onClose={async () => { setEditing(null); setOpen(sub); await refresh(); }}
+      onSave={async w => {
+        await api('PUT', `/api/admin/submissions/${sub.number}`, { manifest: w.manifest, glsl: w.glsl });
+        Object.assign(sub, { manifest: w.manifest, glsl: w.glsl, edited: true });
+        w.revision = (w.revision ?? 1) + 1; w.by_admin = true;
         return 'Saved. It is still waiting for review, now with your code, and their draft has it too. Go back to play it and approve it.';
       }} />;
   }
@@ -349,53 +354,55 @@ function Code({ s }: { s: Submission }) {
 }
 
 /**
- * The admin's editor for someone else's code, with a live preview. Only the code changes here; the name, category
- * and textures stay the author's.
+ * The admin's editor for someone else's effect: the same editor as the Build page, with its preview, tabs and
+ * history. The effect stays its author's: the name is kept, and saving goes through [onSave], which marks it as the
+ * admin's change.
  */
-function AdminEditor({ title, lead, manifest, glsl, back, onSave, onClose }: {
-  title: string; lead: ReactNode; manifest: Manifest; glsl: string; back: string; onSave: (glsl: string) => Promise<string>; onClose: () => void;
+function AdminEditor({ title, lead, draft, history, back, onSave, onClose }: {
+  title: string; lead: ReactNode; draft: WorkDraft; history: string; back: string; onSave: (draft: WorkDraft) => Promise<string>; onClose: () => void;
 }) {
   const library = useLibrary(), ask = useAsk();
-  const host = useRef<HTMLDivElement>(null), player = useRef<Player | null>(null), text = useRef(glsl), timer = useRef<number>(0);
-  const [errors, setErrors] = useState<CodeError[]>([]), [note, setNote] = useState<[string, boolean]>(['', false]);
-  const [dirty, setDirty] = useState(false), [busy, setBusy] = useState(false);
-  const run = () => {
-    const p = player.current;
-    if (!p) return;
-    const r = p.load(manifest, text.current);
-    setErrors(r.errors);
-    setNote(r.ok ? ['It runs.', false] : [r.errors.map(e => (e.line ? `Line ${e.line}: ` : '') + e.text).join('\n'), true]);
-  };
+  // A copy, changed in place while editing, so leaving without saving leaves the list as it was.
+  const [work] = useState<WorkDraft>(() => {
+    const manifest = structuredClone(draft.manifest), moved = migrateEffect(manifest, draft.glsl);
+    return { ...draft, manifest: moved.changed ? moved.manifest : manifest, glsl: standard(draft.id, moved.changed ? moved.glsl : draft.glsl) };
+  });
+  const text = () => JSON.stringify([work.manifest, work.glsl]);
+  const saved = useRef(text());
+  const [, render] = useReducer((n: number) => n + 1, 0);
+  const [note, setNote] = useState<[string, boolean]>(['', false]), [busy, setBusy] = useState(false);
+  const dirty = () => text() !== saved.current;
   useEffect(() => {
-    if (!host.current || !library.data) return;
-    const canvas = document.createElement('canvas');
-    host.current.append(canvas);
-    const made = createPlayer(canvas, library.data);
-    if (!made) { setNote(['This browser has no WebGL2 preview.', true]); return; }
-    player.current = made;
-    const loop = animate(made, canvas);
-    loop.playing = true;
-    Object.assign(made.state, { live: 1, kind: 0, percent: 80 });
-    run();
-    return () => { clearTimeout(timer.current); loop.stop(); made.destroy(); canvas.remove(); player.current = null; };
-  }, [library.data]); // eslint-disable-line react-hooks/exhaustive-deps
+    const warn = (e: BeforeUnloadEvent) => { if (dirty()) e.preventDefault(); };
+    addEventListener('beforeunload', warn);
+    return () => removeEventListener('beforeunload', warn);
+  });
   useEffect(() => { scrollTo({ top: 0 }); }, []);
-  const save = async () => {
-    setBusy(true);
-    try { setNote([await onSave(text.current), false]); setDirty(false); } catch (e) { setNote([(e as Error).message, true]); }
-    setBusy(false);
-  };
-  const leave = async () => { if (!dirty || await ask('Leave without saving?', <p>Your changes to the code are not saved yet.</p>, ['yes', 'Leave', true])) onClose(); };
-  const stage = <div className="screen"><div ref={host} className="layer" /></div>;
+  if (library.isPending) return <main><Loading>Opening the editor…</Loading></main>;
+  if (library.isError) return <main><Failed error={library.error} retry={() => library.refetch()}>The editor could not open.</Failed></main>;
+  return <AdminBench library={library.data} work={work} title={title} lead={lead} history={history} back={back} busy={busy} note={note} dirty={dirty()}
+    changed={render} said={t => setNote([t, false])}
+    save={async () => {
+      setBusy(true);
+      try { const sent = text(); setNote([await onSave(work), false]); saved.current = sent; } catch (e) { setNote([(e as Error).message, true]); }
+      setBusy(false);
+    }}
+    leave={async () => { if (!dirty() || await ask('Leave without saving?', <p>Your changes to the code are not saved yet.</p>, ['yes', 'Leave', true])) onClose(); }} />;
+}
+
+/** The editor itself, once the shared shader code is loaded. */
+function AdminBench({ library, work, title, lead, history, back, busy, note, dirty, changed, said, save, leave }: {
+  library: Library; work: WorkDraft; title: string; lead: ReactNode; history: string; back: string; busy: boolean; note: [string, boolean]; dirty: boolean;
+  changed: () => void; said: (t: string) => void; save: () => void; leave: () => void;
+}) {
+  const bench = useWorkbench(library, work);
   return (
-    <Frame stage={stage} stageLabel="Preview" keepStage className="review checking">
-      <PageHead back={{ label: back, onClick: leave }} title={title} lead={lead}>
+    <Frame stage={bench.stage(true)} stageLabel="Preview" keepStage className="studio editing review">
+      <PageHead back={{ label: back, onClick: leave }} title={title} lead={<>{lead}{dirty ? ', with unsaved changes' : ''}</>}>
         <button type="button" className="main" disabled={!dirty || busy} onClick={save}>Save changes</button>
       </PageHead>
-      <p className={'small message ' + (note[1] ? 'bad' : 'soft')} aria-live="polite">{note[0]}</p>
-      {library.data && <CodeEditor value={glsl} errors={errors} words={readControls(text.current).params.map(p => 'p_' + p.name)}
-        helpers={helpersOf(library.data.common, library.data.platform)}
-        onChange={t => { text.current = t; setDirty(true); clearTimeout(timer.current); timer.current = window.setTimeout(run, 350); }} />}
+      <p className={'small message' + (note[1] ? ' bad' : '')} aria-live="polite">{note[0]}</p>
+      {bench.panel(work, { history, changed, said, lockName: true })}
     </Frame>
   );
 }

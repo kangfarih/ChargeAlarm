@@ -84,6 +84,9 @@ route('POST', '/api/reports', 'person', ({ person, body }) => done(store.report(
 route('GET', '/api/admin/submissions', 'admin', async () => json(await store.queue()));
 route('GET', '/api/admin/drafts', 'admin', async () => json(await store.adminDrafts()));
 route('GET', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}`, 'admin', async ({ params: [githubId, id] }) => json(await store.adminDraft(githubId, id)));
+// The earlier saves of someone's draft, for the admin's editor on the Review page.
+route('GET', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}/history`, 'admin', async ({ params: [githubId, id] }) => json(await store.history({ githubId }, id)));
+route('GET', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}/history/${NUMBER}`, 'admin', async ({ params: [githubId, id, n] }) => json(await store.savedVersion({ githubId }, id, Number(n))));
 route('PUT', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}`, 'admin', async ({ person, params: [githubId, id], body }) => json(await store.saveAdminDraft(person, githubId, id, body)));
 // The admin revises an effect waiting for review: it stays waiting, with the new code.
 route('PUT', `/api/admin/submissions/${NUMBER}`, 'admin', async ({ person, params: [n], body }) => json(await store.editSubmission(person, n, body)));

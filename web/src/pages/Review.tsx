@@ -3,7 +3,7 @@ import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import { Card, Chips, counted, Frame, glowColor, matches, Menu, PageHead, Tools, useFilters, useTyped } from '../components/Browse';
 import { Choice, Failed, Loading } from '../components/bits';
 import { useAsk } from '../components/Dialog';
-import { standard, useWorkbench, type WorkDraft } from '../components/Workbench';
+import { NameField, standard, useWorkbench, type WorkDraft } from '../components/Workbench';
 import { api, type Library, type Manifest } from '../lib/api';
 import { animate, type Loop } from '../lib/animate';
 import { light } from '../lib/glow';
@@ -447,11 +447,10 @@ function AdminBench({ library, work, title, lead, history, back, busy, note, dir
   const bench = useWorkbench(library, work);
   return (
     <Frame stage={bench.stage(true)} stageLabel="Preview" keepStage className="studio editing review">
-      <PageHead back={{ label: back, onClick: leave }} title={title} lead={<>{lead}{dirty ? ', with unsaved changes' : ''}</>}>
+      <PageHead back={{ label: back, onClick: leave }} title={title} field={<NameField draft={work} lockName onChange={changed} />} lead={<>{lead}{dirty ? ', with unsaved changes' : ''}</>}>
         <button type="button" className="main" disabled={!dirty || busy} onClick={save}>Save changes</button>
       </PageHead>
-      <p className={'small message' + (note[1] ? ' bad' : '')} aria-live="polite">{note[0]}</p>
-      {bench.panel(work, { history, changed, said, lockName: true, saved })}
+      {bench.panel(work, { history, changed, said, lockName: true, saved, note: <p className={'small message' + (note[1] ? ' bad' : '')} aria-live="polite">{note[0]}</p> })}
     </Frame>
   );
 }

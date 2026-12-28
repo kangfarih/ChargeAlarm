@@ -282,3 +282,8 @@ button.small, .button.small { min-height: 36px; padding: 6px 12px; font-size: .8
 .rows.cats .entry .row button { padding: 6px 10px; min-height: 0; }
 form.row .grow { flex: 1; margin-bottom: 0; }
 form.row { align-items: end; }
+/* The editor's name, in the title's place, and its category under it. */
+.name-field { font: inherit; font-size: clamp(1.4rem, 2.4vw, 2rem); font-weight: 700; width: min(100%, 520px); padding: 6px 12px; border-radius: 12px; }
+.name-field[readonly] { background: transparent; border-color: transparent; padding-left: 0; }
+.category-field { max-width: 320px; }
+.look-head { font-size: 1rem; margin: 24px 0 10px; }

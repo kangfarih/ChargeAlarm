@@ -14,12 +14,13 @@ export function Frame({ stage, stageLabel, keepStage = false, className = '', ch
 }
 
 /** The title, a line under it, and the page's own buttons. A page inside a list has a way back above it. */
-export function PageHead({ title, lead, back, children }: { title: ReactNode; lead?: ReactNode; back?: { label: string; onClick: () => void }; children?: ReactNode }) {
+/** [field] takes the title's place, as an input to edit it; the title stays for screen readers. */
+export function PageHead({ title, lead, back, children, field }: { title: ReactNode; lead?: ReactNode; back?: { label: string; onClick: () => void }; children?: ReactNode; field?: ReactNode }) {
   return (
     <>
       {back && <button type="button" className="back" onClick={back.onClick}><span aria-hidden="true" className="chevron" />{back.label}</button>}
       <div className="bar">
-        <div className="title-block"><h1>{title}</h1>{lead && <p className="soft lead">{lead}</p>}</div>
+        <div className="title-block">{field ? <><h1 className="hidden">{title}</h1>{field}</> : <h1>{title}</h1>}{lead && <p className="soft lead">{lead}</p>}</div>
         {children && <div className="row actions">{children}</div>}
       </div>
     </>

@@ -6,9 +6,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { load, ROOT } from '../tools/effects/load.mjs';
 import { close, tx } from './lib/db.mjs';
+import { moveWork } from './lib/auth.mjs';
 import { PICTURES } from './library.mjs';
 
-const admin = process.env.DEV_ADMIN === '1' ? '1' : process.env.ADMIN_GITHUB_ID, [username, ...ids] = process.argv.slice(2);
+// DEV_ADMIN=1 is for a database on this computer, with no real admin: then the admin is the stand-in, number 1.
+const admin = process.env.ADMIN_GITHUB_ID || (process.env.DEV_ADMIN === '1' ? '1' : ''), [username, ...ids] = process.argv.slice(2);
 if (!process.env.DATABASE_URL || !/^\d+$/.test(admin || '') || !username) { console.error('Set DATABASE_URL and ADMIN_GITHUB_ID, and give the admin\'s GitHub name.'); process.exit(2); }
 const ownManifest = ({ androidName, swiftCase, version, bundled, native, ...own }) => own;
 const SITE = path.join(ROOT, 'catalog/site');
@@ -17,6 +19,15 @@ try {
   console.log(await tx(async client => {
     await client.query(fs.readFileSync(path.join(ROOT, 'web/schema.sql'), 'utf8'));
     await client.query('insert into people (github_id, username) values ($1, $2) on conflict do nothing', [admin, username]);
+    // Work made on a computer with the stand-in admin (number 1, named admin) against this database belongs to the real admin.
+    let moved = '';
+    if (admin !== '1') {
+      const { rows: [standIn] } = await client.query(`select 1 from people where github_id = 1 and username = 'admin' and not coalesce(guest, false)`);
+      if (standIn) {
+        const left = await moveWork(client, '1', admin);
+        moved = left ? ` Moved the stand-in admin's work to you, except ${left} item${left === 1 ? '' : 's'} whose name you already use.` : ' Moved the stand-in admin\'s work to you.';
+      }
+    }
     // The built-in effects move in once. After that the database is their main copy, so the repo never overwrites it.
     const order = JSON.parse(fs.readFileSync(path.join(ROOT, 'effects/index.json'), 'utf8')).order;
     let added = 0;
@@ -26,7 +37,7 @@ try {
         [manifest.id, order.indexOf(manifest.id), JSON.stringify(manifest), glsl, fs.existsSync(picture) ? fs.readFileSync(picture) : null]);
       added += rowCount;
     }
-    const builtIns = added ? ` Moved ${added} built-in effects in.` : '';
+    const builtIns = (added ? ` Moved ${added} built-in effects in.` : '') + moved;
     if ((await client.query('select 1 from list')).rows.length) return `Tables are ready.${builtIns} A list is already there, so nothing else was moved.`;
     // The signature covers the exact bytes, so the list goes in as it is.
     const text = fs.readFileSync(path.join(SITE, 'catalog.json'), 'utf8'), signature = fs.readFileSync(path.join(SITE, 'catalog.sig'), 'utf8');

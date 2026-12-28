@@ -242,7 +242,7 @@ function DraftPreview({ draft, mine, onEdit, onPublished }: { draft: Draft; mine
           const name = draft.username || 'this author';
           const yes = await ask(`Send ${draft.manifest.title} to review?`, <>
             <p>It moves to the Waiting tab as {name}'s submission, where you can approve or reject it. They see it as waiting for review.</p>
-            <p className="soft small">This works only if they accepted the terms when they submitted an effect before.</p>
+            <p className="soft small">It works even if they never accepted the terms. Those are what let an effect be shown here and offered in the app, so check before you approve one from someone who hasn't.</p>
           </>, ['yes', 'Send to review', false]);
           if (!yes) return;
           setBusy(true); setError('');

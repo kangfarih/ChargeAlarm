@@ -14,7 +14,7 @@ import { heavyCode } from '../../shared/rules.mjs';
 import { signInHref, useLibrary, useMe } from '../lib/queries';
 
 interface Submission { number: number; id: string; manifest: Manifest; glsl: string; created_at: string; username: string; github_id: string; guest: boolean; published_source: string | null; edited?: boolean }
-interface Draft { id: string; manifest: Manifest; glsl: string; revision: number; updated_at: string; github_id: string; username: string | null; guest: boolean }
+interface Draft { id: string; manifest: Manifest; glsl: string; revision: number; updated_at: string; github_id: string; username: string | null; guest: boolean; published: number | null; changed: boolean }
 interface Report { number: number; id: string; reason: string; created_at: string; reporter: string | null; title: string | null; author: string | null; author_id: string | null }
 interface Published { id: string; version: number; entry: { title: string; thumb: string; category?: string }; author: string | null; guest?: boolean; published_at?: string | null }
 interface Blocked { github_id: string; username: string }
@@ -203,7 +203,7 @@ function Queue({ myId }: { myId: string }) {
       {tab === 'drafts' && (unsent.length ? <ul className="grid">{unsent.map(d => (
           <li key={`${d.github_id}/${d.id}`}><Card tint={d.manifest.glow} title={d.manifest.title} current={d === pickedDraft}
             draw={library.data ? () => pictureOf(library.data!, { ...d.manifest, id: d.id }, d.glsl) : undefined}
-            badge={{ text: 'Draft', tone: 'draft' }}
+            badge={d.published ? { text: `Edited since version ${d.published}`, tone: 'waiting' } : { text: 'Draft', tone: 'draft' }}
             sub={<>by {d.username || `account ${d.github_id}`}{d.guest && <span className="tag">Guest</span>} · saved {when(d.updated_at)}</>}
             onClick={() => setPicked(`${d.github_id}/${d.id}`)} /></li>
         ))}</ul> : <None filtered={!!(f.q || f.maker)}>No saved drafts.</None>)}
@@ -285,7 +285,7 @@ function DraftPreview({ draft, mine, onEdit, onPublished }: { draft: Draft; mine
     </div>
     <div className="info">
       <div className="title"><h2>{draft.manifest.title}</h2></div>
-      <p className="soft small">by {draft.username || `account ${draft.github_id}`}{draft.guest && <span className="tag">Guest</span>} · Saved draft</p>
+      <p className="soft small">by {draft.username || `account ${draft.github_id}`}{draft.guest && <span className="tag">Guest</span>} · {draft.published ? `Version ${draft.published} is published; this draft has changes since` : 'Saved draft'}</p>
       <p className={'small ' + (message ? 'bad' : 'soft')} aria-live="polite">{message || 'It runs.'}</p>
       {error && <p className="small bad" aria-live="polite">{error}</p>}
       {!mine && <p className="small soft">Send to review puts it in the Waiting tab for you to approve, as if {draft.username || 'they'} pressed Submit.</p>}

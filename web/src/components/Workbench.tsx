@@ -123,13 +123,20 @@ export function useWorkbench(library: Library, cur: WorkDraft | null) {
   /**
    * The tabs for [d]. [history] is the address of its earlier saves, [changed] redraws the page after an edit, and
    * [said] tells the page what happened when an earlier save was opened. [lockName] keeps the name as it is.
+   * [saved] is the code as last saved (null for a draft never saved), so the Controls tab can mark new defaults.
    */
-  const panel = (d: WorkDraft, { history, changed, said, lockName }: { history: string; changed: () => void; said: (text: string) => void; lockName?: boolean }) => <>
+  const panel = (d: WorkDraft, { history, changed, said, lockName, saved }: { history: string; changed: () => void; said: (text: string) => void; lockName?: boolean; saved?: string | null }) => <>
     <Chips label="What to edit" value={String(part)} onPick={v => setPart(Number(v))} options={[{ value: String(CODE), text: 'Code' }, { value: String(PARAMS), text: 'Controls' }, { value: String(SETTINGS), text: 'Details' }, { value: String(HISTORY), text: 'History' }]} />
     <pre className={'code out' + (result.ok ? ' soft' : ' bad')} aria-live="polite">{result.text}</pre>
     {part === CODE && <CodeEditor key={d.id + ':' + opened} value={d.glsl} errors={result.errors} helpers={helpers} words={readControls(d.glsl).params.map(p => 'p_' + p.name)}
       onChange={text => { d.glsl = text; clearTimeout(timer.current); timer.current = setTimeout(() => build(), 350); changed(); }} />}
-    {part === PARAMS && <div className="panel controls-panel"><Params key={d.id + ':' + opened} draft={d} player={player.current} onChange={() => { build(); changed(); }} /></div>}
+    {part === PARAMS && <div className="panel controls-panel"><Params key={d.id + ':' + opened} draft={d} player={player.current} saved={saved ?? null}
+      onChange={() => { build(); changed(); }}
+      onEdit={() => {
+        // The value shows at once; the shader takes the new default a moment later, then the tried value can go.
+        changed(); clearTimeout(timer.current);
+        timer.current = setTimeout(() => { if (player.current) for (const p of readControls(d.glsl).params) delete player.current.values[p.name]; build(d); }, 350);
+      }} /></div>}
     {part === SETTINGS && <div className="panel"><Settings key={d.id + ':' + opened} draft={d} library={library} lockName={lockName} onChange={rebuild => { if (rebuild) build(); changed(); }} /></div>}
     {part === HISTORY && <div className="panel"><History key={d.id + ':' + d.revision} draft={d} base={history} onOpen={old => {
       d.manifest = { ...old.manifest, id: d.id, params: [] }; d.glsl = old.glsl;
@@ -217,11 +224,19 @@ function ControlInput({ p, value, set }: { p: Control; value: ControlValue; set:
 }
 
 /** The controls declared in the code. Ranges and names are changed in the code; this tries values out. */
-function Params({ draft, player, onChange }: { draft: WorkDraft; player: Player | null; onChange: () => void }) {
+const same = (a: ControlValue | undefined, b: ControlValue | undefined) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * The controls declared in the code. Changing one writes the value into the code as that control's @default, so
+ * Save keeps it, and the apps start from it. [saved] is the code as it was last saved, to mark what changed since.
+ * Speed and Intensity are set by people in the app, so for those the tab only tries values out.
+ */
+function Params({ draft, player, saved, onChange, onEdit }: { draft: WorkDraft; player: Player | null; saved: string | null; onChange: () => void; onEdit: () => void }) {
   const ask = useAsk();
   const [, render] = useReducer((n: number) => n + 1, 0);
   const values = player?.values ?? {};
   const read = readControls(draft.glsl);
+  const before = new Map(readControls(saved ?? '').params.map(p => [p.name, p.default as ControlValue]));
   const controls = [...BUILTIN_PARAMS, ...read.params] as Control[];
   const edit = (glsl: string) => { draft.glsl = glsl; onChange(); render(); };
   async function add() {
@@ -233,22 +248,31 @@ function Params({ draft, player, onChange }: { draft: WorkDraft; player: Player 
     if (!yes) return;
     try { edit(addControl(draft.glsl, name.current.trim(), kind.current as keyof typeof TYPES)); } catch (e) { await ask((e as Error).message); }
   }
+  const changes = read.params.filter(p => before.has(p.name) && !same(before.get(p.name), p.default as ControlValue)).length;
   return (
     <>
       {read.errors.map(e => <p key={e.line} className="bad small">Line {e.line}: {e.text}</p>)}
+      {saved !== null && changes > 0 && <p className="note small">{changes === 1 ? '1 control has' : `${changes} controls have`} a new default that is not saved yet.</p>}
       {controls.map(p => {
-        const own = read.params.some(x => x.name === p.name), value = values[p.name] ?? p.default;
-        const set = (v: ControlValue) => { values[p.name] = v; render(); };
+        const own = read.params.some(x => x.name === p.name);
+        const value = own ? (p.default as ControlValue) : values[p.name] ?? p.default;
+        // Own controls: the value is the default in the code. The preview takes it at once; the shader is rebuilt
+        // with the new default a moment later, by onEdit's caller.
+        const set = own
+          ? (v: ControlValue) => { values[p.name] = v; draft.glsl = setDefault(draft.glsl, p.name, v); onEdit(); render(); }
+          : (v: ControlValue) => { values[p.name] = v; render(); };
+        const was = before.get(p.name), changed = own && saved !== null && before.has(p.name) && !same(was, p.default as ControlValue);
         return (
-          <div className="param" key={p.name}>
+          <div className={'param' + (changed ? ' changed' : '')} key={p.name}>
             <ControlInput p={p} value={value} set={set} />
-            {own && <div className="edit soft">p_{p.name}
-              <button type="button" disabled={values[p.name] === undefined} onClick={() => { const v = values[p.name]; delete values[p.name]; edit(setDefault(draft.glsl, p.name, v)); }}>Use as default</button>
-              <button type="button" onClick={() => { delete values[p.name]; edit(removeControl(draft.glsl, p.name)); }}>Remove</button></div>}
+            {own ? <div className="edit soft">p_{p.name}{changed && <span className="tag">not saved</span>}
+              {changed && <button type="button" onClick={() => { delete values[p.name]; edit(setDefault(draft.glsl, p.name, was!)); }}>Back to the saved value</button>}
+              <button type="button" onClick={() => { delete values[p.name]; edit(removeControl(draft.glsl, p.name)); }}>Remove</button></div>
+              : <div className="edit soft">Set by people in the app. Here it only tries values out.</div>}
           </div>
         );
       })}
-      <p className="small soft">Declared at the top of the code, like <code>uniform float p_size; // @range(0.5, 2.0) @default(1.0)</code>. Try values here, and Use as default writes one into the code.</p>
+      <p className="small soft">Declared at the top of the code, like <code>uniform float p_size; // @range(0.5, 2.0) @default(1.0)</code>. A value you set here becomes the control's default in the code, which Save keeps and the apps start from.</p>
       <button type="button" onClick={add}>Add a control</button>
     </>
   );

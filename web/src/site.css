@@ -146,6 +146,8 @@ dialog h2 { font-size: 1.3rem; }
 .studio .message { margin: 0 0 8px; min-height: 1.5em; }
 .studio .message:empty { min-height: 0; }
 /* The controls tab: label on the left, value on the right, a full-width slider under them. */
+/* A control whose default changed since the last save. */
+.param.changed { border-left: 3px solid var(--mint); padding-left: 10px; }
 .controls-panel { max-width: 620px; }
 .param { margin-bottom: 18px; }
 .ctl { display: grid; gap: 6px; margin-bottom: 14px; }

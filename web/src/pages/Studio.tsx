@@ -273,7 +273,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         {!(cur.untouched && !cur.revision) && btn('Delete', remove, false, false, true)}
       </PageHead>
       <p className={'small message' + (message[1] ? ' bad' : '')} aria-live="polite">{message[0]}</p>
-      {bench.panel(cur, { history: `/api/drafts/${cur.id}`, changed, said: say })}
+      {bench.panel(cur, { history: `/api/drafts/${cur.id}`, changed, said: say, saved: saved.current ? JSON.parse(saved.current)[1] : null })}
   </>;
 
   return (

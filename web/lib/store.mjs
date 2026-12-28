@@ -275,6 +275,28 @@ export const publishDraft = (person, id, picture) => tx(async client => {
   return publishInto(client, { id, manifest: d.manifest, glsl: d.glsl, picture, owner: person.githubId });
 });
 
+/**
+ * The admin publishes a guest's saved draft, with the guest's name on it, as Approve would for a submission.
+ * Only guests: authors signed in with GitHub submit their own. And only guests who have accepted the terms, which
+ * give the permission to show and offer the effect.
+ */
+export const publishTheirDraft = (githubId, id, picture) => tx(async client => {
+  const { rows: [author] } = await client.query('select terms_at, blocked, coalesce(guest, false) as guest from people where github_id = $1', [githubId]);
+  if (!author) throw new Refused(404, 'That account is gone.');
+  if (!author.guest) throw new Refused(403, 'Only a guest\'s draft can be published from here. Authors who signed in with GitHub submit their own.');
+  if (!author.terms_at) throw new Refused(409, 'They have not accepted the terms yet, so their draft cannot be published. They accept them when they first submit an effect.', 'terms');
+  if (author.blocked) throw new Refused(409, 'That account is blocked.');
+  const { rows: [d] } = await client.query('select manifest, glsl from drafts where owner = $1 and id = $2 for update', [githubId, id]);
+  if (!d) throw new Refused(404, 'This draft was deleted.');
+  if (await builtIn(id) && String(githubId) !== process.env.ADMIN_GITHUB_ID) throw new Refused(409, 'An effect in the app has this name, so this draft cannot be published under it.');
+  const { rows: other } = await client.query('select 1 from versions where id = $1 and owner is distinct from $2 limit 1', [id, githubId]);
+  if (other.length) throw new Refused(409, "Someone else's effect is published under this name, so this draft cannot be published under it.");
+  const result = await publishInto(client, { id, manifest: d.manifest, glsl: d.glsl, picture, owner: githubId });
+  // Anything of theirs waiting or turned down for this effect is settled by publishing it.
+  await client.query(`update submissions set status = 'published' where id = $1 and owner = $2 and status = 'submitted'`, [id, githubId]);
+  return result;
+});
+
 export const unpublish = id => tx(async client => {
   const list = await lockList(client);
   const { rows } = await client.query('update versions set listed = false where id = $1 and listed returning version', [id]);

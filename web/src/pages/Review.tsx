@@ -119,7 +119,7 @@ function Queue({ myId }: { myId: string }) {
   const pickedLive = tab === 'published' ? (published.find(e => e.id === picked) ?? published[0]) : undefined;
   const pickedReport = tab === 'reports' ? (reports.find(r => String(r.number) === picked) ?? reports[0]) : undefined;
   const picture = pickedSub ? thumbOf(live.data!, pickedSub.id) : pickedLive ? '/' + pickedLive.entry.thumb : pickedReport ? thumbOf(live.data!, pickedReport.id) : undefined;
-  const stage = pickedDraft ? <DraftPreview draft={pickedDraft} onEdit={() => setEditing({ draft: pickedDraft })} /> : <>
+  const stage = pickedDraft ? <DraftPreview draft={pickedDraft} onEdit={() => setEditing({ draft: pickedDraft })} onPublished={async text => { say(text); await refresh(); }} /> : <>
     <div className="screen">
       {picture ? <img src={picture} alt="" /> : <div className="empty-screen soft small" style={pickedSub?.manifest.glow ? { backgroundImage: `radial-gradient(circle at 50% 45%, ${glowColor(pickedSub.manifest.glow, .45)}, transparent 70%)` } : undefined}>{pickedSub ? 'A new effect has no picture yet. Open it to play it.' : 'Pick an effect to see it here.'}</div>}
     </div>
@@ -195,8 +195,9 @@ const None = ({ filtered, children }: { filtered: boolean; children: string }) =
   <div className="state"><p className="soft">{filtered ? 'Nothing here matches. Try other words, or anyone as the maker.' : children}</p></div>
 );
 
-function DraftPreview({ draft, onEdit }: { draft: Draft; onEdit: () => void }) {
-  const library = useLibrary();
+function DraftPreview({ draft, onEdit, onPublished }: { draft: Draft; onEdit: () => void; onPublished: (text: string) => Promise<void> }) {
+  const library = useLibrary(), ask = useAsk();
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const host = useRef<HTMLDivElement>(null), player = useRef<Player | null>(null), loop = useRef<Loop | null>(null);
   // Only the effect shows here, as on a charged alert. The Build page keeps the alert's words and both alerts.
   const low = 0, [live, setLive] = useState(1);
@@ -227,6 +228,7 @@ function DraftPreview({ draft, onEdit }: { draft: Draft; onEdit: () => void }) {
       <div className="title"><h2>{draft.manifest.title}</h2></div>
       <p className="soft small">by {draft.username || `account ${draft.github_id}`}{draft.guest && <span className="tag">Guest</span>} · Saved draft</p>
       <p className={'small ' + (message ? 'bad' : 'soft')} aria-live="polite">{message || 'It runs.'}</p>
+      {error && <p className="small bad" aria-live="polite">{error}</p>}
       <div className="controls">
         <Choice label="Where it plays" options={[[1, 'Alarm screen'], [0, 'Over other apps']]} value={live} onPick={setLive} />
         <button type="button" onClick={() => {
@@ -235,6 +237,20 @@ function DraftPreview({ draft, onEdit }: { draft: Draft; onEdit: () => void }) {
           setPlaying(loop.current.playing);
         }}>{playing ? 'Pause' : 'Play'}</button>
         <button type="button" onClick={onEdit}>Edit the code</button>
+        {draft.guest && <button type="button" className="main" disabled={busy || !!message || !player.current} onClick={async () => {
+          const name = draft.username || 'this guest';
+          const yes = await ask(`Publish ${draft.manifest.title}?`, <>
+            <p>It goes public under {name}'s name, on this site and in the app, without them submitting it. They cannot take it down themselves; you can unpublish it later.</p>
+            <p className="soft small">This works only if they accepted the terms when they submitted an effect before.</p>
+          </>, ['yes', 'Publish', true]);
+          if (!yes || !player.current) return;
+          setBusy(true); setError('');
+          try {
+            await api('POST', `/api/admin/drafts/${draft.github_id}/${draft.id}/publish`, { picture: await player.current.picture() });
+            await onPublished(`${draft.manifest.title} is published, with ${name}'s name on it.`);
+          } catch (e) { setError((e as Error).message); }
+          setBusy(false);
+        }}>Publish</button>}
       </div>
     </div>
   </>;

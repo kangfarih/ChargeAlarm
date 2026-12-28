@@ -5,6 +5,10 @@ import { Failed, Loading } from '../components/bits';
 
 // The page shows docs/shader-format.md, the same file the site serves at /guide.md, so the two never differ.
 const REPO = 'https://github.com/kangfarih/ChargeAlarm/blob/main/docs/';
+// The guide names the site by its main address; on the page that becomes the address it is open at, so a preview
+// or another domain links to itself.
+const SITE = 'https://battery-alarm-effects-studio.vercel.app';
+const here = (url: string) => (url.startsWith(SITE + '/') || url === SITE ? location.origin + url.slice(SITE.length) : url);
 
 // Links in the guide are written for the repo (../effects/README.md); on the site they open the file on GitHub.
 const marked = new Marked({
@@ -13,8 +17,8 @@ const marked = new Marked({
     link({ href, tokens }) {
       const text = this.parser.parseInline(tokens);
       if (href.startsWith('#')) return `<a href="${href}">${text}</a>`;
-      const url = /^https?:/.test(href) ? href : new URL(href, REPO).href;
-      return `<a href="${url}" rel="noopener">${text}</a>`;
+      const url = /^https?:/.test(href) ? here(href) : new URL(href, REPO).href;
+      return `<a href="${url}" rel="noopener">${text.split(SITE).join(location.origin)}</a>`;
     },
     // Headings get ids, so a part of the guide can be linked to.
     heading({ tokens, depth }) {
@@ -38,7 +42,7 @@ export default function Guide() {
   });
   return (
     <main id="main" className="text guide">
-      <p className="soft small">For people and for AI agents. The same guide as plain text: <a href="/guide.md">/guide.md</a></p>
+      <p className="soft small">For people and for AI agents. The same guide as plain text: <a href="/guide.md">{location.origin}/guide.md</a></p>
       {guide.isPending ? <Loading>Loading the guide…</Loading>
         : guide.isError ? <Failed error={guide.error} retry={() => guide.refetch()}>The guide could not be loaded.</Failed>
         : <div dangerouslySetInnerHTML={{ __html: guide.data }} />}

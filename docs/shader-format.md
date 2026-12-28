@@ -80,7 +80,7 @@ Shadertoy's inputs work as they do there:
 | `iTime` | `float` | Seconds since the alarm started, already scaled by the Speed control |
 | `iFrame` | `int` | Frames since the start, counted at 60 a second |
 | `iMouse` | `vec4` | A point in pixels from the bottom left. On phones it drifts slowly around the screen; in the Studio it stays in the middle |
-| `iChannel0`, `iChannel1` | `sampler2D` | The effect's textures, picked on the Details tab from `shared/textures` (at most two) |
+| `iChannel0`, `iChannel1` | `sampler2D` | The effect's textures, picked under Screen and textures on the Controls tab, from `shared/textures` (at most two) |
 
 The Studio adds the alarm's own:
 

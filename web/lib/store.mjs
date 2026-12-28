@@ -237,8 +237,12 @@ async function lockList(client) {
 async function saveList(client, seq, retired) {
   if (!process.env.EFFECTS_SIGNING_KEY) throw new Error('EFFECTS_SIGNING_KEY is not set');
   const { rows } = await client.query('select entry, entry2 from versions where listed');
-  const entries = rows.flatMap(r => (r.entry2 ? [r.entry, r.entry2] : [r.entry]));
-  const { text, signature } = signList({ seq, entries, retired }, process.env.EFFECTS_SIGNING_KEY);
+  const cats = await categoryMap(client);
+  // Older apps read one category, so "category" is the first; newer ones read them all.
+  const withCats = e => { const all = cats.of(e.id, e.category); return { ...e, category: all[0], categories: all }; };
+  const entries = rows.flatMap(r => (r.entry2 ? [r.entry, r.entry2] : [r.entry])).map(withCats);
+  const builtInCategories = Object.fromEntries((await builtIns()).map(b => [b.manifest.id, cats.of(b.manifest.id, b.manifest.category)]));
+  const { text, signature } = signList({ seq, entries, retired, categories: cats.order, builtInCategories }, process.env.EFFECTS_SIGNING_KEY);
   await client.query('update list set seq = $1, text = $2, signature = $3, retired = $4', [seq, text, signature, JSON.stringify(retired)]);
 }
 
@@ -265,6 +269,10 @@ export async function publishInto(client, { id, manifest, glsl, picture, owner }
   await client.query('update versions set listed = false where id = $1 and listed', [id]);
   await client.query('insert into versions (id, version, entry, code, picture, manifest, source, listed, owner, published_at, entry2, code2) values ($1,$2,$3,$4,$5,$6,$7,true,$8,now(),$9,$10)',
     [id, version, JSON.stringify(entry), code, image, JSON.stringify(m), glsl, owner, JSON.stringify(entry2), code2]);
+  // A new effect starts in the category its author picked, or Other; one already sorted keeps its categories.
+  await client.query(`insert into effect_categories (id, category)
+    select $1, coalesce((select name from categories where name = $2), 'Other') where not exists (select 1 from effect_categories where id = $1)
+    on conflict do nothing`, [id, m.category]);
   const { [id]: _, ...retired } = list.retired;
   await saveList(client, list.seq + 1, retired);
   return { version, seq: list.seq + 1 };
@@ -384,6 +392,111 @@ export const reject = (number, note) => tx(async client => {
 export const discover = () => query(
   `select v.id, v.version, v.entry, p.username as author, coalesce(p.guest, false) as guest, v.published_at
    from versions v left join people p on p.github_id = v.owner where listed order by v.manifest->>'title'`);
+// ---------------------------------------------------------------- categories
+
+/** The categories in order, and each effect's own, in that order. One with none falls back to its author's pick, or Other. */
+async function categoryMap(client) {
+  const run = client ? (t, v) => client.query(t, v).then(r => r.rows) : query;
+  const order = (await run('select name from categories order by position, name')).map(r => r.name);
+  const of = {};
+  for (const { id, category } of await run('select e.id, e.category from effect_categories e join categories c on c.name = e.category order by c.position, c.name')) (of[id] ||= []).push(category);
+  const fallback = order.includes('Other') ? 'Other' : order[order.length - 1];
+  return { order, of: (id, picked) => of[id] || [order.includes(picked) ? picked : fallback] };
+}
+
+/** The list the app downloads names the categories, so a change shows on phones: sign it again. */
+async function resign(client) {
+  const list = await lockList(client);
+  if (list.seq > 0) await saveList(client, list.seq + 1, list.retired);
+}
+
+const CATEGORY = /^[\p{L}\p{N}][\p{L}\p{N} &'-]{0,23}$/u;
+function categoryName(name) {
+  const n = typeof name === 'string' ? name.trim().replace(/\s+/g, ' ') : '';
+  if (!CATEGORY.test(n)) throw new Refused(400, 'A category name needs 1 to 24 letters, numbers, spaces, &, \' or -.');
+  return n;
+}
+
+/** Everyone sees the categories in order, with how many effects each has. */
+export async function categories() {
+  const cats = await categoryMap();
+  const ids = [...new Set([...(await query('select id, manifest from versions where listed')).map(r => [r.id, r.manifest.category]),
+    ...(await builtIns()).map(b => [b.manifest.id, b.manifest.category])].map(JSON.stringify))].map(JSON.parse);
+  const seen = new Map();
+  for (const [id, picked] of ids) if (!seen.has(id)) seen.set(id, cats.of(id, picked));
+  return cats.order.map(name => ({ name, count: [...seen.values()].filter(c => c.includes(name)).length }));
+}
+
+/** The admin's view: the categories, and every effect people can see with its categories. */
+export async function adminCategories() {
+  const cats = await categoryMap();
+  const published = await query(`select v.id, v.manifest->>'title' as title, v.manifest->>'category' as picked, '/' || (v.entry->>'thumb') as thumb from versions v where v.listed`);
+  const online = new Set(published.map(e => e.id));
+  const effects = [...published.map(e => ({ ...e, built_in: false })),
+    ...(await builtIns()).filter(b => !online.has(b.manifest.id)).map(b => ({ id: b.manifest.id, title: b.manifest.title, picked: b.manifest.category, thumb: `/app/${b.manifest.id}.jpg`, built_in: true }))]
+    .map(({ picked, ...e }) => ({ ...e, categories: cats.of(e.id, picked) }))
+    .sort((a, b) => a.title.localeCompare(b.title));
+  return { categories: cats.order, effects };
+}
+
+export const addCategory = name => tx(async client => {
+  const n = categoryName(name);
+  const { rows } = await client.query('select 1 from categories where lower(name) = lower($1)', [n]);
+  if (rows.length) throw new Refused(409, `There is already a category called ${n}.`);
+  await client.query(`insert into categories (name, position) values ($1, (select coalesce(max(position), 0) + 1 from categories where name <> 'Other'))`, [n]);
+  await client.query(`update categories set position = (select max(position) + 1 from categories) where name = 'Other'`);
+  await resign(client);
+});
+
+export const renameCategory = (from, to) => tx(async client => {
+  const n = categoryName(to);
+  if (from === 'Other') throw new Refused(409, 'Other stays, for effects in no other category.');
+  const { rows: [old] } = await client.query('select name from categories where name = $1 for update', [from]);
+  if (!old) throw new Refused(404, 'That category is gone.');
+  const { rows } = await client.query('select 1 from categories where lower(name) = lower($1) and name <> $2', [n, from]);
+  if (rows.length) throw new Refused(409, `There is already a category called ${n}.`);
+  await client.query('update categories set name = $2 where name = $1', [from, n]);
+  // The authors' picks follow the new name, so drafts and later versions land in it too.
+  for (const table of ['drafts', 'versions', 'builtins', 'submissions'])
+    await client.query(`update ${table} set manifest = jsonb_set(manifest::jsonb, '{category}', to_jsonb($2::text))::json where manifest->>'category' = $1`, [from, n]);
+  await resign(client);
+});
+
+export const moveCategory = (name, by) => tx(async client => {
+  const order = (await client.query(`select name from categories where name <> 'Other' order by position, name for update`)).rows.map(r => r.name);
+  const at = order.indexOf(name), to = at + (by < 0 ? -1 : 1);
+  if (at < 0) throw new Refused(404, 'That category is gone, or it is Other, which stays last.');
+  if (to < 0 || to >= order.length) return;
+  [order[at], order[to]] = [order[to], order[at]];
+  for (const [i, n] of order.entries()) await client.query('update categories set position = $2 where name = $1', [n, i + 1]);
+  await client.query(`update categories set position = $1 where name = 'Other'`, [order.length + 1]);
+  await resign(client);
+});
+
+export const deleteCategory = name => tx(async client => {
+  if (name === 'Other') throw new Refused(409, 'Other stays, for effects in no other category.');
+  const { rowCount } = await client.query('delete from categories where name = $1', [name]);
+  if (!rowCount) throw new Refused(404, 'That category is gone.');
+  // An effect left in no category goes to Other, and so do the authors' picks.
+  await client.query(`insert into effect_categories (id, category) select distinct x.id, 'Other' from
+    (select id from versions where listed union select id from builtins) x where not exists (select 1 from effect_categories e where e.id = x.id) on conflict do nothing`);
+  for (const table of ['drafts', 'versions', 'builtins', 'submissions'])
+    await client.query(`update ${table} set manifest = jsonb_set(manifest::jsonb, '{category}', '"Other"')::json where manifest->>'category' = $1`, [name]);
+  await resign(client);
+});
+
+/** Puts one effect in exactly these categories, in the order the categories are kept. */
+export const setEffectCategories = (id, names) => tx(async client => {
+  if (!Array.isArray(names) || !names.length || names.length > 12 || names.some(n => typeof n !== 'string')) throw new Refused(400, 'Pick at least one category.');
+  const known = (await client.query('select name from categories where name = any($1)', [names])).rows.map(r => r.name);
+  if (known.length !== new Set(names).size) throw new Refused(409, 'One of those categories is gone. Refresh and try again.');
+  const { rows } = await client.query('select 1 from versions where id = $1 and listed union select 1 from builtins where id = $1', [id]);
+  if (!rows.length && !(await builtIn(id))) throw new Refused(404, 'That effect is not published.');
+  await client.query('delete from effect_categories where id = $1', [id]);
+  for (const n of known) await client.query('insert into effect_categories (id, category) values ($1, $2)', [id, n]);
+  await resign(client);
+});
+
 // ---------------------------------------------------------------- searching
 
 const builtInRows = async () => JSON.stringify((await builtIns()).map(e => ({ id: e.manifest.id, title: e.manifest.title, category: e.manifest.category, version: e.manifest.version ?? 1 })));
@@ -400,7 +513,7 @@ export const SORTS = Object.keys(ORDER);
  */
 export async function search({ q = '', category = '', sort = 'popular', limit = 24, offset = 0, id = '' } = {}) {
   if (!SORTS.includes(sort)) throw new Refused(400, `Sort by one of: ${SORTS.join(', ')}.`);
-  if (category && !CATEGORIES.includes(category)) throw new Refused(400, `Pick one of these categories: ${CATEGORIES.join(', ')}.`);
+  if (typeof category !== 'string' || category.length > 24) throw new Refused(400, 'That category does not exist.');
   if (typeof q !== 'string' || q.length > 60 || q.includes('\0') || !q.isWellFormed()) throw new Refused(400, 'The search needs at most 60 characters.');
   if (!Number.isInteger(limit) || limit < 1 || limit > 48 || !Number.isInteger(offset) || offset < 0 || offset > 10_000) throw new Refused(400, 'That page does not exist.');
   const words = q.trim(), like = words ? '%' + words.replace(/[\\%_]/g, c => '\\' + c) + '%' : '';
@@ -412,12 +525,13 @@ export async function search({ q = '', category = '', sort = 'popular', limit = 
      e as (select * from o union all
            select b.id, b.title, b.category, b.version, '/app/' || b.id || '.jpg', null, false, null::timestamptz, true
            from b where not exists (select 1 from o where o.id = b.id)),
-     l as (select id, count(*)::int as n from likes group by id)
-     select e.id, e.title, e.category, e.version, e.thumb, e.author, e.guest, e.published_at, e.built_in, coalesce(l.n, 0) as likes,
+     l as (select id, count(*)::int as n from likes group by id),
+     c as (select x.id, array_agg(x.category order by k.position, k.name) as categories from effect_categories x join categories k on k.name = x.category group by x.id)
+     select e.id, e.title, coalesce(c.categories[1], e.category) as category, coalesce(c.categories, array[e.category]) as categories, e.version, e.thumb, e.author, e.guest, e.published_at, e.built_in, coalesce(l.n, 0) as likes,
        count(*) over ()::int as total
-     from e left join l using (id)
+     from e left join l using (id) left join c using (id)
      where ($2 = '' or e.title ilike $2 or e.author ilike $2 or e.id ilike $2)
-       and ($3 = '' or e.category = $3) and ($6 = '' or e.id = $6)
+       and ($3 = '' or $3 = any(coalesce(c.categories, array[e.category]))) and ($6 = '' or e.id = $6)
      order by ${ORDER[sort]} limit $4 offset $5`,
     [await builtInRows(), like, category, limit, offset, id]);
   const total = rows[0]?.total ?? 0;

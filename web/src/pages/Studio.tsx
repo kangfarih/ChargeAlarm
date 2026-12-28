@@ -2,15 +2,15 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { migrateEffect } from '../../shared/params.mjs';
-import { CATEGORIES, checkManifest, checkOnline, heavyCode, idFromTitle } from '../../shared/rules.mjs';
+import { checkManifest, checkOnline, heavyCode, idFromTitle } from '../../shared/rules.mjs';
 import { Card, Chips, counted, Frame, matches, Menu, PageHead, Tools, useFilters, useTyped } from '../components/Browse';
 import { Failed, Loading } from '../components/bits';
-import { standard, useWorkbench } from '../components/Workbench';
+import { NameField, standard, useWorkbench } from '../components/Workbench';
 import { useAsk } from '../components/Dialog';
 import { api, type BuiltIn, type Library, type Manifest, type Me } from '../lib/api';
 import { light } from '../lib/glow';
 import { pictureOf } from '../lib/thumbs';
-import { signInHref, useLibrary, useMe } from '../lib/queries';
+import { signInHref, useCategories, useLibrary, useMe } from '../lib/queries';
 import { useGuest } from '../lib/useGuest';
 import { useWide } from '../lib/useWide';
 
@@ -90,7 +90,8 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
   const [cur, setCur] = useState<Draft | null>(null);
   const [editing, setEditing] = useState(false);
   const wide = useWide();
-  const [filters, change] = useFilters({ q: '', status: 'all', category: '', sort: 'edited' }, { status: STATUSES.map(([v]) => v), category: ['', ...CATEGORIES], sort: ['edited', 'name'] });
+  const categories = useCategories();
+  const [filters, change] = useFilters({ q: '', status: 'all', category: '', sort: 'edited' }, { status: STATUSES.map(([v]) => v), sort: ['edited', 'name'] });
   const [typed, setTyped] = useTyped(filters.q, v => change({ q: v }), 150);
   const saved = useRef('');
   const [busy, setBusy] = useState(false);
@@ -140,6 +141,16 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
     checkManifest({ ...d.manifest, version: 1 }, d.glsl, library.textureFiles);
     checkOnline(d.manifest, d.glsl);
     if (!dirty() && d.revision) return;
+    // Until the first save, the effect's address follows its name, so a renamed new effect saves under the new name.
+    if (!d.revision && !d.untouched) {
+      const id = idFromTitle(d.manifest.title.trim());
+      if (!id) throw new Error('The name needs at least one letter.');
+      if (id !== d.id) {
+        if (mine.current!.some(x => x !== d && x.id === id)) throw new Error('You already have an effect with that name.');
+        if (!me.admin && library.builtIn.some(e => e.manifest.id === id)) throw new Error('That name is used by an effect in the app. Please pick another.');
+        d.id = id; d.manifest.id = id;
+      }
+    }
     const sent = text(d);
     d.revision = (await api<{ revision: number }>('PUT', '/api/drafts/' + d.id, { manifest: d.manifest, glsl: d.glsl, revision: d.revision })).revision;
     saved.current = sent;
@@ -261,7 +272,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 
   // One frame for both, so the phone and its player stay in place when the editor opens.
   const editor = cur && editing && <>
-      <PageHead back={{ label: 'Build effects', onClick: () => setEditing(false) }} title={cur.manifest.title || cur.id}
+      <PageHead back={{ label: 'Build effects', onClick: () => setEditing(false) }} title={cur.manifest.title || cur.id} field={<NameField key={cur.id} draft={cur} onChange={changed} />}
         lead={<>{state}{dirty() && state !== 'Not saved yet' ? ', with unsaved changes' : ''}
           {waits && cur.published ? `. Version ${cur.published} stays published meanwhile.` : ''}
           {s?.status === 'rejected' && <><br />The admin wrote: {s.note}</>}</>}>
@@ -272,8 +283,8 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         {me.admin && cur.published && btn('Unpublish', unpublish)}
         {!(cur.untouched && !cur.revision) && btn('Delete', remove, false, false, true)}
       </PageHead>
-      <p className={'small message' + (message[1] ? ' bad' : '')} aria-live="polite">{message[0]}</p>
-      {bench.panel(cur, { history: `/api/drafts/${cur.id}`, changed, said: say, saved: saved.current ? JSON.parse(saved.current)[1] : null })}
+      {bench.panel(cur, { history: `/api/drafts/${cur.id}`, changed, said: say, saved: saved.current ? JSON.parse(saved.current)[1] : null,
+        note: <p className={'small message' + (message[1] ? ' bad' : '')} aria-live="polite">{message[0]}</p> })}
   </>;
 
   return (
@@ -285,7 +296,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
       {me.guest && <p className="note small">You are a guest. Your effects are kept for this browser. <a href={signInHref('/studio')}>Sign in with GitHub</a> to keep them anywhere: they come with you.</p>}
       {drafts.length > 0 && <>
         <Tools label="Search your effects" placeholder="Search your effects by name" value={typed} onChange={setTyped}>
-          <Menu label="Category" value={filters.category} options={[['', 'All'], ...CATEGORIES.map(c => [c, c] as const)]} onPick={v => change({ category: v })} />
+          <Menu label="Category" value={filters.category} options={[['', 'All'], ...categories.map(c => [c, c] as const)]} onPick={v => change({ category: v })} />
           <Menu label="Sort" value={filters.sort} options={[['edited', 'Last edited'], ['name', 'A to Z']] as const} onPick={v => change({ sort: v })} />
         </Tools>
         <Chips label="Status" value={filters.status} options={chips} onPick={v => change({ status: v })} />

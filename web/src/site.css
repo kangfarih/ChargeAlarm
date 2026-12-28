@@ -274,3 +274,17 @@ button.small, .button.small { min-height: 36px; padding: 6px 12px; font-size: .8
   .boot img, .spinner, .skeleton > span, .skeleton-text, .screen-wait { animation: none; }
   .card img { transition: none; } .card:hover img { transform: none; }
 }
+/* The Admin page's Categories panel. */
+.ticks { border: 0; margin: 4px 0 12px; padding: 0; display: grid; gap: 6px; }
+.ticks .row { gap: 10px; }
+.info h3 { font-size: 1rem; margin: 18px 0 8px; }
+.rows.cats .entry { padding: 8px 0; gap: 8px; }
+.rows.cats .entry .row button { padding: 6px 10px; min-height: 0; }
+form.row .grow { flex: 1; margin-bottom: 0; }
+form.row { align-items: end; }
+/* The editor's name, in the title's place, and its category under it. */
+.name-field { font: inherit; font-size: 1.2rem; font-weight: 700; box-sizing: border-box; height: 44px; width: min(100%, 520px); padding: 0 14px; border-radius: 12px; }
+.name-field[readonly] { background: transparent; border-color: transparent; padding-left: 0; }
+.category-field { max-width: 320px; }
+.look-head { font-size: 1rem; margin: 24px 0 10px; }
+.bar:has(.name-field) { align-items: flex-start; }

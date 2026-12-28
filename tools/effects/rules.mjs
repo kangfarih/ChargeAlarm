@@ -1,6 +1,7 @@
 // What makes an effect valid. No file access, so the Studio's server and the browser use it too.
 import { resolveControls } from './params.mjs';
 import { hasEntry, shadertoyStyle } from './assemble.mjs';
+/** The categories a new database starts with. The admin changes them on the site's Admin page. */
 export const CATEGORIES = ['Magic', 'Weather', 'Alert', 'Retro', 'Other'];
 export const ID = /^[a-z][a-z0-9]*$/;
 
@@ -34,7 +35,8 @@ export function checkManifest(m, glsl, textureFiles) {
 /** Extra limits for effects that people make online. */
 export function checkOnline(m, glsl) {
   if (typeof m.title !== 'string' || !m.title.trim() || m.title.length > 40) throw new Error('The name needs 1 to 40 characters.');
-  if (!CATEGORIES.includes(m.category)) throw new Error(`Pick one of these categories: ${CATEGORIES.join(', ')}.`);
+  // The admin keeps the categories on the site, so any name of theirs is fine; one that is gone counts as Other.
+  if (typeof m.category !== 'string' || !/^[\p{L}\p{N}][\p{L}\p{N} &'-]{0,23}$/u.test(m.category)) throw new Error('Pick a category.');
   if (resolveControls(m, glsl).params.length > 8) throw new Error('An effect can have at most 8 controls.');
   if (new TextEncoder().encode(glsl).length > 50_000) throw new Error('The shader is too long (50 KB at most).');
 }

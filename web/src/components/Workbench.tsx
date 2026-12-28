@@ -1,11 +1,11 @@
 // The effect editor that the Build page and the Review page share: the phone preview with its settings, and the
-// Code, Controls, Details and History tabs. A page keeps the draft and decides what Save does; this does the rest.
+// name, category, and the Code, Controls and History tabs. A page keeps the draft and decides what Save does; this does the rest.
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { BUILTIN_PARAMS } from '../../shared/assemble.mjs';
 import { addControl, readControls, removeControl, setDefault, TYPES } from '../../shared/params.mjs';
 import { toMainImage } from '../../shared/mainimage.mjs';
-import { CATEGORIES } from '../../shared/rules.mjs';
+import { useCategories } from '../lib/queries';
 import { Chips } from './Browse';
 import { Choice, Face, Failed, Loading } from './bits';
 import { CodeEditor, helpersOf, type CodeError } from './CodeEditor';
@@ -23,7 +23,7 @@ export function standard(id: string, glsl: string) {
 }
 
 // Controls are read from the code; the tab only tries values out and writes defaults back into it.
-const CODE = 0, PARAMS = 1, SETTINGS = 2, HISTORY = 3;
+const CODE = 0, PARAMS = 1, HISTORY = 3;
 
 /**
  * The preview and the tabs, for one draft at a time. [cur] is the draft on the phone, or null. Returns the pieces for
@@ -125,8 +125,10 @@ export function useWorkbench(library: Library, cur: WorkDraft | null) {
    * [said] tells the page what happened when an earlier save was opened. [lockName] keeps the name as it is.
    * [saved] is the code as last saved (null for a draft never saved), so the Controls tab can mark new defaults.
    */
-  const panel = (d: WorkDraft, { history, changed, said, lockName, saved }: { history: string; changed: () => void; said: (text: string) => void; lockName?: boolean; saved?: string | null }) => <>
-    <Chips label="What to edit" value={String(part)} onPick={v => setPart(Number(v))} options={[{ value: String(CODE), text: 'Code' }, { value: String(PARAMS), text: 'Controls' }, { value: String(SETTINGS), text: 'Details' }, { value: String(HISTORY), text: 'History' }]} />
+  const panel = (d: WorkDraft, { history, changed, said, saved, note }: { history: string; changed: () => void; said: (text: string) => void; lockName?: boolean; saved?: string | null; note?: ReactNode }) => <>
+    <CategoryField key={'cat:' + d.id + ':' + opened} draft={d} onChange={changed} />
+    {note}
+    <Chips label="What to edit" value={String(part)} onPick={v => setPart(Number(v))} options={[{ value: String(CODE), text: 'Code' }, { value: String(PARAMS), text: 'Controls' }, { value: String(HISTORY), text: 'History' }]} />
     <pre className={'code out' + (result.ok ? ' soft' : ' bad')} aria-live="polite">{result.text}</pre>
     {part === CODE && <CodeEditor key={d.id + ':' + opened} value={d.glsl} errors={result.errors} helpers={helpers} words={readControls(d.glsl).params.map(p => 'p_' + p.name)}
       onChange={text => { d.glsl = text; clearTimeout(timer.current); timer.current = setTimeout(() => build(), 350); changed(); }} />}
@@ -136,8 +138,8 @@ export function useWorkbench(library: Library, cur: WorkDraft | null) {
         // The value shows at once; the shader takes the new default a moment later, then the tried value can go.
         changed(); clearTimeout(timer.current);
         timer.current = setTimeout(() => { if (player.current) for (const p of readControls(d.glsl).params) delete player.current.values[p.name]; build(d); }, 350);
-      }} /></div>}
-    {part === SETTINGS && <div className="panel"><Settings key={d.id + ':' + opened} draft={d} library={library} lockName={lockName} onChange={rebuild => { if (rebuild) build(); changed(); }} /></div>}
+      }} />
+      <Look key={'look:' + d.id + ':' + opened} draft={d} library={library} onChange={rebuild => { if (rebuild) build(); changed(); }} /></div>}
     {part === HISTORY && <div className="panel"><History key={d.id + ':' + d.revision} draft={d} base={history} onOpen={old => {
       d.manifest = { ...old.manifest, id: d.id, params: [] }; d.glsl = old.glsl;
       setOpened(n => n + 1); build(d); changed(); setPart(CODE);
@@ -148,7 +150,23 @@ export function useWorkbench(library: Library, cur: WorkDraft | null) {
   return { player, build, open, mustRun, tryDetail, result, lostPreview, stage, panel };
 }
 
-function Settings({ draft, library, lockName, onChange }: { draft: WorkDraft; library: Library; lockName?: boolean; onChange: (rebuild: boolean) => void }) {
+/**
+ * The effect's name and category, shown above the tabs. [lockName] keeps the name as it is: on the Admin page the
+ * name stays the author's, because the effect's address is made from it.
+ */
+export function NameField({ draft, lockName, onChange }: { draft: WorkDraft; lockName?: boolean; onChange: () => void }) {
+  return <input className="name-field" aria-label="Name" defaultValue={draft.manifest.title} maxLength={40} readOnly={lockName} placeholder="Name"
+    title={lockName ? 'The name stays the author\u2019s: the effect\u2019s address is made from it.' : undefined}
+    onInput={e => { draft.manifest.title = e.currentTarget.value; onChange(); }} />;
+}
+export function CategoryField({ draft, onChange }: { draft: WorkDraft; onChange: () => void }) {
+  const categories = useCategories(), m = draft.manifest;
+  return <label className="field category-field">Category<select defaultValue={m.category} onChange={e => { m.category = e.target.value; onChange(); }}>
+    {(categories.includes(m.category) ? categories : [...categories, m.category]).map(c => <option key={c}>{c}</option>)}</select></label>;
+}
+
+/** How the effect sits on the screen: the darkened middle and its two textures. Under the controls. */
+function Look({ draft, library, onChange }: { draft: WorkDraft; library: Library; onChange: (rebuild: boolean) => void }) {
   const m = draft.manifest;
   const slots = [0, 1].map(i => m.textures?.[i] ?? { file: '', wrap: 'repeat' });
   const setSlot = (i: number, key: 'file' | 'wrap', value: string) => {
@@ -158,9 +176,7 @@ function Settings({ draft, library, lockName, onChange }: { draft: WorkDraft; li
   };
   return (
     <>
-      <label className="field">Name<input defaultValue={m.title} maxLength={40} readOnly={lockName} onInput={e => { m.title = e.currentTarget.value; onChange(false); }} /></label>
-      {lockName && <p className="soft small">The name stays the author's: the effect's address is made from it.</p>}
-      <label className="field">Category<select defaultValue={m.category} onChange={e => { m.category = e.target.value; onChange(false); }}>{CATEGORIES.map(c => <option key={c}>{c}</option>)}</select></label>
+      <h3 className="look-head">Screen and textures</h3>
       <label className="row"><input type="checkbox" defaultChecked={!!m.dimCenter} onChange={e => { m.dimCenter = e.target.checked; onChange(false); }} />Darken the middle, so the text is easy to read</label>
       <p />
       {slots.map((t, i) => (

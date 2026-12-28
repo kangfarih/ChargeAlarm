@@ -42,7 +42,7 @@ function Header() {
         <NavLink to="/" end>Discover</NavLink>
         <NavLink to="/studio">Build</NavLink>
         <NavLink to="/guide">Guide</NavLink>
-        {me.data?.admin && <NavLink to="/admin">Review</NavLink>}
+        {me.data?.admin && <NavLink to="/admin">Admin</NavLink>}
       </nav>
       <div className="account">
         {me.isPending ? <span className="skeleton-text" aria-hidden="true" />

@@ -103,3 +103,27 @@ create table if not exists likes (
   created_at timestamptz not null default now(),
   primary key (id, device)
 );
+-- Categories the admin keeps on the Admin page. An effect can be in several; the app shows the first for older phones.
+create table if not exists categories (
+  name     text primary key,
+  position int not null default 0
+);
+-- The first time only, so a category the admin deleted does not come back.
+insert into categories (name, position)
+  select name, position from (values ('Magic', 1), ('Weather', 2), ('Alert', 3), ('Retro', 4), ('Other', 5)) as v(name, position)
+  where not exists (select 1 from categories);
+insert into categories (name, position) values ('Other', 1000) on conflict do nothing;
+create table if not exists effect_categories (
+  id       text not null,
+  category text not null references categories (name) on update cascade on delete cascade,
+  primary key (id, category)
+);
+-- Effects with no category yet start in the one their author picked, or Other.
+insert into effect_categories (id, category)
+  select distinct on (v.id) v.id, coalesce(c.name, 'Other') from versions v left join categories c on c.name = v.manifest->>'category'
+  where v.listed and not exists (select 1 from effect_categories e where e.id = v.id) order by v.id, v.version desc
+  on conflict do nothing;
+insert into effect_categories (id, category)
+  select b.id, coalesce(c.name, 'Other') from builtins b left join categories c on c.name = b.manifest->>'category'
+  where not exists (select 1 from effect_categories e where e.id = b.id)
+  on conflict do nothing;

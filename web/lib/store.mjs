@@ -332,12 +332,11 @@ export const submit = (person, id) => tx(async client => {
 
 /**
  * The admin sends someone's saved draft into review for them, as if they pressed Submit, so it waits on Review
- * for approval. Only for authors who have accepted the terms, which give the permission to show and offer it.
+ * for approval. Unlike Submit, it does not need the author to have accepted the terms: the admin decides that.
  */
 export const submitTheirDraft = (githubId, id) => tx(async client => {
-  const { rows: [author] } = await client.query('select terms_at, blocked from people where github_id = $1 for update', [githubId]);
+  const { rows: [author] } = await client.query('select blocked from people where github_id = $1 for update', [githubId]);
   if (!author) throw new Refused(404, 'That account is gone.');
-  if (!author.terms_at) throw new Refused(409, 'They have not accepted the terms yet, so their draft cannot be sent to review. They accept them when they first submit an effect.', 'terms');
   if (author.blocked) throw new Refused(409, 'That account is blocked.');
   const { rows: [d] } = await client.query('select manifest, glsl from drafts where owner = $1 and id = $2 for update', [githubId, id]);
   if (!d) throw new Refused(404, 'This draft was deleted.');

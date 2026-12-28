@@ -73,6 +73,8 @@ the change have to be published again.
 
 ## Writing an effect
 
+The full guide, with every input, control and limit and a worked example, is [docs/shader-format.md](../docs/shader-format.md).
+
 An effect is one function, `vec4 <id>() { ... }`, in GLSL ES 3.00. It returns premultiplied colour. Use `paint(colour, alpha)`
 when drawing over other apps and `liveOut(colour, cover)` when bending the picture behind it (`uLive > 0.5`).
 

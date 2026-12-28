@@ -117,7 +117,8 @@ main.frame { max-width: 1500px; }
 .likes { font-weight: 400; color: var(--soft); white-space: nowrap; } .heart { color: var(--heart); }
 @media (min-width: 900px) {
   main.frame { display: grid; grid-template-columns: clamp(270px, 25vw, 340px) minmax(0, 1fr); gap: clamp(32px, 5vw, 80px); align-items: start; }
-  main.frame > .stage { position: sticky; top: 96px; }
+  /* The panel stays in view, and scrolls on its own when it is taller than the window. */
+  main.frame > .stage { position: sticky; top: 96px; max-height: calc(100vh - 112px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding-bottom: 16px; }
   main.frame > .stage > .screen { height: min(calc(100vh - 335px), 720px); min-height: 380px; margin: 0 auto; }
   .filters { margin: 0; padding: 4px; }
 }

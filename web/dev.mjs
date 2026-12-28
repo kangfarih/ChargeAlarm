@@ -3,6 +3,8 @@
 // so a change to them shows at once.
 //   cd web && npm run dev                                      uses .env.production.local, including the production database
 //   http://127.0.0.1:5180/dev/sign-in?as=1&next=/admin               1 is the admin, any other number is someone else
+// With the production database, the admin is your real account (ADMIN_GITHUB_ID from .env.production.local), so
+// what you make here is yours on the site too. A local database gets a stand-in admin, number 1.
 //   node web/dev.mjs --built     serves what node web/build.mjs packed, with the site's real headers, the way Vercel does
 import fs from 'node:fs';
 import http from 'node:http';
@@ -14,13 +16,22 @@ import { PICTURES, TEXTURES, writeLibrary } from './library.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url)), PORT = 5180;
 process.env.SITE_URL = `http://127.0.0.1:${PORT}`;
 process.env.SESSION_SECRET = 'only-for-this-computer-0123456789-abcdef';
-process.env.ADMIN_GITHUB_ID = '1';
+const ADMIN = /^\d+$/.test(process.env.ADMIN_GITHUB_ID || '') ? process.env.ADMIN_GITHUB_ID : '1';
+process.env.ADMIN_GITHUB_ID = ADMIN;
 delete process.env.VERCEL;
 process.env.VERCEL_ENV = 'development';
 writeLibrary(path.join(HERE, 'generated/library.json'));
 const { handle } = await import('./lib/routes.mjs');
 const { useStandIn } = await import('./lib/integrity.mjs');
 const { remember, sessionCookie } = await import('./lib/auth.mjs');
+const { query } = await import('./lib/db.mjs');
+// The admin keeps the name the site already knows; anyone else is a stand-in, person2, person3 and so on.
+async function signIn(as) {
+  const id = as === 1 ? ADMIN : String(as);
+  const [known] = await query('select username from people where github_id = $1', [id]);
+  if (!known) await remember(id, id === ADMIN ? 'admin' : `person${as}`);
+  return id;
+}
 
 // A debug build of the app cannot get a real proof from Google, so it sends "stand-in:<hash>". Only this computer accepts that.
 useStandIn(async token => token.startsWith('stand-in:') ? {
@@ -52,14 +63,12 @@ const vite = BUILT ? null : await createServer({ configFile: path.join(HERE, 'vi
 http.createServer(async (req, res) => {
   const url = new URL(req.url, process.env.SITE_URL);
   if (url.pathname === '/dev/sign-in') {
-    const id = Number(url.searchParams.get('as'));
-    await remember(id, id === 1 ? 'admin' : `person${id}`);
+    const id = await signIn(Number(url.searchParams.get('as')) || 1);
     res.writeHead(302, { 'Set-Cookie': sessionCookie(id), Location: url.searchParams.get('next') || '/studio' });
     return res.end();
   }
   if (!(req.headers.cookie || '').split(/;\s*/).some(c => c.startsWith('session='))) {
-    await remember(1, 'admin');
-    res.setHeader('Set-Cookie', sessionCookie(1));
+    res.setHeader('Set-Cookie', sessionCookie(await signIn(1)));
   }
   const found = file(url.pathname);
   if (found && fs.existsSync(found)) {

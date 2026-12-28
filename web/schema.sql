@@ -1,3 +1,4 @@
+-- 2026-12-29: the database step also moves work made with the local stand-in admin to the real admin.
 -- Safe to run again: it only adds what is missing.
 create table if not exists people (
   github_id bigint primary key,

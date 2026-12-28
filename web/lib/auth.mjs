@@ -76,6 +76,16 @@ export async function adopt(guestId, githubId) {
   await tx(async client => {
     const { rows: [g] } = await client.query('select blocked from people where github_id = $1 and guest for update', [guestId]);
     if (!g || g.blocked) return;
+    await moveWork(client, guestId, githubId);
+  });
+}
+
+/**
+ * Moves one account's drafts, submissions, published effects and reports to another, inside the caller's
+ * transaction. A draft whose name the other account already uses stays where it is. The first account goes
+ * once nothing of its own is left.
+ */
+export async function moveWork(client, guestId, githubId) {
     const both = [guestId, githubId];
     // The earlier saves go with the drafts that move, below.
     if ((await client.query(`select to_regclass('draft_history') is not null as ok`)).rows[0].ok)
@@ -89,7 +99,7 @@ export async function adopt(guestId, githubId) {
     const { rows: [{ left }] } = await client.query(
       `select (select count(*) from drafts where owner = $1) + (select count(*) from submissions where owner = $1) + (select count(*) from reports where reporter = $1) as left`, [guestId]);
     if (Number(left) === 0) await client.query('delete from people where github_id = $1', [guestId]);
-  });
+    return Number(left);
 }
 
 export function start(request) {

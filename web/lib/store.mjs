@@ -330,6 +330,26 @@ export const submit = (person, id) => tx(async client => {
   return rows[0];
 });
 
+/**
+ * The admin sends someone's saved draft into review for them, as if they pressed Submit, so it waits on Review
+ * for approval. Only for authors who have accepted the terms, which give the permission to show and offer it.
+ */
+export const submitTheirDraft = (githubId, id) => tx(async client => {
+  const { rows: [author] } = await client.query('select terms_at, blocked from people where github_id = $1 for update', [githubId]);
+  if (!author) throw new Refused(404, 'That account is gone.');
+  if (!author.terms_at) throw new Refused(409, 'They have not accepted the terms yet, so their draft cannot be sent to review. They accept them when they first submit an effect.', 'terms');
+  if (author.blocked) throw new Refused(409, 'That account is blocked.');
+  const { rows: [d] } = await client.query('select manifest, glsl from drafts where owner = $1 and id = $2 for update', [githubId, id]);
+  if (!d) throw new Refused(404, 'This draft was deleted.');
+  const m = clean(id, d.manifest, d.glsl);
+  await mustCompile(m, d.glsl);
+  const { rows: waiting } = await client.query(`select 1 from submissions where id = $1 and owner = $2 and status = 'submitted'`, [id, githubId]);
+  if (waiting.length) throw new Refused(409, 'This effect is already waiting for review.');
+  await client.query(`delete from submissions where id = $1 and owner = $2 and status = 'rejected'`, [id, githubId]);
+  const { rows } = await client.query('insert into submissions (id, owner, manifest, glsl) values ($1, $2, $3, $4) returning number', [id, githubId, JSON.stringify(m), d.glsl]);
+  return rows[0];
+});
+
 export async function withdraw(person, number) {
   const rows = await query(`delete from submissions where number = $1 and owner = $2 and status = 'submitted' returning number`, [number, person.githubId]);
   if (!rows.length) throw new Refused(409, 'That submission is no longer waiting.');

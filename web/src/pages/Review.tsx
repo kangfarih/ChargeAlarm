@@ -119,7 +119,7 @@ function Queue({ myId }: { myId: string }) {
   const pickedLive = tab === 'published' ? (published.find(e => e.id === picked) ?? published[0]) : undefined;
   const pickedReport = tab === 'reports' ? (reports.find(r => String(r.number) === picked) ?? reports[0]) : undefined;
   const picture = pickedSub ? thumbOf(live.data!, pickedSub.id) : pickedLive ? '/' + pickedLive.entry.thumb : pickedReport ? thumbOf(live.data!, pickedReport.id) : undefined;
-  const stage = pickedDraft ? <DraftPreview draft={pickedDraft} onEdit={() => setEditing({ draft: pickedDraft })} onPublished={async text => { say(text); await refresh(); }} /> : <>
+  const stage = pickedDraft ? <DraftPreview draft={pickedDraft} mine={pickedDraft.github_id === myId} onEdit={() => setEditing({ draft: pickedDraft })} onPublished={async text => { say(text); await refresh(); }} /> : <>
     <div className="screen">
       {picture ? <img src={picture} alt="" /> : <div className="empty-screen soft small" style={pickedSub?.manifest.glow ? { backgroundImage: `radial-gradient(circle at 50% 45%, ${glowColor(pickedSub.manifest.glow, .45)}, transparent 70%)` } : undefined}>{pickedSub ? 'A new effect has no picture yet. Open it to play it.' : 'Pick an effect to see it here.'}</div>}
     </div>
@@ -195,7 +195,7 @@ const None = ({ filtered, children }: { filtered: boolean; children: string }) =
   <div className="state"><p className="soft">{filtered ? 'Nothing here matches. Try other words, or anyone as the maker.' : children}</p></div>
 );
 
-function DraftPreview({ draft, onEdit, onPublished }: { draft: Draft; onEdit: () => void; onPublished: (text: string) => Promise<void> }) {
+function DraftPreview({ draft, mine, onEdit, onPublished }: { draft: Draft; mine: boolean; onEdit: () => void; onPublished: (text: string) => Promise<void> }) {
   const library = useLibrary(), ask = useAsk();
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const host = useRef<HTMLDivElement>(null), player = useRef<Player | null>(null), loop = useRef<Loop | null>(null);
@@ -229,6 +229,7 @@ function DraftPreview({ draft, onEdit, onPublished }: { draft: Draft; onEdit: ()
       <p className="soft small">by {draft.username || `account ${draft.github_id}`}{draft.guest && <span className="tag">Guest</span>} · Saved draft</p>
       <p className={'small ' + (message ? 'bad' : 'soft')} aria-live="polite">{message || 'It runs.'}</p>
       {error && <p className="small bad" aria-live="polite">{error}</p>}
+      {!mine && <p className="small soft">Send to review puts it in the Waiting tab for you to approve, as if {draft.username || 'they'} pressed Submit.</p>}
       <div className="controls">
         <Choice label="Where it plays" options={[[1, 'Alarm screen'], [0, 'Over other apps']]} value={live} onPick={setLive} />
         <button type="button" onClick={() => {
@@ -237,17 +238,35 @@ function DraftPreview({ draft, onEdit, onPublished }: { draft: Draft; onEdit: ()
           setPlaying(loop.current.playing);
         }}>{playing ? 'Pause' : 'Play'}</button>
         <button type="button" onClick={onEdit}>Edit the code</button>
-        {draft.guest && <button type="button" className="main" disabled={busy || !!message || !player.current} onClick={async () => {
-          const name = draft.username || 'this guest';
-          const yes = await ask(`Publish ${draft.manifest.title}?`, <>
-            <p>It goes public under {name}'s name, on this site and in the app, without them submitting it. They cannot take it down themselves; you can unpublish it later.</p>
+        {!mine && <button type="button" disabled={busy || !!message} onClick={async () => {
+          const name = draft.username || 'this author';
+          const yes = await ask(`Send ${draft.manifest.title} to review?`, <>
+            <p>It moves to the Waiting tab as {name}'s submission, where you can approve or reject it. They see it as waiting for review.</p>
             <p className="soft small">This works only if they accepted the terms when they submitted an effect before.</p>
-          </>, ['yes', 'Publish', true]);
+          </>, ['yes', 'Send to review', false]);
+          if (!yes) return;
+          setBusy(true); setError('');
+          try {
+            await api('POST', `/api/admin/drafts/${draft.github_id}/${draft.id}/submit`, {});
+            await onPublished(`${draft.manifest.title} is waiting for review, as ${name}'s submission.`);
+          } catch (e) { setError((e as Error).message); }
+          setBusy(false);
+        }}>Send to review</button>}
+        {(draft.guest || mine) && <button type="button" className="main" disabled={busy || !!message || !player.current} onClick={async () => {
+          const name = draft.username || 'this guest';
+          const yes = await ask(`Publish ${draft.manifest.title}?`, mine
+            ? <p>It goes public under your name, on this site and in the app.</p>
+            : <>
+              <p>It goes public under {name}'s name, on this site and in the app, without them submitting it. They cannot take it down themselves; you can unpublish it later.</p>
+              <p className="soft small">This works only if they accepted the terms when they submitted an effect before.</p>
+            </>, ['yes', 'Publish', true]);
           if (!yes || !player.current) return;
           setBusy(true); setError('');
           try {
-            await api('POST', `/api/admin/drafts/${draft.github_id}/${draft.id}/publish`, { picture: await player.current.picture() });
-            await onPublished(`${draft.manifest.title} is published, with ${name}'s name on it.`);
+            const picture = await player.current.picture();
+            if (mine) await api('POST', '/api/admin/publish', { id: draft.id, picture });
+            else await api('POST', `/api/admin/drafts/${draft.github_id}/${draft.id}/publish`, { picture });
+            await onPublished(mine ? `${draft.manifest.title} is published.` : `${draft.manifest.title} is published, with ${name}'s name on it.`);
           } catch (e) { setError((e as Error).message); }
           setBusy(false);
         }}>Publish</button>}

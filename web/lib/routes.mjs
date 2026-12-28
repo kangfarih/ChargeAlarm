@@ -88,6 +88,7 @@ route('GET', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}`, 'admin', async ({ para
 route('GET', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}/history`, 'admin', async ({ params: [githubId, id] }) => json(await store.history({ githubId }, id)));
 route('GET', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}/history/${NUMBER}`, 'admin', async ({ params: [githubId, id, n] }) => json(await store.savedVersion({ githubId }, id, Number(n))));
 // The admin publishes a guest's saved draft, credited to the guest.
+route('POST', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}/submit`, 'admin', async ({ params: [githubId, id] }) => json(await store.submitTheirDraft(githubId, id)));
 route('POST', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}/publish`, 'admin', ({ params: [githubId, id], body }) => publicly(store.publishTheirDraft(githubId, id, body.picture)));
 route('PUT', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}`, 'admin', async ({ person, params: [githubId, id], body }) => json(await store.saveAdminDraft(person, githubId, id, body)));
 // The admin revises an effect waiting for review: it stays waiting, with the new code.

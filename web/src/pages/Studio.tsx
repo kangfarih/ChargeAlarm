@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { migrateEffect } from '../../shared/params.mjs';
-import { CATEGORIES, checkManifest, checkOnline, heavyCode, idFromTitle } from '../../shared/rules.mjs';
+import { checkManifest, checkOnline, heavyCode, idFromTitle } from '../../shared/rules.mjs';
 import { Card, Chips, counted, Frame, matches, Menu, PageHead, Tools, useFilters, useTyped } from '../components/Browse';
 import { Failed, Loading } from '../components/bits';
 import { standard, useWorkbench } from '../components/Workbench';
@@ -10,7 +10,7 @@ import { useAsk } from '../components/Dialog';
 import { api, type BuiltIn, type Library, type Manifest, type Me } from '../lib/api';
 import { light } from '../lib/glow';
 import { pictureOf } from '../lib/thumbs';
-import { signInHref, useLibrary, useMe } from '../lib/queries';
+import { signInHref, useCategories, useLibrary, useMe } from '../lib/queries';
 import { useGuest } from '../lib/useGuest';
 import { useWide } from '../lib/useWide';
 
@@ -90,7 +90,8 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
   const [cur, setCur] = useState<Draft | null>(null);
   const [editing, setEditing] = useState(false);
   const wide = useWide();
-  const [filters, change] = useFilters({ q: '', status: 'all', category: '', sort: 'edited' }, { status: STATUSES.map(([v]) => v), category: ['', ...CATEGORIES], sort: ['edited', 'name'] });
+  const categories = useCategories();
+  const [filters, change] = useFilters({ q: '', status: 'all', category: '', sort: 'edited' }, { status: STATUSES.map(([v]) => v), sort: ['edited', 'name'] });
   const [typed, setTyped] = useTyped(filters.q, v => change({ q: v }), 150);
   const saved = useRef('');
   const [busy, setBusy] = useState(false);
@@ -285,7 +286,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
       {me.guest && <p className="note small">You are a guest. Your effects are kept for this browser. <a href={signInHref('/studio')}>Sign in with GitHub</a> to keep them anywhere: they come with you.</p>}
       {drafts.length > 0 && <>
         <Tools label="Search your effects" placeholder="Search your effects by name" value={typed} onChange={setTyped}>
-          <Menu label="Category" value={filters.category} options={[['', 'All'], ...CATEGORIES.map(c => [c, c] as const)]} onPick={v => change({ category: v })} />
+          <Menu label="Category" value={filters.category} options={[['', 'All'], ...categories.map(c => [c, c] as const)]} onPick={v => change({ category: v })} />
           <Menu label="Sort" value={filters.sort} options={[['edited', 'Last edited'], ['name', 'A to Z']] as const} onPick={v => change({ sort: v })} />
         </Tools>
         <Chips label="Status" value={filters.status} options={chips} onPick={v => change({ status: v })} />

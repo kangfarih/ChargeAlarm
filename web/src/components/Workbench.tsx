@@ -5,7 +5,7 @@ import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from
 import { BUILTIN_PARAMS } from '../../shared/assemble.mjs';
 import { addControl, readControls, removeControl, setDefault, TYPES } from '../../shared/params.mjs';
 import { toMainImage } from '../../shared/mainimage.mjs';
-import { CATEGORIES } from '../../shared/rules.mjs';
+import { useCategories } from '../lib/queries';
 import { Chips } from './Browse';
 import { Choice, Face, Failed, Loading } from './bits';
 import { CodeEditor, helpersOf, type CodeError } from './CodeEditor';
@@ -150,6 +150,7 @@ export function useWorkbench(library: Library, cur: WorkDraft | null) {
 
 function Settings({ draft, library, lockName, onChange }: { draft: WorkDraft; library: Library; lockName?: boolean; onChange: (rebuild: boolean) => void }) {
   const m = draft.manifest;
+  const categories = useCategories();
   const slots = [0, 1].map(i => m.textures?.[i] ?? { file: '', wrap: 'repeat' });
   const setSlot = (i: number, key: 'file' | 'wrap', value: string) => {
     const next = slots.map((x, j) => (j === i ? { ...x, [key]: value } : x));
@@ -160,7 +161,7 @@ function Settings({ draft, library, lockName, onChange }: { draft: WorkDraft; li
     <>
       <label className="field">Name<input defaultValue={m.title} maxLength={40} readOnly={lockName} onInput={e => { m.title = e.currentTarget.value; onChange(false); }} /></label>
       {lockName && <p className="soft small">The name stays the author's: the effect's address is made from it.</p>}
-      <label className="field">Category<select defaultValue={m.category} onChange={e => { m.category = e.target.value; onChange(false); }}>{CATEGORIES.map(c => <option key={c}>{c}</option>)}</select></label>
+      <label className="field">Category<select defaultValue={m.category} onChange={e => { m.category = e.target.value; onChange(false); }}>{(categories.includes(m.category) ? categories : [...categories, m.category]).map(c => <option key={c}>{c}</option>)}</select></label>
       <label className="row"><input type="checkbox" defaultChecked={!!m.dimCenter} onChange={e => { m.dimCenter = e.target.checked; onChange(false); }} />Darken the middle, so the text is easy to read</label>
       <p />
       {slots.map((t, i) => (

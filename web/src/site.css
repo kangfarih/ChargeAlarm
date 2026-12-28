@@ -274,3 +274,11 @@ button.small, .button.small { min-height: 36px; padding: 6px 12px; font-size: .8
   .boot img, .spinner, .skeleton > span, .skeleton-text, .screen-wait { animation: none; }
   .card img { transition: none; } .card:hover img { transform: none; }
 }
+/* The Admin page's Categories panel. */
+.ticks { border: 0; margin: 4px 0 12px; padding: 0; display: grid; gap: 6px; }
+.ticks .row { gap: 10px; }
+.info h3 { font-size: 1rem; margin: 18px 0 8px; }
+.rows.cats .entry { padding: 8px 0; gap: 8px; }
+.rows.cats .entry .row button { padding: 6px 10px; min-height: 0; }
+form.row .grow { flex: 1; margin-bottom: 0; }
+form.row { align-items: end; }

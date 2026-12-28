@@ -43,6 +43,7 @@ route('GET', `/api/builtins/${NAME}\\.jpg`, 'anyone', async ({ params: [id] }) =
 route('GET', `/thumb/${NAME}-${NUMBER}\\.jpg`, 'anyone', async ({ params: [id, v] }) => download(await store.file('picture', id, v), 'image/jpeg', FILE));
 
 route('GET', '/api/discover', 'anyone', async () => json(await store.discover(), 200, CACHED));
+route('GET', '/api/categories', 'anyone', async () => json(await store.categories(), 200, { ...BRIEFLY, 'Vercel-Cache-Tag': 'published' }));
 // Searching and paging. A minute late is fine; publishing empties it at once.
 const LISTED = { ...BRIEFLY, 'Vercel-Cache-Tag': 'published' };
 const whole = (value, otherwise) => (value === null || value === '' ? otherwise : /^[0-9]{1,6}$/.test(value) ? Number(value) : NaN);
@@ -97,6 +98,12 @@ route('POST', `/api/admin/submissions/${NUMBER}/approve`, 'admin', ({ params: [n
 route('POST', `/api/admin/submissions/${NUMBER}/reject`, 'admin', ({ params: [n], body }) => done(store.reject(n, text(body.note, 1000, 'The note'))));
 route('POST', '/api/admin/publish', 'admin', ({ person, body }) => publicly(store.publishDraft(person, text(body.id, 40, 'The effect'), body.picture)));
 route('POST', '/api/admin/unpublish', 'admin', ({ body }) => publicly(store.unpublish(text(body.id, 40, 'The effect'))));
+route('GET', '/api/admin/categories', 'admin', async () => json(await store.adminCategories()));
+route('POST', '/api/admin/categories', 'admin', ({ body }) => publicly(store.addCategory(body.name)));
+route('POST', '/api/admin/categories/rename', 'admin', ({ body }) => publicly(store.renameCategory(text(body.from, 24, 'The category'), body.to)));
+route('POST', '/api/admin/categories/move', 'admin', ({ body }) => publicly(store.moveCategory(text(body.name, 24, 'The category'), Number(body.by))));
+route('POST', '/api/admin/categories/delete', 'admin', ({ body }) => publicly(store.deleteCategory(text(body.name, 24, 'The category'))));
+route('PUT', `/api/admin/effects/${NAME}/categories`, 'admin', ({ params: [id], body }) => publicly(store.setEffectCategories(id, body.categories)));
 route('GET', '/api/admin/reports', 'admin', async () => json(await store.reports()));
 route('POST', `/api/admin/reports/${NUMBER}/close`, 'admin', ({ params: [n] }) => done(store.closeReport(n)));
 route('GET', '/api/admin/people', 'admin', async () => json(await store.blockedPeople()));

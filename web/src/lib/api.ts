@@ -30,7 +30,7 @@ export const passing = (e: unknown) => e instanceof ApiError && (e.status === 0 
 export interface Me { githubId: string; username: string; blocked: boolean; terms: boolean; guest: boolean; admin: boolean }
 
 export interface Listed {
-  id: string; title: string; category: string; version: number; thumb: string;
+  id: string; title: string; category: string; categories: string[]; version: number; thumb: string;
   author: string | null; guest: boolean; published_at: string | null; built_in: boolean; likes: number;
 }
 export interface Page { items: Listed[]; total: number; next: number | null }

@@ -1,5 +1,6 @@
 import { QueryClient, queryOptions, useQuery } from '@tanstack/react-query';
 import { api, passing, type Library, type Me } from './api';
+import { CATEGORIES } from '../../shared/rules.mjs';
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -18,6 +19,13 @@ export const useMe = () => useQuery(meQuery);
 /** The shared shader code and the app's own effects. It only changes with a deploy. */
 export const libraryQuery = queryOptions({ queryKey: ['library'], queryFn: () => api<Library>('GET', '/library.json'), staleTime: Infinity, gcTime: Infinity });
 export const useLibrary = () => useQuery(libraryQuery);
+
+/** The categories the admin keeps, in order. Until they arrive, the ones a new site starts with. */
+export const categoriesQuery = queryOptions({ queryKey: ['categories'], queryFn: () => api<{ name: string; count: number }[]>('GET', '/api/categories'), staleTime: 60_000 });
+export function useCategories(): string[] {
+  const { data } = useQuery(categoriesQuery);
+  return data ? data.map(c => c.name) : [...CATEGORIES];
+}
 
 /** GitHub sends people back to one of the pages the server knows; any other page comes back to Discover. */
 export const signInHref = (next: string) => '/api/auth/start?next=' + encodeURIComponent(['/', '/studio', '/admin'].includes(next) ? next : '/');

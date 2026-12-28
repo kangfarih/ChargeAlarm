@@ -229,7 +229,7 @@ function DraftPreview({ draft, mine, onEdit, onPublished }: { draft: Draft; mine
       <p className="soft small">by {draft.username || `account ${draft.github_id}`}{draft.guest && <span className="tag">Guest</span>} · Saved draft</p>
       <p className={'small ' + (message ? 'bad' : 'soft')} aria-live="polite">{message || 'It runs.'}</p>
       {error && <p className="small bad" aria-live="polite">{error}</p>}
-      {!draft.guest && !mine && <p className="small soft">Only its author can publish this one: they send it in with Submit on the Build page, and it then waits here for your review.</p>}
+      {!mine && <p className="small soft">Send to review puts it in the Waiting tab for you to approve, as if {draft.username || 'they'} pressed Submit.</p>}
       <div className="controls">
         <Choice label="Where it plays" options={[[1, 'Alarm screen'], [0, 'Over other apps']]} value={live} onPick={setLive} />
         <button type="button" onClick={() => {
@@ -238,6 +238,20 @@ function DraftPreview({ draft, mine, onEdit, onPublished }: { draft: Draft; mine
           setPlaying(loop.current.playing);
         }}>{playing ? 'Pause' : 'Play'}</button>
         <button type="button" onClick={onEdit}>Edit the code</button>
+        {!mine && <button type="button" disabled={busy || !!message} onClick={async () => {
+          const name = draft.username || 'this author';
+          const yes = await ask(`Send ${draft.manifest.title} to review?`, <>
+            <p>It moves to the Waiting tab as {name}'s submission, where you can approve or reject it. They see it as waiting for review.</p>
+            <p className="soft small">This works only if they accepted the terms when they submitted an effect before.</p>
+          </>, ['yes', 'Send to review', false]);
+          if (!yes) return;
+          setBusy(true); setError('');
+          try {
+            await api('POST', `/api/admin/drafts/${draft.github_id}/${draft.id}/submit`, {});
+            await onPublished(`${draft.manifest.title} is waiting for review, as ${name}'s submission.`);
+          } catch (e) { setError((e as Error).message); }
+          setBusy(false);
+        }}>Send to review</button>}
         {(draft.guest || mine) && <button type="button" className="main" disabled={busy || !!message || !player.current} onClick={async () => {
           const name = draft.username || 'this guest';
           const yes = await ask(`Publish ${draft.manifest.title}?`, mine

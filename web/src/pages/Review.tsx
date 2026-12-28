@@ -380,7 +380,7 @@ function AdminEditor({ title, lead, draft, history, back, onSave, onClose }: {
   useEffect(() => { scrollTo({ top: 0 }); }, []);
   if (library.isPending) return <main><Loading>Opening the editor…</Loading></main>;
   if (library.isError) return <main><Failed error={library.error} retry={() => library.refetch()}>The editor could not open.</Failed></main>;
-  return <AdminBench library={library.data} work={work} title={title} lead={lead} history={history} back={back} busy={busy} note={note} dirty={dirty()}
+  return <AdminBench library={library.data} work={work} title={title} lead={lead} history={history} back={back} busy={busy} note={note} dirty={dirty()} saved={JSON.parse(saved.current)[1]}
     changed={render} said={t => setNote([t, false])}
     save={async () => {
       setBusy(true);
@@ -391,8 +391,8 @@ function AdminEditor({ title, lead, draft, history, back, onSave, onClose }: {
 }
 
 /** The editor itself, once the shared shader code is loaded. */
-function AdminBench({ library, work, title, lead, history, back, busy, note, dirty, changed, said, save, leave }: {
-  library: Library; work: WorkDraft; title: string; lead: ReactNode; history: string; back: string; busy: boolean; note: [string, boolean]; dirty: boolean;
+function AdminBench({ library, work, title, lead, history, back, busy, note, dirty, saved, changed, said, save, leave }: {
+  library: Library; work: WorkDraft; title: string; lead: ReactNode; history: string; back: string; busy: boolean; note: [string, boolean]; dirty: boolean; saved: string;
   changed: () => void; said: (t: string) => void; save: () => void; leave: () => void;
 }) {
   const bench = useWorkbench(library, work);
@@ -402,7 +402,7 @@ function AdminBench({ library, work, title, lead, history, back, busy, note, dir
         <button type="button" className="main" disabled={!dirty || busy} onClick={save}>Save changes</button>
       </PageHead>
       <p className={'small message' + (note[1] ? ' bad' : '')} aria-live="polite">{note[0]}</p>
-      {bench.panel(work, { history, changed, said, lockName: true })}
+      {bench.panel(work, { history, changed, said, lockName: true, saved })}
     </Frame>
   );
 }

@@ -274,17 +274,30 @@ button.small, .button.small { min-height: 36px; padding: 6px 12px; font-size: .8
   .boot img, .spinner, .skeleton > span, .skeleton-text, .screen-wait { animation: none; }
   .card img { transition: none; } .card:hover img { transform: none; }
 }
-/* The Admin page's Categories panel. */
-.ticks { border: 0; margin: 4px 0 12px; padding: 0; display: grid; gap: 6px; }
-.ticks .row { gap: 10px; }
-.info h3 { font-size: 1rem; margin: 18px 0 8px; }
-.rows.cats .entry { padding: 8px 0; gap: 8px; }
-.rows.cats .entry .row button { padding: 6px 10px; min-height: 0; }
-form.row .grow { flex: 1; margin-bottom: 0; }
-form.row { align-items: end; }
+/* The Admin page's Categories tab: the list to sort and pick from, and the effects to put in the picked one. */
+.cat-list .cats { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 4px; }
+.cat { display: flex; align-items: center; gap: 2px; min-width: 0; border-radius: 12px; padding: 2px 4px; background: transparent; }
+.cat:hover, .cat:focus-within { background: var(--panel); }
+.cat.picked { background: var(--raised); box-shadow: inset 0 0 0 2px var(--mint); }
+.cat.dragging { opacity: .5; }
+.cat .grip { flex: none; width: 28px; min-height: 36px; padding: 0; background: none; color: var(--soft); cursor: grab; font-size: 1.1rem; }
+.cat span.grip { cursor: default; }
+.cat .cat-name { flex: 1; min-width: 0; justify-content: space-between; background: none; min-height: 40px; padding: 8px 10px; text-align: left; font-weight: 600; }
+.cat .cat-name .small { font-weight: 400; }
+.cat .cat-tools { display: flex; gap: 2px; opacity: 0; transition: opacity .15s; }
+.cat:hover .cat-tools, .cat:focus-within .cat-tools, .cat.picked .cat-tools { opacity: 1; }
+.cat .cat-tools button { min-height: 32px; padding: 4px 7px; font-size: .8rem; font-weight: 500; }
+@media (hover: none) { .cat .cat-tools { opacity: 1; } }
+.new-cat { display: flex; gap: 8px; }
+.new-cat input { flex: 1; min-width: 0; }
+.grid.picking li.not-in .card img, .grid.picking li.not-in .card .blank { opacity: .55; filter: saturate(.6); }
+.cat-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.cat-chips .tag { margin: 0; }
 /* The editor's name, in the title's place, and its category under it. */
 .name-field { font: inherit; font-size: 1.2rem; font-weight: 700; box-sizing: border-box; height: 44px; width: min(100%, 520px); padding: 0 14px; border-radius: 12px; }
 .name-field[readonly] { background: transparent; border-color: transparent; padding-left: 0; }
 .category-field { max-width: 320px; }
 .look-head { font-size: 1rem; margin: 24px 0 10px; }
 .bar:has(.name-field) { align-items: flex-start; }
+main.frame.keep-stage > .stage > .cat-list { width: 100%; }
+.stage .cat-list { grid-template-columns: minmax(0, 1fr); margin-top: 0; } .new-cat button { flex: none; }

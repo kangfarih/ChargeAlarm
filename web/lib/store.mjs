@@ -473,6 +473,17 @@ export const moveCategory = (name, by) => tx(async client => {
   await resign(client);
 });
 
+/** Puts the categories in this order, as dragged on the Admin page. Other stays last. */
+export const setCategoryOrder = names => tx(async client => {
+  const have = (await client.query(`select name from categories where name <> 'Other' for update`)).rows.map(r => r.name);
+  const order = Array.isArray(names) ? names.filter(n => n !== 'Other') : [];
+  if (order.length !== have.length || new Set(order).size !== have.length || order.some(n => !have.includes(n)))
+    throw new Refused(409, 'The categories changed meanwhile. Refresh and try again.');
+  for (const [i, n] of order.entries()) await client.query('update categories set position = $2 where name = $1', [n, i + 1]);
+  await client.query(`update categories set position = $1 where name = 'Other'`, [order.length + 1]);
+  await resign(client);
+});
+
 export const deleteCategory = name => tx(async client => {
   if (name === 'Other') throw new Refused(409, 'Other stays, for effects in no other category.');
   const { rowCount } = await client.query('delete from categories where name = $1', [name]);

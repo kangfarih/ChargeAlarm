@@ -42,6 +42,8 @@ export default function Review() {
 function Queue({ myId }: { myId: string }) {
   const ask = useAsk();
   const [message, setMessage] = useState<[string, boolean]>(['', false]);
+  const [undo, setUndo] = useState<{ run: () => void } | null>(null);
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
   const [open, setOpen] = useState<Submission | null>(null);
   // The admin revising someone's code: a saved draft, or an effect waiting for review.
   const [editing, setEditing] = useState<{ draft: Draft } | { sub: Submission } | null>(null);
@@ -60,7 +62,7 @@ function Queue({ myId }: { myId: string }) {
   ] });
   const all = [subs, drafts, live, told, people, sorted];
   const refresh = () => Promise.all(all.map(q => q.refetch()));
-  const say = (text: string, bad = false) => setMessage([text, bad]);
+  const say = (text: string, bad = false) => { setMessage([text, bad]); setUndo(null); };
   const act = async (text: string, job: () => Promise<unknown>) => { try { await job(); say(text); } catch (e) { say((e as Error).message, true); } await refresh(); };
   const unpublish = async (id: string, title: string) => {
     if (await ask(`Unpublish ${title}?`, <p>It disappears from this site and from the list in the app. Phones that installed it keep it.</p>, ['yes', 'Unpublish', true]))
@@ -114,7 +116,27 @@ function Queue({ myId }: { myId: string }) {
   const published = live.data!.filter(e => maker(!!e.guest) && matches(f.q, e.entry.title, e.author, e.id));
   if (newest) published.sort((x, y) => (y.published_at ?? '').localeCompare(x.published_at ?? ''));
   const blocked = people.data!.filter(p => matches(f.q, p.username, p.github_id));
-  const inCategory = sorted.data!.effects.filter(e => (!f.maker || e.categories.includes(f.maker)) && matches(f.q, e.title, e.id, ...e.categories));
+  // On the Categories tab, "maker" holds the picked category and "sort" whether to show the effects in it or not.
+  const cat = tab === 'categories' && sorted.data!.categories.includes(f.maker) ? f.maker : '';
+  const inCategory = sorted.data!.effects.filter(e => (!cat || !f.sort || (f.sort === 'in') === e.categories.includes(cat)) && matches(f.q, e.title, e.id, ...e.categories));
+  // Puts one effect in or out of the picked category at once, with Undo. An effect needs a category, so leaving its last goes to Other.
+  const toggle = async (e: Sorted) => {
+    const before = e.categories, inIt = before.includes(cat), order = sorted.data!.categories;
+    let next = inIt ? before.filter(c => c !== cat) : order.filter(c => c === cat || before.includes(c));
+    if (!next.length) {
+      if (cat === 'Other') { say(`${e.title} has to be in a category. Put it in another one first.`, true); return; }
+      next = ['Other'];
+    }
+    const put = async (cats: string[], text: string, again?: () => void) => {
+      e.categories = cats; redraw();
+      try {
+        await api('PUT', `/api/admin/effects/${e.id}/categories`, { categories: cats });
+        setMessage([text, false]); setUndo(again ? { run: again } : null);
+      } catch (err) { e.categories = before; redraw(); say((err as Error).message, true); }
+      sorted.refetch();
+    };
+    put(next, inIt ? `${e.title} left ${cat}.` : `${e.title} is in ${cat}.`, () => put(before, `${e.title} is back as it was.`));
+  };
   const shown = { waiting: waiting.length, drafts: unsent.length, reports: reports.length, published: published.length, categories: inCategory.length, blocked: blocked.length }[tab];
   const counts = { waiting: subs.data!.length, drafts: drafts.data!.length, reports: told.data!.length, published: live.data!.length, categories: sorted.data!.categories.length, blocked: people.data!.length };
 
@@ -123,9 +145,9 @@ function Queue({ myId }: { myId: string }) {
   const pickedDraft = tab === 'drafts' ? (unsent.find(d => `${d.github_id}/${d.id}` === picked) ?? unsent[0]) : undefined;
   const pickedLive = tab === 'published' ? (published.find(e => e.id === picked) ?? published[0]) : undefined;
   const pickedReport = tab === 'reports' ? (reports.find(r => String(r.number) === picked) ?? reports[0]) : undefined;
-  const pickedSorted = tab === 'categories' ? inCategory.find(e => e.id === picked) : undefined;
   const picture = pickedSub ? thumbOf(live.data!, pickedSub.id) : pickedLive ? '/' + pickedLive.entry.thumb : pickedReport ? thumbOf(live.data!, pickedReport.id) : undefined;
-  const stage = tab === 'categories' ? <Categories data={sorted.data!} effect={pickedSorted} onDone={async (text, bad) => { say(text, bad); await refresh(); }} />
+  const stage = tab === 'categories' ? <CategoryList data={sorted.data!} picked={cat} onPick={c => change({ maker: c === cat ? '' : c, sort: '' })}
+      onDone={async (text, bad) => { say(text, bad); await sorted.refetch(); }} onRenamed={to => change({ maker: to })} />
     : pickedDraft ? <DraftPreview draft={pickedDraft} mine={pickedDraft.github_id === myId} onEdit={() => setEditing({ draft: pickedDraft })} onPublished={async text => { say(text); await refresh(); }} /> : <>
     <div className="screen">
       {picture ? <img src={picture} alt="" /> : <div className="empty-screen soft small" style={pickedSub?.manifest.glow ? { backgroundImage: `radial-gradient(circle at 50% 45%, ${glowColor(pickedSub.manifest.glow, .45)}, transparent 70%)` } : undefined}>{pickedSub ? 'A new effect has no picture yet. Open it to play it.' : 'Pick an effect to see it here.'}</div>}
@@ -145,17 +167,17 @@ function Queue({ myId }: { myId: string }) {
 
   const lead = `${counted(counts.waiting, 'effect is', 'effects are')} waiting, and ${counted(counts.reports, 'report is', 'reports are')} open.`;
   return (
-    <Frame stage={stage} stageLabel="Picked effect" className="review">
+    <Frame stage={stage} stageLabel={tab === 'categories' ? 'Categories' : 'Picked effect'} keepStage={tab === 'categories'} className="review">
       <PageHead title="Admin" lead={lead}><button type="button" onClick={() => refresh()}>Refresh</button></PageHead>
       <Tools label="Search the queue" placeholder={tab === 'blocked' ? 'Search by name' : 'Search by name or maker'} value={typed} onChange={setTyped}>
         {(tab === 'waiting' || tab === 'drafts' || tab === 'published') && <Menu label="Maker" value={f.maker} options={MAKERS} onPick={v => change({ maker: v })} />}
-        {tab === 'categories' && <Menu label="Category" value={f.maker} options={[['', 'All'], ...sorted.data!.categories.map(c => [c, c] as const)]} onPick={v => change({ maker: v })} />}
+        {tab === 'categories' && cat && <Menu label="Show" value={f.sort} options={[['', 'All'], ['in', `In ${cat}`], ['out', `Not in ${cat}`]]} onPick={v => change({ sort: v })} />}
         {tab === 'published' ? <Menu label="Sort" value={f.sort || 'name'} options={NAMED} onPick={v => change({ sort: v === 'name' ? '' : v })} />
           : tab !== 'blocked' && tab !== 'categories' && <Menu label="Sort" value={f.sort || 'oldest'} options={ORDER} onPick={v => change({ sort: v === 'oldest' ? '' : v })} />}
       </Tools>
       <Chips label="What to look at" value={tab} options={TABS.map(([value, text]) => ({ value, text, count: counts[value] }))} onPick={t => { setPicked(''); change({ tab: t, sort: '', maker: '' }); }} />
       <p className="soft small count" aria-live="polite">{counted(shown, 'shown', 'shown', f.q.trim()).replace(/^(\S+) shown/, '$1 shown')}</p>
-      {message[0] && <p aria-live="polite" className={'note small' + (message[1] ? ' bad' : '')}>{message[0]}</p>}
+      {message[0] && <p aria-live="polite" className={'note small' + (message[1] ? ' bad' : '')}>{message[0]}{undo && <> <button type="button" className="link" onClick={() => { const u = undo; setUndo(null); u.run(); }}>Undo</button></>}</p>}
 
       {tab === 'waiting' && (waiting.length ? <ul className="grid">{waiting.map(s => (
           <li key={s.number}><Card img={thumbOf(live.data!, s.id)} tint={s.manifest.glow}
@@ -177,11 +199,14 @@ function Queue({ myId }: { myId: string }) {
             sub={<>version {e.version}{e.author ? `, by ${e.author}` : ''}</>} onClick={() => setPicked(e.id)} /></li>
         ))}</ul> : <None filtered={!!(f.q || f.maker)}>Nothing is published.</None>)}
 
-      {tab === 'categories' && (inCategory.length ? <ul className="grid">{inCategory.map(e => (
-          <li key={e.id}><Card img={e.thumb} title={e.title} current={e === pickedSorted}
-            badge={e.built_in ? { text: 'In the app', tone: 'app' } : undefined}
-            sub={e.categories.join(', ')} onClick={() => setPicked(e.id)} /></li>
-        ))}</ul> : <None filtered={!!(f.q || f.maker)}>Nothing is published.</None>)}
+      {tab === 'categories' && (!cat ? <div className="state"><p className="soft">Pick a category to choose its effects.</p></div>
+        : inCategory.length ? <ul className="grid picking">{inCategory.map(e => {
+          const inIt = e.categories.includes(cat), others = e.categories.filter(c => c !== cat);
+          return <li key={e.id} className={inIt ? 'is-in' : 'not-in'}><Card img={e.thumb} title={e.title} current={inIt}
+            badge={inIt ? { text: '\u2713 ' + cat, tone: 'published' } : undefined}
+            sub={others.length ? <span className="cat-chips">{others.map(c => <span key={c} className="tag">{c}</span>)}</span> : e.built_in ? 'In the app' : ''}
+            onClick={() => toggle(e)} /></li>;
+        })}</ul> : <None filtered={!!(f.q || f.sort)}>Nothing is published.</None>)}
 
       {tab === 'reports' && (reports.length ? <ul className="rows">{reports.map(r => (
           <li key={r.number} className="entry" aria-current={r === pickedReport ? 'true' : undefined}>
@@ -456,62 +481,62 @@ function AdminBench({ library, work, title, lead, history, back, busy, note, dir
 }
 
 /**
- * The Categories tab's panel: the categories in order, to add, rename, move and delete, and the picked effect's
- * categories to tick. Each change signs the app's list again, so phones see it on their next look.
+ * The Categories tab's list: drag a row by its handle to sort (or use the arrow keys on it), tap a row to pick it.
+ * Other stays last. Each change signs the app's list again, so phones see it on their next look.
  */
-function Categories({ data, effect, onDone }: { data: CategoryData; effect?: Sorted; onDone: (text: string, bad?: boolean) => Promise<void> }) {
+function CategoryList({ data, picked, onPick, onDone, onRenamed }: {
+  data: CategoryData; picked: string; onPick: (c: string) => void; onDone: (text: string, bad?: boolean) => Promise<void>; onRenamed: (to: string) => void;
+}) {
   const ask = useAsk();
   const [busy, setBusy] = useState(false), [name, setName] = useState('');
-  const [ticked, setTicked] = useState<string[]>(effect?.categories ?? []);
-  useEffect(() => { setTicked(effect?.categories ?? []); }, [effect]);
+  const movable = data.categories.filter(c => c !== 'Other');
+  const [order, setOrder] = useState(movable);
+  const [dragging, setDragging] = useState<string | null>(null);
+  useEffect(() => { setOrder(data.categories.filter(c => c !== 'Other')); }, [data]);
   const run = async (text: string, job: () => Promise<unknown>) => {
     setBusy(true);
     try { await job(); await onDone(text); } catch (e) { await onDone((e as Error).message, true); }
     setBusy(false);
   };
   const count = (c: string) => data.effects.filter(e => e.categories.includes(c)).length;
+  const save = (next: string[], text: string) => { if (next.join('\n') !== movable.join('\n')) run(text, () => api('POST', '/api/admin/categories/order', { names: next })); };
+  const moved = (from: number, to: number) => { const next = [...order]; const [c] = next.splice(from, 1); next.splice(to, 0, c); return next; };
   const rename = async (c: string) => {
     let to = c;
     const yes = await ask(`Rename ${c}`, <label className="field">New name<input defaultValue={c} maxLength={24} autoFocus onInput={e => { to = e.currentTarget.value; }} /></label>, ['yes', 'Rename', true]);
-    if (yes && to.trim() && to.trim() !== c) run(`${c} is now called ${to.trim()}.`, () => api('POST', '/api/admin/categories/rename', { from: c, to }));
+    const n = to.trim();
+    if (yes && n && n !== c) run(`${c} is now ${n}.`, async () => { await api('POST', '/api/admin/categories/rename', { from: c, to: n }); if (picked === c) onRenamed(n); });
   };
   const remove = async (c: string) => {
-    if (await ask(`Delete ${c}?`, <p>{counted(count(c), 'effect leaves', 'effects leave')} it. Any effect left in no category goes to Other, on this site and in the app.</p>, ['yes', 'Delete', true]))
-      run(`${c} is deleted.`, () => api('POST', '/api/admin/categories/delete', { name: c }));
+    if (await ask(`Delete ${c}?`, <p>{counted(count(c), 'effect leaves', 'effects leave')} it. Any left in no category go to Other.</p>, ['yes', 'Delete', true]))
+      run(`${c} is deleted.`, async () => { await api('POST', '/api/admin/categories/delete', { name: c }); if (picked === c) onPick(c); });
   };
-  const changed = effect && (ticked.length !== effect.categories.length || ticked.some(c => !effect.categories.includes(c)));
-  return <>
-    {effect ? <>
-      <div className="screen"><img src={effect.thumb} alt="" /></div>
-      <div className="info">
-        <div className="title"><h2>{effect.title}</h2></div>
-        <p className="soft small">{effect.built_in ? 'Comes with the app' : 'Published'} · tick every category it belongs in</p>
-        <fieldset className="ticks" disabled={busy}>{data.categories.map(c => (
-          <label key={c} className="row"><input type="checkbox" checked={ticked.includes(c)}
-            onChange={e => setTicked(t => e.target.checked ? [...t, c] : t.filter(x => x !== c))} />{c}</label>))}</fieldset>
-        {!ticked.length && <p className="small bad">Pick at least one category.</p>}
-        <div className="row"><button type="button" className="main" disabled={busy || !changed || !ticked.length}
-          onClick={() => run(`${effect.title} is in ${data.categories.filter(c => ticked.includes(c)).join(', ')}.`, () => api('PUT', `/api/admin/effects/${effect.id}/categories`, { categories: data.categories.filter(c => ticked.includes(c)) }))}>Save categories</button></div>
-      </div>
-    </> : <div className="info">
-      <div className="title"><h2>Categories</h2></div>
-      <p className="soft small">Pick an effect to choose its categories. An effect can be in several. Phones on an older app show only its first.</p>
-    </div>}
-    <div className="info">
-      <h3>All categories</h3>
-      <ul className="rows cats">{data.categories.map((c, i) => (
-        <li key={c} className="entry"><div><strong>{c}</strong> <span className="soft small">{counted(count(c), 'effect', 'effects')}</span></div>
-          {c !== 'Other' && <div className="row">
-            <button type="button" className="quiet" aria-label={`Move ${c} up`} disabled={busy || i === 0} onClick={() => run(`${c} moved up.`, () => api('POST', '/api/admin/categories/move', { name: c, by: -1 }))}>↑</button>
-            <button type="button" className="quiet" aria-label={`Move ${c} down`} disabled={busy || i >= data.categories.length - 2} onClick={() => run(`${c} moved down.`, () => api('POST', '/api/admin/categories/move', { name: c, by: 1 }))}>↓</button>
-            <button type="button" className="quiet" disabled={busy} onClick={() => rename(c)}>Rename</button>
-            <button type="button" className="quiet" disabled={busy} onClick={() => remove(c)}>Delete</button>
-          </div>}
-        </li>))}</ul>
-      <form className="row" onSubmit={e => { e.preventDefault(); const n = name.trim(); if (n) run(`${n} is added.`, async () => { await api('POST', '/api/admin/categories', { name: n }); setName(''); }); }}>
-        <label className="field grow">New category<input value={name} maxLength={24} onChange={e => setName(e.target.value)} placeholder="For example Space" /></label>
-        <button type="submit" disabled={busy || !name.trim()}>Add</button>
-      </form>
-    </div>
-  </>;
+  const row = (c: string, i: number) => {
+    const fixed = c === 'Other';
+    return <li key={c} className={'cat' + (c === picked ? ' picked' : '') + (c === dragging ? ' dragging' : '')}
+      draggable={!fixed && !busy} onDragStart={e => { setDragging(c); e.dataTransfer.effectAllowed = 'move'; }}
+      onDragOver={e => { if (!dragging || fixed) return; e.preventDefault(); const from = order.indexOf(dragging); if (from !== i) setOrder(moved(from, i)); }}
+      onDragEnd={() => { setDragging(null); save(order, 'The new order is saved.'); }}>
+      {fixed ? <span className="grip" aria-hidden="true" />
+        : <button type="button" className="grip" aria-label={`Move ${c}: drag, or press the up and down arrows`} disabled={busy}
+            onKeyDown={e => {
+              const to = e.key === 'ArrowUp' ? i - 1 : e.key === 'ArrowDown' ? i + 1 : -1;
+              if (to < 0 || to >= order.length) return;
+              e.preventDefault(); const next = moved(i, to); setOrder(next); save(next, `${c} moved ${to < i ? 'up' : 'down'}.`);
+            }}>⠿</button>}
+      <button type="button" className="cat-name" aria-pressed={c === picked} onClick={() => onPick(c)}>{c}<span className="soft small">{count(c)}</span></button>
+      {!fixed && <span className="cat-tools">
+        <button type="button" className="quiet" disabled={busy} onClick={() => rename(c)}>Rename</button>
+        <button type="button" className="quiet" disabled={busy} onClick={() => remove(c)}>Delete</button>
+      </span>}
+    </li>;
+  };
+  return <div className="info cat-list">
+    <div className="title"><h2>Categories</h2></div>
+    <ul className="cats">{[...order, 'Other'].filter(c => data.categories.includes(c)).map(row)}</ul>
+    <form className="new-cat" onSubmit={e => { e.preventDefault(); const n = name.trim(); if (n) run(`${n} is added.`, async () => { await api('POST', '/api/admin/categories', { name: n }); setName(''); }); }}>
+      <input aria-label="New category" value={name} maxLength={24} onChange={e => setName(e.target.value)} placeholder="New category" />
+      <button type="submit" disabled={busy || !name.trim()}>Add</button>
+    </form>
+  </div>;
 }

@@ -94,7 +94,7 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
   const [filters, change] = useFilters({ q: '', status: 'all', category: '', sort: 'edited' }, { status: STATUSES.map(([v]) => v), sort: ['edited', 'name'] });
   const [typed, setTyped] = useTyped(filters.q, v => change({ q: v }), 150);
   const saved = useRef('');
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false), [doing, setDoing] = useState('');
   const [message, setMessage] = useState<[string, boolean]>(['', false]);
   const pictures = useMemo(() => {
     const p: Record<string, string> = {};
@@ -248,7 +248,8 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
   const changed = () => render();
   const s = cur?.submission, waits = s?.status === 'submitted', state = cur ? about(cur) : '';
   const btn = (label: string, onClick: () => void, main?: boolean, off?: boolean, quiet?: boolean) =>
-    <button type="button" key={label} className={main ? 'main' : quiet ? 'quiet' : ''} disabled={busy || !!off} onClick={onClick}>{label}</button>;
+    <button type="button" key={label} className={main ? 'main' : quiet ? 'quiet' : ''} disabled={busy || !!off} aria-busy={(busy && doing === label) || undefined}
+      onClick={() => { setDoing(label); onClick(); }}>{label}</button>;
 
   const edit = () => { setEditing(true); scrollTo({ top: 0 }); };
   // With room for the phone, it plays the first effect at once, so the page never opens on an empty screen.

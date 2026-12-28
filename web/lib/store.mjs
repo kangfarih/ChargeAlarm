@@ -503,8 +503,10 @@ export const setEffectCategories = (id, names) => tx(async client => {
   if (known.length !== new Set(names).size) throw new Refused(409, 'One of those categories is gone. Refresh and try again.');
   const { rows } = await client.query('select 1 from versions where id = $1 and listed union select 1 from builtins where id = $1', [id]);
   if (!rows.length && !(await builtIn(id))) throw new Refused(404, 'That effect is not published.');
+  // One change at a time: two quick taps on the same effect would otherwise both delete, then both add.
+  await lockList(client);
   await client.query('delete from effect_categories where id = $1', [id]);
-  for (const n of known) await client.query('insert into effect_categories (id, category) values ($1, $2)', [id, n]);
+  for (const n of known) await client.query('insert into effect_categories (id, category) values ($1, $2) on conflict do nothing', [id, n]);
   await resign(client);
 });
 

@@ -301,3 +301,8 @@ button.small, .button.small { min-height: 36px; padding: 6px 12px; font-size: .8
 .bar:has(.name-field) { align-items: flex-start; }
 main.frame.keep-stage > .stage > .cat-list { width: 100%; }
 .stage .cat-list { grid-template-columns: minmax(0, 1fr); margin-top: 0; } .new-cat button { flex: none; }
+/* Anything that is saving: a small spinner on its button or card, and no second press. */
+button[aria-busy="true"], .button[aria-busy="true"] { cursor: progress; position: relative; }
+button[aria-busy="true"]:not(.card)::after { content: ""; width: 14px; height: 14px; margin-left: 8px; border-radius: 50%; border: 2px solid currentColor; border-top-color: transparent; animation: spin .7s linear infinite; }
+.card[aria-busy="true"] .picture::after { content: ""; position: absolute; top: 12px; right: 12px; width: 20px; height: 20px; border-radius: 50%; border: 3px solid rgb(255 255 255 / .35); border-top-color: var(--mint); animation: spin .7s linear infinite; }
+@media (prefers-reduced-motion: reduce) { button[aria-busy="true"]::after, .card[aria-busy="true"] .picture::after { animation-duration: 2s; } }

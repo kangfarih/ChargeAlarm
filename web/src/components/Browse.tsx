@@ -66,8 +66,10 @@ export function Chips<T extends string>({ label, options, value, onPick }: { lab
 export const glowColor = (c: number[], alpha = 1) => `rgb(${c.slice(0, 3).map(v => Math.round(Math.min(1, Math.max(0, v)) * 255)).join(' ')} / ${alpha})`;
 
 /** One effect in a grid: its picture, its name, and a line under it. Without a picture it shows its first letter. */
-export function Card({ img, draw, tint, title, aside, sub, badge, current, onClick, onHover }: {
+export function Card({ img, draw, tint, title, aside, sub, badge, current, busy, onClick, onHover }: {
   img?: string; tint?: number[]; title: string; aside?: ReactNode; sub?: ReactNode; badge?: { text: string; tone: string }; current?: boolean; onClick: () => void; onHover?: () => void;
+  /** Saving: shows a spinner and takes no second press. */
+  busy?: boolean;
   /** Draws a picture when the card has none, once the card comes into view. */
   draw?: () => Promise<string | null>;
 }) {
@@ -87,7 +89,7 @@ export function Card({ img, draw, tint, title, aside, sub, badge, current, onCli
   }, [img, !!draw, title]); // eslint-disable-line react-hooks/exhaustive-deps
   const shown = img || drawn;
   return (
-    <button ref={ref} type="button" className="card" aria-current={current ? 'true' : undefined} onClick={onClick} onMouseEnter={onHover}>
+    <button ref={ref} type="button" className="card" aria-current={current ? 'true' : undefined} aria-busy={busy || undefined} onClick={() => { if (!busy) onClick(); }} onMouseEnter={onHover}>
       <span className="picture">
         {shown ? <img src={shown} alt="" loading="lazy" /> : <span className="blank" aria-hidden="true" style={tint ? { backgroundImage: `radial-gradient(circle at 50% 45%, ${glowColor(tint, .55)}, transparent 70%)` } : undefined}>{title.trim().charAt(0).toUpperCase() || '?'}</span>}
         {badge && <span className={'badge ' + badge.tone}>{badge.text}</span>}

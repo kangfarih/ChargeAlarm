@@ -44,6 +44,9 @@ function Queue({ myId }: { myId: string }) {
   const [message, setMessage] = useState<[string, boolean]>(['', false]);
   const [undo, setUndo] = useState<{ run: () => void } | null>(null);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
+  // Effects whose categories are saving, and the action that is running, so nothing is pressed twice.
+  const saving = useRef(new Set<string>());
+  const [doing, setDoing] = useState('');
   const [open, setOpen] = useState<Submission | null>(null);
   // The admin revising someone's code: a saved draft, or an effect waiting for review.
   const [editing, setEditing] = useState<{ draft: Draft } | { sub: Submission } | null>(null);
@@ -63,14 +66,20 @@ function Queue({ myId }: { myId: string }) {
   const all = [subs, drafts, live, told, people, sorted];
   const refresh = () => Promise.all(all.map(q => q.refetch()));
   const say = (text: string, bad = false) => { setMessage([text, bad]); setUndo(null); };
-  const act = async (text: string, job: () => Promise<unknown>) => { try { await job(); say(text); } catch (e) { say((e as Error).message, true); } await refresh(); };
+  const act = async (text: string, job: () => Promise<unknown>, key = text) => {
+    if (doing) return;
+    setDoing(key);
+    try { await job(); say(text); } catch (e) { say((e as Error).message, true); }
+    await refresh();
+    setDoing('');
+  };
   const unpublish = async (id: string, title: string) => {
     if (await ask(`Unpublish ${title}?`, <p>It disappears from this site and from the list in the app. Phones that installed it keep it.</p>, ['yes', 'Unpublish', true]))
-      act(`${title} is unpublished.`, () => api('POST', '/api/admin/unpublish', { id }));
+      act(`${title} is unpublished.`, () => api('POST', '/api/admin/unpublish', { id }), 'unpublish:' + id);
   };
   const block = async (githubId: string, name: string) => {
     if (!(await ask(`Block ${name}?`, <p>They can no longer make or submit effects, and what they have waiting is withdrawn. What is published stays until you unpublish it.</p>, ['yes', 'Block', true]))) return false;
-    await act(`${name} is blocked.`, () => api('POST', `/api/admin/people/${githubId}/block`, { blocked: true }));
+    await act(`${name} is blocked.`, () => api('POST', `/api/admin/people/${githubId}/block`, { blocked: true }), 'block:' + githubId);
     return true;
   };
   useEffect(() => { light(null); }, [tab]);
@@ -127,13 +136,18 @@ function Queue({ myId }: { myId: string }) {
       if (cat === 'Other') { say(`${e.title} has to be in a category. Put it in another one first.`, true); return; }
       next = ['Other'];
     }
+    // Shown at once; the server catches up. A second tap waits until the first is saved, and a failed save goes back.
     const put = async (cats: string[], text: string, again?: () => void) => {
-      e.categories = cats; redraw();
+      if (saving.current.has(e.id)) return;
+      const was = e.categories;
+      saving.current.add(e.id); e.categories = cats; redraw();
       try {
         await api('PUT', `/api/admin/effects/${e.id}/categories`, { categories: cats });
         setMessage([text, false]); setUndo(again ? { run: again } : null);
-      } catch (err) { e.categories = before; redraw(); say((err as Error).message, true); }
-      sorted.refetch();
+      } catch (err) { e.categories = was; say(`${(err as Error).message} ${e.title} is back as it was.`, true); }
+      saving.current.delete(e.id); redraw();
+      // Read the counts again once every tap is saved, so a fresh list never undoes one still on its way.
+      if (!saving.current.size) sorted.refetch();
     };
     put(next, inIt ? `${e.title} left ${cat}.` : `${e.title} is in ${cat}.`, () => put(before, `${e.title} is back as it was.`));
   };
@@ -156,19 +170,19 @@ function Queue({ myId }: { myId: string }) {
       <div className="title"><h2>{pickedSub.manifest.title}</h2></div>
       <p className="soft small">by {pickedSub.username}{pickedSub.guest && <span className="tag">Guest</span>} · {pickedSub.manifest.category}{pickedSub.published_source ? ', an update' : ', new'}</p>
       <div className="row"><button type="button" className="main" onClick={() => setOpen(pickedSub)}>Check it</button>
-        {pickedSub.github_id !== myId && <button type="button" className="quiet" onClick={() => block(pickedSub.github_id, pickedSub.username)}>Block this person</button>}</div>
+        {pickedSub.github_id !== myId && <button type="button" className="quiet" disabled={!!doing} aria-busy={doing === 'block:' + pickedSub.github_id || undefined} onClick={() => block(pickedSub.github_id, pickedSub.username)}>Block this person</button>}</div>
     </div>}
     {pickedLive && <div className="info">
       <div className="title"><h2>{pickedLive.entry.title}</h2></div>
       <p className="soft small">version {pickedLive.version}{pickedLive.author ? `, by ${pickedLive.author}` : ''}{pickedLive.guest && <span className="tag">Guest</span>}</p>
-      <div className="row"><button type="button" onClick={() => unpublish(pickedLive.id, pickedLive.entry.title)}>Unpublish</button></div>
+      <div className="row"><button type="button" disabled={!!doing} aria-busy={doing === 'unpublish:' + pickedLive.id || undefined} onClick={() => unpublish(pickedLive.id, pickedLive.entry.title)}>Unpublish</button></div>
     </div>}
   </>;
 
   const lead = `${counted(counts.waiting, 'effect is', 'effects are')} waiting, and ${counted(counts.reports, 'report is', 'reports are')} open.`;
   return (
     <Frame stage={stage} stageLabel={tab === 'categories' ? 'Categories' : 'Picked effect'} keepStage={tab === 'categories'} className="review">
-      <PageHead title="Admin" lead={lead}><button type="button" onClick={() => refresh()}>Refresh</button></PageHead>
+      <PageHead title="Admin" lead={lead}><RefreshButton refresh={refresh} /></PageHead>
       <Tools label="Search the queue" placeholder={tab === 'blocked' ? 'Search by name' : 'Search by name or maker'} value={typed} onChange={setTyped}>
         {(tab === 'waiting' || tab === 'drafts' || tab === 'published') && <Menu label="Maker" value={f.maker} options={MAKERS} onPick={v => change({ maker: v })} />}
         {tab === 'categories' && cat && <Menu label="Show" value={f.sort} options={[['', 'All'], ['in', `In ${cat}`], ['out', `Not in ${cat}`]]} onPick={v => change({ sort: v })} />}
@@ -202,7 +216,7 @@ function Queue({ myId }: { myId: string }) {
       {tab === 'categories' && (!cat ? <div className="state"><p className="soft">Pick a category to choose its effects.</p></div>
         : inCategory.length ? <ul className="grid picking">{inCategory.map(e => {
           const inIt = e.categories.includes(cat), others = e.categories.filter(c => c !== cat);
-          return <li key={e.id} className={inIt ? 'is-in' : 'not-in'}><Card img={e.thumb} title={e.title} current={inIt}
+          return <li key={e.id} className={inIt ? 'is-in' : 'not-in'}><Card img={e.thumb} title={e.title} current={inIt} busy={saving.current.has(e.id)}
             badge={inIt ? { text: '\u2713 ' + cat, tone: 'published' } : undefined}
             sub={others.length ? <span className="cat-chips">{others.map(c => <span key={c} className="tag">{c}</span>)}</span> : e.built_in ? 'In the app' : ''}
             onClick={() => toggle(e)} /></li>;
@@ -212,19 +226,25 @@ function Queue({ myId }: { myId: string }) {
           <li key={r.number} className="entry" aria-current={r === pickedReport ? 'true' : undefined}>
             <div><button type="button" className="link" onClick={() => setPicked(String(r.number))}>{r.title || r.id}</button><p>{r.reason}</p><p className="soft small">from {r.reporter || 'someone'}, {when(r.created_at)}</p></div>
             <div className="row">
-              {r.title && <button type="button" onClick={() => unpublish(r.id, r.title!)}>Unpublish</button>}
-              {r.author_id && r.author_id !== myId && <button type="button" onClick={() => block(r.author_id!, r.author ?? 'this person')}>Block {r.author}</button>}
-              <button type="button" className="quiet" onClick={() => act('The report is closed.', () => api('POST', `/api/admin/reports/${r.number}/close`))}>Close report</button>
+              {r.title && <button type="button" disabled={!!doing} aria-busy={doing === 'unpublish:' + r.id || undefined} onClick={() => unpublish(r.id, r.title!)}>Unpublish</button>}
+              {r.author_id && r.author_id !== myId && <button type="button" disabled={!!doing} aria-busy={doing === 'block:' + r.author_id || undefined} onClick={() => block(r.author_id!, r.author ?? 'this person')}>Block {r.author}</button>}
+              <button type="button" className="quiet" disabled={!!doing} aria-busy={doing === 'close:' + r.number || undefined} onClick={() => act('The report is closed.', () => api('POST', `/api/admin/reports/${r.number}/close`), 'close:' + r.number)}>Close report</button>
             </div>
           </li>))}</ul> : <None filtered={!!f.q}>No open reports.</None>)}
 
       {tab === 'blocked' && (blocked.length ? <ul className="rows">{blocked.map(p => (
           <li key={p.github_id} className="entry">
             <div><strong>{p.username || `account ${p.github_id}`}</strong></div>
-            <button type="button" onClick={() => act('Unblocked.', () => api('POST', `/api/admin/people/${p.github_id}/block`, { blocked: false }))}>Unblock</button>
+            <button type="button" disabled={!!doing} aria-busy={doing === 'unblock:' + p.github_id || undefined} onClick={() => act('Unblocked.', () => api('POST', `/api/admin/people/${p.github_id}/block`, { blocked: false }), 'unblock:' + p.github_id)}>Unblock</button>
           </li>))}</ul> : <None filtered={!!f.q}>Nobody is blocked.</None>)}
     </Frame>
   );
+}
+
+/** Refresh, with a spinner while it reads everything again. */
+function RefreshButton({ refresh }: { refresh: () => Promise<unknown> }) {
+  const [on, setOn] = useState(false);
+  return <button type="button" disabled={on} aria-busy={on || undefined} onClick={async () => { setOn(true); try { await refresh(); } finally { setOn(false); } }}>Refresh</button>;
 }
 
 /** The published picture of an effect, when it has one: an update shows what it changes. */
@@ -236,7 +256,7 @@ const None = ({ filtered, children }: { filtered: boolean; children: string }) =
 
 function DraftPreview({ draft, mine, onEdit, onPublished }: { draft: Draft; mine: boolean; onEdit: () => void; onPublished: (text: string) => Promise<void> }) {
   const library = useLibrary(), ask = useAsk();
-  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const [busy, setBusy] = useState<'' | 'send' | 'publish'>(''), [error, setError] = useState('');
   const host = useRef<HTMLDivElement>(null), player = useRef<Player | null>(null), loop = useRef<Loop | null>(null);
   // Only the effect shows here, as on a charged alert. The Build page keeps the alert's words and both alerts.
   const low = 0, [live, setLive] = useState(1);
@@ -277,21 +297,21 @@ function DraftPreview({ draft, mine, onEdit, onPublished }: { draft: Draft; mine
           setPlaying(loop.current.playing);
         }}>{playing ? 'Pause' : 'Play'}</button>
         <button type="button" onClick={onEdit}>Edit the code</button>
-        {!mine && <button type="button" disabled={busy || !!message} onClick={async () => {
+        {!mine && <button type="button" disabled={!!busy || !!message} aria-busy={busy === 'send' || undefined} onClick={async () => {
           const name = draft.username || 'this author';
           const yes = await ask(`Send ${draft.manifest.title} to review?`, <>
             <p>It moves to the Waiting tab as {name}'s submission, where you can approve or reject it. They see it as waiting for review.</p>
             <p className="soft small">It works even if they never accepted the terms. Those are what let an effect be shown here and offered in the app, so check before you approve one from someone who hasn't.</p>
           </>, ['yes', 'Send to review', false]);
           if (!yes) return;
-          setBusy(true); setError('');
+          setBusy('send'); setError('');
           try {
             await api('POST', `/api/admin/drafts/${draft.github_id}/${draft.id}/submit`, {});
             await onPublished(`${draft.manifest.title} is waiting for review, as ${name}'s submission.`);
           } catch (e) { setError((e as Error).message); }
-          setBusy(false);
+          setBusy('');
         }}>Send to review</button>}
-        {(draft.guest || mine) && <button type="button" className="main" disabled={busy || !!message || !player.current} onClick={async () => {
+        {(draft.guest || mine) && <button type="button" className="main" disabled={!!busy || !!message || !player.current} aria-busy={busy === 'publish' || undefined} onClick={async () => {
           const name = draft.username || 'this guest';
           const yes = await ask(`Publish ${draft.manifest.title}?`, mine
             ? <p>It goes public under your name, on this site and in the app.</p>
@@ -300,14 +320,14 @@ function DraftPreview({ draft, mine, onEdit, onPublished }: { draft: Draft; mine
               <p className="soft small">This works only if they accepted the terms when they submitted an effect before.</p>
             </>, ['yes', 'Publish', true]);
           if (!yes || !player.current) return;
-          setBusy(true); setError('');
+          setBusy('publish'); setError('');
           try {
             const picture = await player.current.picture();
             if (mine) await api('POST', '/api/admin/publish', { id: draft.id, picture });
             else await api('POST', `/api/admin/drafts/${draft.github_id}/${draft.id}/publish`, { picture });
             await onPublished(mine ? `${draft.manifest.title} is published.` : `${draft.manifest.title} is published, with ${name}'s name on it.`);
           } catch (e) { setError((e as Error).message); }
-          setBusy(false);
+          setBusy('');
         }}>Publish</button>}
       </div>
     </div>
@@ -368,9 +388,12 @@ function Check({ s, picture, onClose, onEdit, block, done }: { s: Submission; pi
     } finally { made.destroy(); }
     setSpeed({ slow, text: `${parts.join(', ')} a frame at 1080 by 2400 on this computer.${slow ? ` Over ${SLOW_MS} ms here is heavy for a phone.` : ''}` });
   };
-  const finish = async (text: string, job: () => Promise<unknown>) => {
-    setCanApprove(false);
+  const [working, setWorking] = useState<'' | 'approve' | 'reject'>('');
+  const finish = async (text: string, job: () => Promise<unknown>, key: 'approve' | 'reject') => {
+    if (working) return;
+    setCanApprove(false); setWorking(key);
     try { await job(); await done(text); } catch (e) {
+      setWorking('');
       if ((e as { code?: string }).code === 'gone') { await done((e as Error).message, true); return; }
       stop((e as Error).message); setCanApprove(!!loop.current && !player.current?.lost());
     }
@@ -391,7 +414,7 @@ function Check({ s, picture, onClose, onEdit, block, done }: { s: Submission; pi
     <Frame stage={stage} stageLabel="Preview" keepStage className="review checking">
       <PageHead back={{ label: 'Waiting for review', onClick: onClose }} title={s.manifest.title}
         lead={<>{s.manifest.category}, by {s.username}{s.guest && <span className="tag">Guest</span>}{s.published_source ? ', an update to the published version' : ', new'}{s.edited ? ', with your changes' : ''}</>}>
-        <button type="button" className="main" disabled={!canApprove} onClick={() => finish(`${s.manifest.title} is published.`, async () => api('POST', `/api/admin/submissions/${s.number}/approve`, { picture: await player.current!.picture() }))}>Approve and publish</button>
+        <button type="button" className="main" disabled={!canApprove || !!working} aria-busy={working === 'approve' || undefined} onClick={() => finish(`${s.manifest.title} is published.`, async () => api('POST', `/api/admin/submissions/${s.number}/approve`, { picture: await player.current!.picture() }), 'approve')}>{working === 'approve' ? 'Publishing' : 'Approve and publish'}</button>
         <button type="button" onClick={onEdit}>Edit the code</button>
         <button type="button" className="quiet" onClick={async () => { if (await block(s.github_id, s.username)) onClose(); }}>Block this person</button>
       </PageHead>
@@ -401,7 +424,7 @@ function Check({ s, picture, onClose, onEdit, block, done }: { s: Submission; pi
         {speed && <span className={speed.slow ? 'bad' : 'soft'} aria-live="polite">{speed.text}</span>}</p>}
       <div className="reject">
         <label className="field">Or say why not<textarea rows={2} maxLength={1000} value={reason} onChange={e => setReason(e.target.value)} /></label>
-        <button type="button" onClick={() => reason.trim() ? finish(`${s.manifest.title} was rejected.`, () => api('POST', `/api/admin/submissions/${s.number}/reject`, { note: reason })) : stop('Write a short note, so they know what to change.')}>Reject</button>
+        <button type="button" disabled={!!working} aria-busy={working === 'reject' || undefined} onClick={() => reason.trim() ? finish(`${s.manifest.title} was rejected.`, () => api('POST', `/api/admin/submissions/${s.number}/reject`, { note: reason }), 'reject') : stop('Write a short note, so they know what to change.')}>Reject</button>
       </div>
       <h2>{s.published_source ? 'Changes from the published version' : 'Code'}</h2>
       <Code s={s} />
@@ -473,7 +496,7 @@ function AdminBench({ library, work, title, lead, history, back, busy, note, dir
   return (
     <Frame stage={bench.stage(true)} stageLabel="Preview" keepStage className="studio editing review">
       <PageHead back={{ label: back, onClick: leave }} title={title} field={<NameField draft={work} lockName onChange={changed} />} lead={<>{lead}{dirty ? ', with unsaved changes' : ''}</>}>
-        <button type="button" className="main" disabled={!dirty || busy} onClick={save}>Save changes</button>
+        <button type="button" className="main" disabled={!dirty || busy} aria-busy={busy || undefined} onClick={save}>{busy ? 'Saving' : 'Save changes'}</button>
       </PageHead>
       {bench.panel(work, { history, changed, said, lockName: true, saved, note: <p className={'small message' + (note[1] ? ' bad' : '')} aria-live="polite">{note[0]}</p> })}
     </Frame>
@@ -488,15 +511,17 @@ function CategoryList({ data, picked, onPick, onDone, onRenamed }: {
   data: CategoryData; picked: string; onPick: (c: string) => void; onDone: (text: string, bad?: boolean) => Promise<void>; onRenamed: (to: string) => void;
 }) {
   const ask = useAsk();
-  const [busy, setBusy] = useState(false), [name, setName] = useState('');
+  const [busy, setBusy] = useState(''), [name, setName] = useState('');
   const movable = data.categories.filter(c => c !== 'Other');
   const [order, setOrder] = useState(movable);
   const [dragging, setDragging] = useState<string | null>(null);
   useEffect(() => { setOrder(data.categories.filter(c => c !== 'Other')); }, [data]);
-  const run = async (text: string, job: () => Promise<unknown>) => {
-    setBusy(true);
-    try { await job(); await onDone(text); } catch (e) { await onDone((e as Error).message, true); }
-    setBusy(false);
+  const run = async (text: string, job: () => Promise<unknown>, key = 'order') => {
+    if (busy) return;
+    setBusy(key);
+    // A failed save puts the list back as the server has it.
+    try { await job(); await onDone(text); } catch (e) { setOrder(data.categories.filter(c => c !== 'Other')); await onDone((e as Error).message, true); }
+    setBusy('');
   };
   const count = (c: string) => data.effects.filter(e => e.categories.includes(c)).length;
   const save = (next: string[], text: string) => { if (next.join('\n') !== movable.join('\n')) run(text, () => api('POST', '/api/admin/categories/order', { names: next })); };
@@ -505,20 +530,20 @@ function CategoryList({ data, picked, onPick, onDone, onRenamed }: {
     let to = c;
     const yes = await ask(`Rename ${c}`, <label className="field">New name<input defaultValue={c} maxLength={24} autoFocus onInput={e => { to = e.currentTarget.value; }} /></label>, ['yes', 'Rename', true]);
     const n = to.trim();
-    if (yes && n && n !== c) run(`${c} is now ${n}.`, async () => { await api('POST', '/api/admin/categories/rename', { from: c, to: n }); if (picked === c) onRenamed(n); });
+    if (yes && n && n !== c) run(`${c} is now ${n}.`, async () => { await api('POST', '/api/admin/categories/rename', { from: c, to: n }); if (picked === c) onRenamed(n); }, 'rename:' + c);
   };
   const remove = async (c: string) => {
     if (await ask(`Delete ${c}?`, <p>{counted(count(c), 'effect leaves', 'effects leave')} it. Any left in no category go to Other.</p>, ['yes', 'Delete', true]))
-      run(`${c} is deleted.`, async () => { await api('POST', '/api/admin/categories/delete', { name: c }); if (picked === c) onPick(c); });
+      run(`${c} is deleted.`, async () => { await api('POST', '/api/admin/categories/delete', { name: c }); if (picked === c) onPick(c); }, 'delete:' + c);
   };
   const row = (c: string, i: number) => {
     const fixed = c === 'Other';
-    return <li key={c} className={'cat' + (c === picked ? ' picked' : '') + (c === dragging ? ' dragging' : '')}
+    return <li key={c} className={'cat' + (c === picked ? ' picked' : '') + (c === dragging ? ' dragging' : '') + (busy === 'order' ? ' saving' : '')}
       draggable={!fixed && !busy} onDragStart={e => { setDragging(c); e.dataTransfer.effectAllowed = 'move'; }}
       onDragOver={e => { if (!dragging || fixed) return; e.preventDefault(); const from = order.indexOf(dragging); if (from !== i) setOrder(moved(from, i)); }}
       onDragEnd={() => { setDragging(null); save(order, 'The new order is saved.'); }}>
       {fixed ? <span className="grip" aria-hidden="true" />
-        : <button type="button" className="grip" aria-label={`Move ${c}: drag, or press the up and down arrows`} disabled={busy}
+        : <button type="button" className="grip" aria-label={`Move ${c}: drag, or press the up and down arrows`} disabled={!!busy}
             onKeyDown={e => {
               const to = e.key === 'ArrowUp' ? i - 1 : e.key === 'ArrowDown' ? i + 1 : -1;
               if (to < 0 || to >= order.length) return;
@@ -526,17 +551,17 @@ function CategoryList({ data, picked, onPick, onDone, onRenamed }: {
             }}>⠿</button>}
       <button type="button" className="cat-name" aria-pressed={c === picked} onClick={() => onPick(c)}>{c}<span className="soft small">{count(c)}</span></button>
       {!fixed && <span className="cat-tools">
-        <button type="button" className="quiet" disabled={busy} onClick={() => rename(c)}>Rename</button>
-        <button type="button" className="quiet" disabled={busy} onClick={() => remove(c)}>Delete</button>
+        <button type="button" className="quiet" disabled={!!busy} aria-busy={busy === 'rename:' + c || undefined} onClick={() => rename(c)}>Rename</button>
+        <button type="button" className="quiet" disabled={!!busy} aria-busy={busy === 'delete:' + c || undefined} onClick={() => remove(c)}>Delete</button>
       </span>}
     </li>;
   };
   return <div className="info cat-list">
     <div className="title"><h2>Categories</h2></div>
     <ul className="cats">{[...order, 'Other'].filter(c => data.categories.includes(c)).map(row)}</ul>
-    <form className="new-cat" onSubmit={e => { e.preventDefault(); const n = name.trim(); if (n) run(`${n} is added.`, async () => { await api('POST', '/api/admin/categories', { name: n }); setName(''); }); }}>
+    <form className="new-cat" onSubmit={e => { e.preventDefault(); const n = name.trim(); if (n) run(`${n} is added.`, async () => { await api('POST', '/api/admin/categories', { name: n }); setName(''); }, 'add'); }}>
       <input aria-label="New category" value={name} maxLength={24} onChange={e => setName(e.target.value)} placeholder="New category" />
-      <button type="submit" disabled={busy || !name.trim()}>Add</button>
+      <button type="submit" disabled={!!busy || !name.trim()} aria-busy={busy === 'add' || undefined}>Add</button>
     </form>
   </div>;
 }

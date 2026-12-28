@@ -176,7 +176,7 @@ fun EffectsScreen(store: Store, choosing: AlertKind?, onDetail: (Boolean) -> Uni
         val effect = shown?.let(Effects::find)
         if (shown != null && effect == null) {
             // Not on this phone yet. A finished download adds it to the list, and its own page replaces this one.
-            EffectDownload(published.firstOrNull { it.id == shown }, settings[choosing ?: AlertKind.FULL], onBack = { open = null })
+            EffectDownload(published.firstOrNull { it.id == shown }, onBack = { open = null })
         } else if (effect != null) {
             EffectDetail(
                 effect, settings, choosing,
@@ -399,7 +399,7 @@ private fun UpdateBar(entries: List<CatalogEntry>, text: String, button: String)
 
 /** An effect that is not on this phone yet: its picture, and a button to download it. */
 @Composable
-private fun EffectDownload(entry: CatalogEntry?, config: AlertConfig, onBack: () -> Unit) {
+private fun EffectDownload(entry: CatalogEntry?, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -407,13 +407,8 @@ private fun EffectDownload(entry: CatalogEntry?, config: AlertConfig, onBack: ()
     EffectPage(
         entry?.title.orEmpty(), entry?.id, onBack, choicesHeight = 16.dp,
         preview = {
-            if (entry != null) {
-                OnlinePicture(entry)
-                Shade(entry.dimCenter)
-                Column(
-                    Modifier.fillMaxSize().padding(16.dp), Arrangement.Center, Alignment.CenterHorizontally,
-                ) { AlarmWords(config, config.level, compact = true) }
-            }
+            // Only the effect, like its page once it is on the phone. The words and buttons are on the real alarm.
+            if (entry != null) OnlinePicture(entry)
         },
     ) {
         if (entry == null) {

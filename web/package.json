@@ -16,6 +16,7 @@
   "dependencies": {
     "@vercel/functions": "^4.0.8",
     "@webgpu/glslang": "^0.0.15",
+    "marked": "^18.4.4",
     "pg": "^8.23.1"
   },
   "devDependencies": {

@@ -32,7 +32,7 @@
       "destination": "/api/index?__path=/api/:path*"
     },
     {
-      "source": "/((?!api/|fx/|fx2/|thumb/|assets/|app/|textures/|catalog\\.|library\\.json).*)",
+      "source": "/((?!api/|fx/|fx2/|thumb/|assets/|app/|textures/|catalog\\.|library\\.json|guide\\.md).*)",
       "destination": "/"
     }
   ],
@@ -69,6 +69,15 @@
         {
           "key": "Cache-Control",
           "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/guide.md",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/markdown; charset=utf-8"
         }
       ]
     }

@@ -40,9 +40,9 @@ float squareDist(vec2 p, float rot, float rad) {
     return abs(max(q.x, q.y) - h) + max(0.0, min(q.x, q.y) - h);
 }
 
-vec4 darkmagic() {
-    vec2 uv = vUv, asp = uSize / uSize.y, p = uv * asp;
-    float t = uTime;
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = vec2(fragCoord.x, iResolution.y - fragCoord.y) / iResolution.xy, asp = iResolution.xy / iResolution.y, p = uv * asp;
+    float t = iTime;
     float grow = smoothstep(0.0, 3.0, t);
     float e = edge(uv);
     float fit = min(asp.x, 1.0);          // keeps the circle inside a tall phone screen
@@ -161,7 +161,7 @@ vec4 darkmagic() {
         float lum = dot(base, vec3(0.3, 0.59, 0.11));
         vec3 cursed = lum * vec3(0.35, 0.85, 0.45) * (1.0 - 0.55 * smoothstep(0.4, 1.1, e));
         base = mix(base, cursed, 0.8 * grow);
-        return liveOut(sat(mix(mix(base, fcol, fireA), vec3(0.0, 0.025, 0.01), tar * 0.8) + magic), max(grow, max(fireA, tar * 0.88)));
+        fragColor = vec4(sat(mix(mix(base, fcol, fireA), vec3(0.0, 0.025, 0.01), tar * 0.8) + magic), max(grow, max(fireA, tar * 0.88))); return;
     }
     float shade = smoothstep(0.3, 1.1, e) * 0.55 * grow;
     float a = max(fireA, shade);
@@ -172,5 +172,5 @@ vec4 darkmagic() {
     // Tar sits under the glowing lines: darken what is behind, then keep the lines on top.
     lit = mix(lit, vec3(0.0, 0.025, 0.01), tar * 0.8 * (1.0 - sat(add)));
     cover = max(cover, tar * 0.75);
-    return paint(lit, cover);
+    fragColor = vec4(lit, cover);
 }

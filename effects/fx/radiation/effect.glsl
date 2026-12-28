@@ -1,6 +1,6 @@
-vec4 radiation() {
-    vec2 uv = vUv, asp = uSize / uSize.y, p = uv * asp;
-    float t = uTime;
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = vec2(fragCoord.x, iResolution.y - fragCoord.y) / iResolution.xy, asp = iResolution.xy / iResolution.y, p = uv * asp;
+    float t = iTime;
     // Two layers of domain-warped toxic gas rolling in from the edges.
     vec2 q = vec2(fbm(p * 1.6 + t * 0.06), fbm(p * 1.6 + vec2(5.2, 1.3) - t * 0.05));
     vec2 r = vec2(fbm(p * 1.6 + 4.0 * q + vec2(1.7, 9.2) + t * 0.12), fbm(p * 1.6 + 4.0 * q + vec2(8.3, 2.8) - t * 0.1));
@@ -27,7 +27,7 @@ vec4 radiation() {
         vec2 w = (vec2(fbm(p * 5.0 + t), fbm(p * 5.0 - t)) - 0.5) * 0.012 * mask;
         vec3 base = scr(uv + w);
         base = mix(base, base * vec3(0.7, 1.15, 0.6), mask);
-        return liveOut(mix(base, col, a * 0.8) + vec3(0.6, 1, 0.3) * motes, max(mask, motes));
+        fragColor = vec4(mix(base, col, a * 0.8) + vec3(0.6, 1, 0.3) * motes, max(mask, motes)); return;
     }
-    return paint(col + vec3(0.6, 1, 0.3) * motes, a + motes);
+    fragColor = vec4(col + vec3(0.6, 1, 0.3) * motes, a + motes);
 }

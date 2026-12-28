@@ -11,6 +11,7 @@ on:
       - 'shared/textures/**'
       - 'android/app/src/main/assets/thumbs/**'
       - '.github/workflows/studio-*.yml'
+      - 'docs/shader-format.md'
 
 permissions:
   contents: read
@@ -36,9 +37,9 @@ jobs:
         working-directory: web
         run: npm ci --no-audit --no-fund
       - name: Test how effect controls and limits are read
-        run: node --test tools/effects/params.test.mjs tools/effects/rules.test.mjs tools/effects/live.test.mjs
+        run: node --test tools/effects/params.test.mjs tools/effects/rules.test.mjs tools/effects/live.test.mjs tools/effects/mainimage.test.mjs
       - name: Test that the server compiles every effect
-        run: node --test web/lib/compile.test.mjs
+        run: node --test web/lib/compile.test.mjs web/lib/guide.test.mjs
       - name: Check the types
         working-directory: web
         run: npx tsc -p .

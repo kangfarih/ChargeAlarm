@@ -12,6 +12,7 @@ import { writeAll } from './build.mjs';
 import { effectGlsl } from './assemble.mjs';
 import { checkManifest, checkOnline } from './rules.mjs';
 import { migrateEffect } from './params.mjs';
+import { toMainImage } from './mainimage.mjs';
 
 const args = process.argv.slice(2), check = args.includes('--check');
 const site = args.find(a => !a.startsWith('--')) || 'https://battery-alarm-effects-studio.vercel.app';
@@ -24,6 +25,8 @@ const get = async file => (await fetched(file)).text();
 const bytes = async file => Buffer.from(await (await fetched(file)).arrayBuffer());
 const sha = data => crypto.createHash('sha256').update(data).digest('hex');
 const ORDER = ['id', 'title', 'category', 'version', 'bundled', 'androidName', 'swiftCase', 'textures', 'dimCenter', 'glow'];
+const standard = (id, glsl) => { try { return toMainImage(id, glsl); } catch { return glsl; } };
+
 /** Writes one effect into effects/fx/ the way the repo keeps it: controls in effect.glsl, the rest in effect.json. */
 function save(full, glsl, picture) {
   const dir = path.join(EFFECTS, 'fx', full.id);
@@ -35,7 +38,9 @@ function save(full, glsl, picture) {
   // In the order the repo's files have, so git shows only what changed.
   const ordered = Object.fromEntries([...ORDER.filter(k => k in file), ...Object.keys(file).filter(k => !ORDER.includes(k))].map(k => [k, file[k]]));
   fs.writeFileSync(path.join(dir, 'effect.json'), JSON.stringify(ordered, null, 2) + '\n');
-  fs.writeFileSync(path.join(dir, 'effect.glsl'), moved.glsl);
+  // The repo keeps effects in the standard mainImage form; an effect published in the older form is rewritten,
+  // which keeps its picture.
+  fs.writeFileSync(path.join(dir, 'effect.glsl'), standard(full.id, moved.glsl));
   if (picture) fs.writeFileSync(path.join(PICTURES, `${full.id}.jpg`), picture);
 }
 

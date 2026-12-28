@@ -1,11 +1,12 @@
-vec4 fireworks() {
-    float tall = uSize.y / uSize.x;
-    vec2 p = vec2(vUv.x, vUv.y * tall);
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = vec2(fragCoord.x, iResolution.y - fragCoord.y) / iResolution.xy;   // 0,0 is the top left
+    float tall = iResolution.y / iResolution.x;
+    vec2 p = vec2(uv.x, uv.y * tall);
     vec3 col = vec3(0.0);
     // Seven bursts, each on its own clock, each a new place and colour every round.
     for (int i = 0; i < 7; i++) {
         float k = float(i);
-        float t = uTime * 0.55 + k * 0.157;
+        float t = iTime * 0.55 + k * 0.157;
         float round = floor(t);
         float age = fract(t);
         vec2 seed = hash2(vec2(round + k * 17.0, k * 3.1));
@@ -26,7 +27,7 @@ vec4 fireworks() {
     col = sat(col);
     float lit = sat(max(col.r, max(col.g, col.b)) * uStrength);
     if (uLive > 0.5) {
-        return liveOut(sat(scr(vUv) * 0.55 + col), 1.0);
+        fragColor = vec4(sat(scr(uv) * 0.55 + col), 1.0); return;
     }
-    return paint(col / max(lit, 0.001), lit);
+    fragColor = vec4(col / max(lit, 0.001), lit);
 }

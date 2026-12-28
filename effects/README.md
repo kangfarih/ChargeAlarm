@@ -11,7 +11,7 @@ effects/
   lib/platform.glsl        paint(), liveOut(), scr(), blurScr(): the helpers that read uniforms (Android, web)
   lib/platform.metal       the same four for Metal (Mac). Keep the two in step.
   fx/<id>/effect.json      name, category (which filter lists it on Android), textures, glow colour
-  fx/<id>/effect.glsl      the shader: its controls at the top, then one function  vec4 <id>() { ... }
+  fx/<id>/effect.glsl      the shader: its controls at the top, then Shadertoy's  void mainImage(...) { ... }
 ```
 
 ## Edit in the Studio
@@ -73,23 +73,23 @@ the change have to be published again.
 
 ## Writing an effect
 
-An effect is one function, `vec4 <id>() { ... }`, in GLSL ES 3.00. It returns premultiplied colour. Use `paint(colour, alpha)`
-when drawing over other apps and `liveOut(colour, cover)` when bending the picture behind it (`uLive > 0.5`).
+The full guide, with every input, control and limit and a worked example, is [docs/shader-format.md](../docs/shader-format.md).
 
-Inputs: `vUv` (0..1, top-left origin), `uSize` (pixels), `uTime` (seconds), `uStrength` (0.6..1, grows while ignored),
-`uFade`, `uKind` (0 charged alert, 1 low battery), `uPercent`, `uCursor`, textures `uTex0`/`uTex1` and the screen `uScreen`
-(use `scr(uv)` and `blurScr(uv, r)`).
+An effect is written the way Shadertoy writes one, `void mainImage(out vec4 fragColor, in vec2 fragCoord)`, in
+GLSL ES 3.00, so code copies straight between the Studio and Shadertoy-style previewers. `fragCoord` counts pixels
+from the bottom left, and `fragColor` is plain colour whose alpha is how much of the phone it covers. The build turns
+`mainImage` into the function the engine calls, `vec4 <id>()`, in place, so the apps' shared files and the Mac
+translation work as before (`fromShadertoy` in `assemble.mjs`). Shadertoy's `iResolution`, `iTime`, `iFrame`,
+`iMouse` and `iChannel0`/`1` work; the alarm adds `uKind`, `uPercent`, `uStrength`, `uLive` and `scr()`. The full
+list is in the guide.
 
-`vUv` starts at the top left, so `vUv.y` grows downwards. Shadertoy and most shader previewers start at the bottom
-left, so code pasted from them comes out upside down if it uses `vUv` in place of `fragCoord / iResolution.xy`.
-Code written for Shadertoy can also stay as it is: with `void mainImage(out vec4 fragColor, in vec2 fragCoord)` and
-no `vec4 <id>()`, the build adds the entry itself, gives `fragCoord` from the bottom left and maps `iResolution`,
-`iTime`, `iMouse`, `iFrame` and `iChannel0`/`1`. That works on the web and Android; an effect built into the apps
-still needs `vec4 <id>()`, because the Mac translation starts from it.
+Effects written in the older form, `vec4 <id>() { ... }` returning `paint()` or `liveOut()`, still work.
+`node tools/effects/to-mainimage.mjs` rewrites them into `mainImage` with the same picture, and the Studio does the
+same when one is opened.
 
 Rules that keep the Mac translation working:
 
-- Helper functions inside an effect file may not read `uTime`, `uSize`, `vUv` or any other uniform. Pass the value in.
+- Helper functions inside an effect file may not read `iTime`, `iResolution`, `uKind` or any other input. Pass the value in.
 - Use only the common subset: `vec2/3/4`, `float`, `int`, `mix`, `smoothstep`, `fract`, `floor`, `atan(y, x)`, `mod(x, y)`,
   `for` loops with a fixed count, `const` tables at the top of the file.
 - Name effect-local helpers so they do not clash with another effect's (all effects share one file).

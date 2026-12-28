@@ -41,6 +41,7 @@ function Header() {
       <nav aria-label="Pages">
         <NavLink to="/" end>Discover</NavLink>
         <NavLink to="/studio">Build</NavLink>
+        <NavLink to="/guide">Guide</NavLink>
         {me.data?.admin && <NavLink to="/admin">Review</NavLink>}
       </nav>
       <div className="account">

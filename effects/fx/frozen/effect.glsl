@@ -1,7 +1,7 @@
 // Frozen: looking through a thick, uneven sheet of ice. uTex0 = frost, uTex1 = ice normals.
-vec4 frozen() {
-    vec2 uv = vUv, asp = uSize / uSize.y, p = uv * asp;
-    float t = uTime;
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = vec2(fragCoord.x, iResolution.y - fragCoord.y) / iResolution.xy, asp = iResolution.xy / iResolution.y, p = uv * asp;
+    float t = iTime;
     float amount = smoothstep(0.0, 4.0, t);
 
     vec2 c = (uv - 0.5) * vec2(1.0, 1.15);
@@ -17,7 +17,7 @@ vec4 frozen() {
 
     vec3 tint = vec3(0.55, 0.80, 0.88);
     vec3 snow = vec3(0.86, 0.94, 0.97);
-    float specks = step(0.997, hash(floor(uv * uSize / 2.0))) * amount;
+    float specks = step(0.997, hash(floor(uv * iResolution.xy / 2.0))) * amount;
 
     if (uLive > 0.5) {
         vec3 base = blurScr(uv + bend, 2.0 + 6.0 * rim);
@@ -25,8 +25,8 @@ vec4 frozen() {
         vec3 iced = mix(base, lum * tint * 1.25 + tint * 0.18, 0.75);
         iced = mix(base, iced, amount);
         vec3 col = mix(iced, snow, rim * 0.92) + specks * 0.3;
-        return liveOut(sat(col), max(amount, rim));
+        fragColor = vec4(sat(col), max(amount, rim)); return;
     }
     float a = amount * 0.45 + rim * 0.9 + specks * 0.4;
-    return paint(mix(tint, snow, sat(rim)), a * uStrength / 0.72);
+    fragColor = vec4(mix(tint, snow, sat(rim)), a * uStrength / 0.72);
 }

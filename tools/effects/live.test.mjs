@@ -55,7 +55,7 @@ test('a built-in effect lists its controls for the app', () => {
   assert.match(kotlin, /detail = DetailLevels\(listOf\("Low", "High"\), 1\)/);
 });
 
-test('Shadertoy code with mainImage gets an entry that turns vUv round', async () => {
+test('Shadertoy code with mainImage becomes the entry, with fragCoord from the bottom left', async () => {
   const { checkManifest } = await import('./rules.mjs');
   const toy = `void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec2 uv = fragCoord / iResolution.xy;
@@ -64,11 +64,12 @@ test('Shadertoy code with mainImage gets an entry that turns vUv round', async (
 `;
   const t = { id: 'toy', title: 'Toy', category: 'Other', version: 1, glow: [0.5, 0.5, 0.5], textures: [] };
   checkManifest(t, toy, []);
-  assert.throws(() => checkManifest({ ...t, bundled: true }, toy, []), /built into the apps needs "vec4 toy\(\) \{"/);
+  checkManifest({ ...t, bundled: true }, toy, []);   // built-in effects may use it too: the Mac reads the entry it becomes
   const code = effectGlsl(t, toy);
-  assert.match(code, /vec2 uv = fragCoord \/ vec3\(uSize, 1\.0\)\.xy;/);
-  assert.match(code, /mainImage\(shadertoyColor, vec2\(vUv\.x, 1\.0 - vUv\.y\) \* uSize\)/);
+  assert.match(code, /^vec4 toy\(\) \{ vec2 mainImageCoord = vec2\(vUv\.x, 1\.0 - vUv\.y\) \* uSize; vec4 mainImageColor = vec4\(0\.0, 0\.0, 0\.0, 1\.0\);$/m);
+  assert.match(code, /vec2 uv = mainImageCoord \/ vec3\(uSize, 1\.0\)\.xy;/);
   assert.match(code, /sin\(\(uTime \* p_toy_speed\)\)/);
+  assert.match(code, /return \(paint\(mainImageColor\.rgb, mainImageColor\.a\) \* p_toy_intensity\); \}\s*$/);
   // An effect with its own entry is left as it is, even if it also has a mainImage.
-  assert.doesNotMatch(effectGlsl(m, CODE + toy.replace(/fx/g, 'x')), /shadertoyColor/);
+  assert.doesNotMatch(effectGlsl(m, CODE + toy.replace(/fx/g, 'x')), /mainImageColor/);
 });

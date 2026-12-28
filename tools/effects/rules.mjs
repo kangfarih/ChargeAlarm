@@ -26,10 +26,8 @@ export function checkManifest(m, glsl, textureFiles) {
     if (!['repeat', 'mirror', 'clamp'].includes(t.wrap || 'repeat')) throw new Error(`${m.id}: unknown texture wrap "${t.wrap}"`);
   }
   if (textures.length > 2) throw new Error(`${m.id}: at most two textures`);
-  if (!m.native && !hasEntry(m.id, glsl)) {
-    if (!shadertoyStyle(m.id, glsl)) throw new Error(`${m.id}: effect.glsl needs "vec4 ${m.id}() {", or Shadertoy's "void mainImage(out vec4 fragColor, in vec2 fragCoord)"`);
-    // The Mac app's code is translated from "vec4 <id>() {", which mainImage code does not have.
-    if (m.bundled === true) throw new Error(`${m.id}: an effect built into the apps needs "vec4 ${m.id}() {"; mainImage code works for effects published online`);
+  if (!m.native && !hasEntry(m.id, glsl) && !shadertoyStyle(m.id, glsl)) {
+    throw new Error(`${m.id}: the code needs Shadertoy's entry, "void mainImage(out vec4 fragColor, in vec2 fragCoord) {"`);
   }
 }
 

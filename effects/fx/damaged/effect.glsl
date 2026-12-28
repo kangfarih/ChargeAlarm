@@ -1,7 +1,7 @@
 // uTex0 = cracks.
-vec4 damaged() {
-    vec2 uv = vUv, aspect = uSize / uSize.y;
-    float t = uTime;
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = vec2(fragCoord.x, iResolution.y - fragCoord.y) / iResolution.xy, aspect = iResolution.xy / iResolution.y;
+    float t = iTime;
     float k = floor(t / 1.6), since = t - k * 1.6;
     float ang = hash(vec2(k, 3)) * 6.2831;
     vec2 from = 0.5 + vec2(cos(ang), sin(ang)) * 0.6;
@@ -15,14 +15,14 @@ vec4 damaged() {
     float c = 1.0 - texture(uTex0, uv * aspect * 0.9).r;
     float crackMask = (1.0 - smoothstep(0.3, 0.75, length((uv - vec2(0.12, 0.85)) * aspect)))
                     + (1.0 - smoothstep(0.2, 0.6, length((uv - vec2(0.9, 0.12)) * aspect)));
-    float crack = smoothstep(0.25, 0.7, c) * sat(crackMask) * sat(uTime);
+    float crack = smoothstep(0.25, 0.7, c) * sat(crackMask) * sat(iTime);
     vec3 col = mix(blood, vec3(1), crack * 0.8);
     float alpha = max(a, crack * 0.85) * uStrength;
     if (uLive > 0.5) {
         float daze = hit * 0.7 + vig * 0.4;
         vec2 off = vec2(0.008, 0.003) * daze;
         vec3 base = mix(blurScr(uv, 10.0 * daze), scr(uv + off), 0.4 * hit);
-        return liveOut(mix(base, col, sat(alpha)), max(daze, sat(alpha)));
+        fragColor = vec4(mix(base, col, sat(alpha)), max(daze, sat(alpha))); return;
     }
-    return paint(col, alpha);
+    fragColor = vec4(col, alpha);
 }

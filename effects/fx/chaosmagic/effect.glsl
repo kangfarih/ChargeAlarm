@@ -9,9 +9,9 @@ float hexLine(vec2 p, float r) {
     return abs(d - r);
 }
 
-vec4 chaosmagic() {
-    vec2 uv = vUv, asp = uSize / uSize.y;
-    float t = uTime;
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = vec2(fragCoord.x, iResolution.y - fragCoord.y) / iResolution.xy, asp = iResolution.xy / iResolution.y;
+    float t = iTime;
     float grow = smoothstep(0.0, 2.5, t);
     float e = edge(uv);
     float fit = min(asp.x, 1.0);
@@ -84,11 +84,11 @@ vec4 chaosmagic() {
         vec3 base = scr(uv + k * vec2(cos(ang + t * 0.6), sin(ang + t * 0.6)));
         float lum = dot(base, vec3(0.3, 0.59, 0.11));
         base = mix(base, lum * vec3(1.0, 0.35, 0.42), 0.7 * grow);
-        return liveOut(sat(mix(base, fcol, fireA * 0.9) + glowc * lines), max(grow, fireA));
+        fragColor = vec4(sat(mix(base, fcol, fireA * 0.9) + glowc * lines), max(grow, fireA)); return;
     }
     float shade = smoothstep(0.3, 1.1, e) * 0.55 * grow;
     float a = max(fireA, shade);
     vec3 col = mix(vec3(0.06, 0.0, 0.01), fcol, fireA / max(a, 1e-3));
     vec3 lit = mix(col, glowc, lines / max(a + lines, 1e-3));
-    return paint(lit, a + lines);
+    fragColor = vec4(lit, a + lines);
 }

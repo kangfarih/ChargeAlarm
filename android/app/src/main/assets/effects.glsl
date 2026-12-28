@@ -81,8 +81,8 @@ vec4 liveOut(vec3 c, float cover) { float a = sat(cover) * uFade; return vec4(c 
 // ======== Danger siren (danger) ========
 const float p_danger_speed = 1.0;
 const float p_danger_intensity = 1.0;
-vec4 danger() {
-    vec2 uv = vUv;
+vec4 danger() { vec2 mainImageCoord = vec2(vUv.x, 1.0 - vUv.y) * uSize; vec4 mainImageColor = vec4(0.0, 0.0, 0.0, 1.0);
+    vec2 uv = vec2(mainImageCoord.x, vec3(uSize, 1.0).y - mainImageCoord.y) / vec3(uSize, 1.0).xy;
     float beat = sq(0.5 - 0.5 * cos((uTime * p_danger_speed) * 5.0));
     float n = fbm(uv * 4.0 + vec2(0, (uTime * p_danger_speed) * 0.4));
     float e = edge(uv) + (n - 0.5) * 0.25;
@@ -91,22 +91,22 @@ vec4 danger() {
     float ang = atan(uv.y - 0.5, uv.x - 0.5);
     float sweep = pow(max(0.0, 0.5 + 0.5 * cos(ang - (uTime * p_danger_speed) * 3.0)), 8.0);
     float a = (glow * (0.45 + 0.45 * beat) + sweep * smoothstep(0.75, 1.1, e) * 0.5) * uStrength * 1.35;
-    a *= 0.9 + 0.1 * sin(uv.y * uSize.y * 1.5);
+    a *= 0.9 + 0.1 * sin(uv.y * vec3(uSize, 1.0).y * 1.5);
     if (uLive > 0.5) {
         float k = glow * 0.006 * (0.5 + beat);
         vec2 d = (uv - 0.5) * k;
         vec3 base = vec3(scr(uv + d).r, scr(uv).g, scr(uv - d).b);
-        return (liveOut(mix(base, col + sweep * 0.3, sat(a)), max(glow, sat(a))) * p_danger_intensity);
+        mainImageColor = vec4(mix(base, col + sweep * 0.3, sat(a)), max(glow, sat(a))); return (paint(mainImageColor.rgb, mainImageColor.a) * p_danger_intensity);
     }
-    return (paint(col + sweep * 0.3, a) * p_danger_intensity);
-}
+    mainImageColor = vec4(col + sweep * 0.3, a);
+return (paint(mainImageColor.rgb, mainImageColor.a) * p_danger_intensity); }
 
 
 // ======== Radiation (radiation) ========
 const float p_radiation_speed = 1.0;
 const float p_radiation_intensity = 1.0;
-vec4 radiation() {
-    vec2 uv = vUv, asp = uSize / uSize.y, p = uv * asp;
+vec4 radiation() { vec2 mainImageCoord = vec2(vUv.x, 1.0 - vUv.y) * uSize; vec4 mainImageColor = vec4(0.0, 0.0, 0.0, 1.0);
+    vec2 uv = vec2(mainImageCoord.x, vec3(uSize, 1.0).y - mainImageCoord.y) / vec3(uSize, 1.0).xy, asp = vec3(uSize, 1.0).xy / vec3(uSize, 1.0).y, p = uv * asp;
     float t = (uTime * p_radiation_speed);
     // Two layers of domain-warped toxic gas rolling in from the edges.
     vec2 q = vec2(fbm(p * 1.6 + t * 0.06), fbm(p * 1.6 + vec2(5.2, 1.3) - t * 0.05));
@@ -134,18 +134,18 @@ vec4 radiation() {
         vec2 w = (vec2(fbm(p * 5.0 + t), fbm(p * 5.0 - t)) - 0.5) * 0.012 * mask;
         vec3 base = scr(uv + w);
         base = mix(base, base * vec3(0.7, 1.15, 0.6), mask);
-        return (liveOut(mix(base, col, a * 0.8) + vec3(0.6, 1, 0.3) * motes, max(mask, motes)) * p_radiation_intensity);
+        mainImageColor = vec4(mix(base, col, a * 0.8) + vec3(0.6, 1, 0.3) * motes, max(mask, motes)); return (paint(mainImageColor.rgb, mainImageColor.a) * p_radiation_intensity);
     }
-    return (paint(col + vec3(0.6, 1, 0.3) * motes, a + motes) * p_radiation_intensity);
-}
+    mainImageColor = vec4(col + vec3(0.6, 1, 0.3) * motes, a + motes);
+return (paint(mainImageColor.rgb, mainImageColor.a) * p_radiation_intensity); }
 
 
 // ======== Damaged (damaged) ========
 const float p_damaged_speed = 1.0;
 const float p_damaged_intensity = 1.0;
 // uTex0 = cracks.
-vec4 damaged() {
-    vec2 uv = vUv, aspect = uSize / uSize.y;
+vec4 damaged() { vec2 mainImageCoord = vec2(vUv.x, 1.0 - vUv.y) * uSize; vec4 mainImageColor = vec4(0.0, 0.0, 0.0, 1.0);
+    vec2 uv = vec2(mainImageCoord.x, vec3(uSize, 1.0).y - mainImageCoord.y) / vec3(uSize, 1.0).xy, aspect = vec3(uSize, 1.0).xy / vec3(uSize, 1.0).y;
     float t = (uTime * p_damaged_speed);
     float k = floor(t / 1.6), since = t - k * 1.6;
     float ang = hash(vec2(k, 3)) * 6.2831;
@@ -167,17 +167,17 @@ vec4 damaged() {
         float daze = hit * 0.7 + vig * 0.4;
         vec2 off = vec2(0.008, 0.003) * daze;
         vec3 base = mix(blurScr(uv, 10.0 * daze), scr(uv + off), 0.4 * hit);
-        return (liveOut(mix(base, col, sat(alpha)), max(daze, sat(alpha))) * p_damaged_intensity);
+        mainImageColor = vec4(mix(base, col, sat(alpha)), max(daze, sat(alpha))); return (paint(mainImageColor.rgb, mainImageColor.a) * p_damaged_intensity);
     }
-    return (paint(col, alpha) * p_damaged_intensity);
-}
+    mainImageColor = vec4(col, alpha);
+return (paint(mainImageColor.rgb, mainImageColor.a) * p_damaged_intensity); }
 
 
 // ======== Old machine (oldtv) ========
 const float p_oldtv_speed = 1.0;
 const float p_oldtv_intensity = 1.0;
-vec4 oldtv() {
-    vec2 uv = vUv, px = uv * uSize;
+vec4 oldtv() { vec2 mainImageCoord = vec2(vUv.x, 1.0 - vUv.y) * uSize; vec4 mainImageColor = vec4(0.0, 0.0, 0.0, 1.0);
+    vec2 uv = vec2(mainImageCoord.x, vec3(uSize, 1.0).y - mainImageCoord.y) / vec3(uSize, 1.0).xy, px = uv * vec3(uSize, 1.0).xy;
     float t = (uTime * p_oldtv_speed);
     float seed = fract(t * 7.123) * 100.0;
     float grain = hash(px + seed) * 0.6 + hash(floor(px / 2.0) + seed * 1.7) * 0.4;
@@ -189,27 +189,27 @@ vec4 oldtv() {
     float vig = smoothstep(0.6, 1.2, edge(uv));
     if (uLive > 0.5) {
         vec2 cc = uv - 0.5;
-        vec2 cuv = 0.5 + cc * (1.0 + dot(cc, cc) * 0.12) + vec2(jitter / uSize.x, 0);
-        vec2 o = vec2(1.5 / uSize.x, 0);
+        vec2 cuv = 0.5 + cc * (1.0 + dot(cc, cc) * 0.12) + vec2(jitter / vec3(uSize, 1.0).x, 0);
+        vec2 o = vec2(1.5 / vec3(uSize, 1.0).x, 0);
         vec3 base = vec3(scr(cuv + o).r, scr(cuv).g, scr(cuv - o).b);
         base = mix(base, vec3(dot(base, vec3(0.3, 0.59, 0.11))), 0.45) * vec3(1.0, 0.96, 0.85);
         base = base * lines * flicker + (grain - 0.5) * 0.28 + band * 0.08;
         float outside = step(1.0, max(abs(cuv.x - 0.5), abs(cuv.y - 0.5)) * 2.0);
         base = mix(base, vec3(0), max(vig * 0.85, outside));
-        return (liveOut(base, 1.0) * p_oldtv_intensity);
+        mainImageColor = vec4(base, 1.0); return (paint(mainImageColor.rgb, mainImageColor.a) * p_oldtv_intensity);
     }
     vec3 col = mix(vec3(grain), vec3(0), vig);
     float a = (0.12 + 0.3 * grain) * lines * flicker + band * 0.15;
-    return (paint(col + band * 0.2, max(a, vig * 0.85) * uStrength) * p_oldtv_intensity);
-}
+    mainImageColor = vec4(col + band * 0.2, max(a, vig * 0.85) * uStrength);
+return (paint(mainImageColor.rgb, mainImageColor.a) * p_oldtv_intensity); }
 
 
 // ======== Frozen (frozen) ========
 const float p_frozen_speed = 1.0;
 const float p_frozen_intensity = 1.0;
 // Frozen: looking through a thick, uneven sheet of ice. uTex0 = frost, uTex1 = ice normals.
-vec4 frozen() {
-    vec2 uv = vUv, asp = uSize / uSize.y, p = uv * asp;
+vec4 frozen() { vec2 mainImageCoord = vec2(vUv.x, 1.0 - vUv.y) * uSize; vec4 mainImageColor = vec4(0.0, 0.0, 0.0, 1.0);
+    vec2 uv = vec2(mainImageCoord.x, vec3(uSize, 1.0).y - mainImageCoord.y) / vec3(uSize, 1.0).xy, asp = vec3(uSize, 1.0).xy / vec3(uSize, 1.0).y, p = uv * asp;
     float t = (uTime * p_frozen_speed);
     float amount = smoothstep(0.0, 4.0, t);
 
@@ -226,7 +226,7 @@ vec4 frozen() {
 
     vec3 tint = vec3(0.55, 0.80, 0.88);
     vec3 snow = vec3(0.86, 0.94, 0.97);
-    float specks = step(0.997, hash(floor(uv * uSize / 2.0))) * amount;
+    float specks = step(0.997, hash(floor(uv * vec3(uSize, 1.0).xy / 2.0))) * amount;
 
     if (uLive > 0.5) {
         vec3 base = blurScr(uv + bend, 2.0 + 6.0 * rim);
@@ -234,11 +234,11 @@ vec4 frozen() {
         vec3 iced = mix(base, lum * tint * 1.25 + tint * 0.18, 0.75);
         iced = mix(base, iced, amount);
         vec3 col = mix(iced, snow, rim * 0.92) + specks * 0.3;
-        return (liveOut(sat(col), max(amount, rim)) * p_frozen_intensity);
+        mainImageColor = vec4(sat(col), max(amount, rim)); return (paint(mainImageColor.rgb, mainImageColor.a) * p_frozen_intensity);
     }
     float a = amount * 0.45 + rim * 0.9 + specks * 0.4;
-    return (paint(mix(tint, snow, sat(rim)), a * uStrength / 0.72) * p_frozen_intensity);
-}
+    mainImageColor = vec4(mix(tint, snow, sat(rim)), a * uStrength / 0.72);
+return (paint(mainImageColor.rgb, mainImageColor.a) * p_frozen_intensity); }
 
 
 // ======== Power overload (overload) ========
@@ -264,8 +264,8 @@ vec2 borderPoint(float side, float pos, vec2 asp) {
     return vec2(-m, pos);
 }
 
-vec4 overload() {
-    vec2 uv = vUv, asp = uSize / uSize.y, p = uv * asp;
+vec4 overload() { vec2 mainImageCoord = vec2(vUv.x, 1.0 - vUv.y) * uSize; vec4 mainImageColor = vec4(0.0, 0.0, 0.0, 1.0);
+    vec2 uv = vec2(mainImageCoord.x, vec3(uSize, 1.0).y - mainImageCoord.y) / vec3(uSize, 1.0).xy, asp = vec3(uSize, 1.0).xy / vec3(uSize, 1.0).y, p = uv * asp;
     float t = (uTime * p_overload_speed);
     vec3 blue = vec3(0.45, 0.75, 1.0);
     float lit = 0.0;
@@ -290,17 +290,17 @@ vec4 overload() {
         float shake = sat(lit) * 0.003;
         vec3 base = scr(uv + vec2(vnoise(vec2(t * 50.0, 1.0)) - 0.5, vnoise(vec2(t * 50.0, 2.0)) - 0.5) * shake);
         vec3 c = mix(base, vec3(0.15, 0.35, 0.9), sat(a) * 0.55) + col * sat(lit - 0.3);
-        return (liveOut(c, sat(a + lit)) * p_overload_intensity);
+        mainImageColor = vec4(c, sat(a + lit)); return (paint(mainImageColor.rgb, mainImageColor.a) * p_overload_intensity);
     }
-    return (paint(col, (a + flash) * uStrength) * p_overload_intensity);
-}
+    mainImageColor = vec4(col, (a + flash) * uStrength);
+return (paint(mainImageColor.rgb, mainImageColor.a) * p_overload_intensity); }
 
 
 // ======== Water filling (water) ========
 const float p_water_speed = 1.0;
 const float p_water_intensity = 1.0;
-vec4 water() {
-    vec2 uv = vUv, asp = uSize / uSize.y, p = uv * asp;
+vec4 water() { vec2 mainImageCoord = vec2(vUv.x, 1.0 - vUv.y) * uSize; vec4 mainImageColor = vec4(0.0, 0.0, 0.0, 1.0);
+    vec2 uv = vec2(mainImageCoord.x, vec3(uSize, 1.0).y - mainImageCoord.y) / vec3(uSize, 1.0).xy, asp = vec3(uSize, 1.0).xy / vec3(uSize, 1.0).y, p = uv * asp;
     float t = (uTime * p_water_speed);
     float level = 1.0 - (uPercent / 100.0) * 0.9 * smoothstep(0.0, 3.0, t) * uFade;
     float x = uv.x * max(asp.x, 1.0);
@@ -336,35 +336,35 @@ vec4 water() {
         vec3 base = scr(uv + bend * below);
         vec3 wet = mix(base, base * tint * 1.6, 0.35 + 0.4 * depth) * (1.0 - depth * 0.35) + caus * 0.25;
         vec3 c = mix(base, wet, below) + (bub * below + meniscus) * 0.8;
-        return (liveOut(c, below + meniscus) * p_water_intensity);
+        mainImageColor = vec4(c, below + meniscus); return (paint(mainImageColor.rgb, mainImageColor.a) * p_water_intensity);
     }
     vec3 col = mix(tint * 1.3, tint * 0.5, depth) + caus * 0.35 + bub;
     float a = below * (0.3 + 0.3 * depth) + bub * below * 0.6 + meniscus * 0.8;
-    return (paint(col + meniscus, a) * p_water_intensity);
-}
+    mainImageColor = vec4(col + meniscus, a);
+return (paint(mainImageColor.rgb, mainImageColor.a) * p_water_intensity); }
 
 
 // ======== Lights out (lightsout) ========
 const float p_lightsout_speed = 1.0;
 const float p_lightsout_intensity = 1.0;
 // A torch beam in the dark; on a phone the spot wanders by itself.
-vec4 lightsout() {
-    vec2 uv = vUv, aspect = uSize / uSize.y;
+vec4 lightsout() { vec2 mainImageCoord = vec2(vUv.x, 1.0 - vUv.y) * uSize; vec4 mainImageColor = vec4(0.0, 0.0, 0.0, 1.0);
+    vec2 uv = vec2(mainImageCoord.x, vec3(uSize, 1.0).y - mainImageCoord.y) / vec3(uSize, 1.0).xy, aspect = vec3(uSize, 1.0).xy / vec3(uSize, 1.0).y;
     float dark = 0.93 * sat(0.35 + (uTime * p_lightsout_speed) / 6.0);
-    vec2 c = uCursor / uSize;
+    vec2 c = uCursor / vec3(uSize, 1.0).xy;
     float d = length((uv - c) * aspect);
     float flick = 0.97 + 0.03 * vnoise(vec2((uTime * p_lightsout_speed) * 14.0, 4.0));
     float beam = smoothstep(0.1 * flick, 0.27, d);
-    float grain = hash(uv * uSize + fract((uTime * p_lightsout_speed) * 7.1) * 50.0) * 0.05;
-    return (paint(vec3(0.0, 0.0, 0.02), beam * dark + grain * beam) * p_lightsout_intensity);
-}
+    float grain = hash(uv * vec3(uSize, 1.0).xy + fract((uTime * p_lightsout_speed) * 7.1) * 50.0) * 0.05;
+    mainImageColor = vec4(vec3(0.0, 0.0, 0.02), beam * dark + grain * beam);
+return (paint(mainImageColor.rgb, mainImageColor.a) * p_lightsout_intensity); }
 
 
 // ======== Glitch (glitch) ========
 const float p_glitch_speed = 1.0;
 const float p_glitch_intensity = 1.0;
-vec4 glitch() {
-    vec2 uv = vUv, px = uv * uSize;
+vec4 glitch() { vec2 mainImageCoord = vec2(vUv.x, 1.0 - vUv.y) * uSize; vec4 mainImageColor = vec4(0.0, 0.0, 0.0, 1.0);
+    vec2 uv = vec2(mainImageCoord.x, vec3(uSize, 1.0).y - mainImageCoord.y) / vec3(uSize, 1.0).xy, px = uv * vec3(uSize, 1.0).xy;
     float t = (uTime * p_glitch_speed);
     float tick = floor(t * 14.0);
     float burst = smoothstep(0.55, 0.75, vnoise(vec2(t * 2.2, 3.0)));
@@ -382,14 +382,14 @@ vec4 glitch() {
         vec3 base = vec3(scr(g + vec2(split, 0)).r, scr(g).g, scr(g - vec2(split, 0)).b);
         if (block > 0.5 && hash(blk + 9.0) > 0.6) base = 1.0 - base;
         base = floor(base * (8.0 - 5.0 * block)) / (8.0 - 5.0 * block) + scan;
-        return (liveOut(base, sat(tear + block + burst * 0.4 + 0.08)) * p_glitch_intensity);
+        mainImageColor = vec4(base, sat(tear + block + burst * 0.4 + 0.08)); return (paint(mainImageColor.rgb, mainImageColor.a) * p_glitch_intensity);
     }
     float ch = floor(hash(vec2(row, tick + 3.0)) * 3.0);
     vec3 col = ch < 1.0 ? vec3(1, 0.1, 0.3) : ch < 2.0 ? vec3(0.1, 1, 0.8) : vec3(0.3, 0.4, 1);
     float xs = hash(vec2(row, tick + 1.0)), xw = 0.1 + 0.5 * hash(vec2(row, tick + 2.0));
     float slice = tear * step(xs, uv.x) * step(uv.x, xs + xw);
-    return (paint(mix(col, vec3(1), block * 0.5), (slice * 0.5 + block * 0.6 + abs(scan)) * uStrength) * p_glitch_intensity);
-}
+    mainImageColor = vec4(mix(col, vec3(1), block * 0.5), (slice * 0.5 + block * 0.6 + abs(scan)) * uStrength);
+return (paint(mainImageColor.rgb, mainImageColor.a) * p_glitch_intensity); }
 
 
 // ======== Dark magic (darkmagic) ========
@@ -437,8 +437,8 @@ float squareDist(vec2 p, float rot, float rad) {
     return abs(max(q.x, q.y) - h) + max(0.0, min(q.x, q.y) - h);
 }
 
-vec4 darkmagic() {
-    vec2 uv = vUv, asp = uSize / uSize.y, p = uv * asp;
+vec4 darkmagic() { vec2 mainImageCoord = vec2(vUv.x, 1.0 - vUv.y) * uSize; vec4 mainImageColor = vec4(0.0, 0.0, 0.0, 1.0);
+    vec2 uv = vec2(mainImageCoord.x, vec3(uSize, 1.0).y - mainImageCoord.y) / vec3(uSize, 1.0).xy, asp = vec3(uSize, 1.0).xy / vec3(uSize, 1.0).y, p = uv * asp;
     float t = (uTime * p_darkmagic_speed);
     float grow = smoothstep(0.0, 3.0, t);
     float e = edge(uv);
@@ -558,7 +558,7 @@ vec4 darkmagic() {
         float lum = dot(base, vec3(0.3, 0.59, 0.11));
         vec3 cursed = lum * vec3(0.35, 0.85, 0.45) * (1.0 - 0.55 * smoothstep(0.4, 1.1, e));
         base = mix(base, cursed, 0.8 * grow);
-        return (liveOut(sat(mix(mix(base, fcol, fireA), vec3(0.0, 0.025, 0.01), tar * 0.8) + magic), max(grow, max(fireA, tar * 0.88))) * p_darkmagic_intensity);
+        mainImageColor = vec4(sat(mix(mix(base, fcol, fireA), vec3(0.0, 0.025, 0.01), tar * 0.8) + magic), max(grow, max(fireA, tar * 0.88))); return (paint(mainImageColor.rgb, mainImageColor.a) * p_darkmagic_intensity);
     }
     float shade = smoothstep(0.3, 1.1, e) * 0.55 * grow;
     float a = max(fireA, shade);
@@ -569,8 +569,8 @@ vec4 darkmagic() {
     // Tar sits under the glowing lines: darken what is behind, then keep the lines on top.
     lit = mix(lit, vec3(0.0, 0.025, 0.01), tar * 0.8 * (1.0 - sat(add)));
     cover = max(cover, tar * 0.75);
-    return (paint(lit, cover) * p_darkmagic_intensity);
-}
+    mainImageColor = vec4(lit, cover);
+return (paint(mainImageColor.rgb, mainImageColor.a) * p_darkmagic_intensity); }
 
 
 // ======== Chaos magic (chaosmagic) ========
@@ -587,8 +587,8 @@ float hexLine(vec2 p, float r) {
     return abs(d - r);
 }
 
-vec4 chaosmagic() {
-    vec2 uv = vUv, asp = uSize / uSize.y;
+vec4 chaosmagic() { vec2 mainImageCoord = vec2(vUv.x, 1.0 - vUv.y) * uSize; vec4 mainImageColor = vec4(0.0, 0.0, 0.0, 1.0);
+    vec2 uv = vec2(mainImageCoord.x, vec3(uSize, 1.0).y - mainImageCoord.y) / vec3(uSize, 1.0).xy, asp = vec3(uSize, 1.0).xy / vec3(uSize, 1.0).y;
     float t = (uTime * p_chaosmagic_speed);
     float grow = smoothstep(0.0, 2.5, t);
     float e = edge(uv);
@@ -662,14 +662,14 @@ vec4 chaosmagic() {
         vec3 base = scr(uv + k * vec2(cos(ang + t * 0.6), sin(ang + t * 0.6)));
         float lum = dot(base, vec3(0.3, 0.59, 0.11));
         base = mix(base, lum * vec3(1.0, 0.35, 0.42), 0.7 * grow);
-        return (liveOut(sat(mix(base, fcol, fireA * 0.9) + glowc * lines), max(grow, fireA)) * p_chaosmagic_intensity);
+        mainImageColor = vec4(sat(mix(base, fcol, fireA * 0.9) + glowc * lines), max(grow, fireA)); return (paint(mainImageColor.rgb, mainImageColor.a) * p_chaosmagic_intensity);
     }
     float shade = smoothstep(0.3, 1.1, e) * 0.55 * grow;
     float a = max(fireA, shade);
     vec3 col = mix(vec3(0.06, 0.0, 0.01), fcol, fireA / max(a, 1e-3));
     vec3 lit = mix(col, glowc, lines / max(a + lines, 1e-3));
-    return (paint(lit, a + lines) * p_chaosmagic_intensity);
-}
+    mainImageColor = vec4(lit, a + lines);
+return (paint(mainImageColor.rgb, mainImageColor.a) * p_chaosmagic_intensity); }
 
 
 // ======== Sorcerer magic (sorcerermagic) ========
@@ -713,8 +713,8 @@ float mandala(vec2 c, float t, float seed) {
     return m;
 }
 
-vec4 sorcerermagic() {
-    vec2 uv = vUv, asp = uSize / uSize.y;
+vec4 sorcerermagic() { vec2 mainImageCoord = vec2(vUv.x, 1.0 - vUv.y) * uSize; vec4 mainImageColor = vec4(0.0, 0.0, 0.0, 1.0);
+    vec2 uv = vec2(mainImageCoord.x, vec3(uSize, 1.0).y - mainImageCoord.y) / vec3(uSize, 1.0).xy, asp = vec3(uSize, 1.0).xy / vec3(uSize, 1.0).y;
     float t = (uTime * p_sorcerermagic_speed);
     float grow = smoothstep(0.0, 2.5, t);
     float e = edge(uv);
@@ -762,14 +762,14 @@ vec4 sorcerermagic() {
         vec3 base = scr(uv + sw * vec2(c.y, -c.x));
         float lum = dot(base, vec3(0.3, 0.59, 0.11));
         base = mix(base, lum * vec3(1.0, 0.72, 0.4), 0.7 * grow);
-        return (liveOut(sat(mix(base, fcol, fireA) + lineCol * lines + gold * sparks * 0.3), max(grow, fireA)) * p_sorcerermagic_intensity);
+        mainImageColor = vec4(sat(mix(base, fcol, fireA) + lineCol * lines + gold * sparks * 0.3), max(grow, fireA)); return (paint(mainImageColor.rgb, mainImageColor.a) * p_sorcerermagic_intensity);
     }
     float shade = smoothstep(0.3, 1.1, e) * 0.5 * grow;
     float a = max(fireA, shade);
     vec3 col = mix(vec3(0.07, 0.02, 0.0), fcol, fireA / max(a, 1e-3));
     vec3 lit = mix(col, lineCol, lines / max(a + lines, 1e-3));
-    return (paint(lit, a + lines) * p_sorcerermagic_intensity);
-}
+    mainImageColor = vec4(lit, a + lines);
+return (paint(mainImageColor.rgb, mainImageColor.a) * p_sorcerermagic_intensity); }
 
 
 void main() {

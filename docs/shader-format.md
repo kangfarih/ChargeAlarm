@@ -1,6 +1,8 @@
 # Writing a ChargeAlarm effect shader
 
-A guide for people and for AI agents. It covers what an effect's code must look like, so that it compiles in the
+A guide for people and for AI agents. It is also on the Studio site, as a page at
+[/guide](https://battery-alarm-effects-studio.vercel.app/guide) and as plain text at
+[/guide.md](https://battery-alarm-effects-studio.vercel.app/guide.md). It covers what an effect's code must look like, so that it compiles in the
 Studio, on Android and (for effects built into the apps) on the Mac, and so that every setting shows up on the
 Studio's **Controls** tab and on the phone.
 

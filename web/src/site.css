@@ -31,6 +31,17 @@ p { margin: 0 0 12px; max-width: 65ch; }
 #top .account { display: flex; align-items: center; gap: 12px; }
 main { width: 100%; max-width: 960px; margin: 0 auto; padding: 24px var(--gap) 64px; flex: 1; }
 main.text { max-width: 760px; } main.text h2 { margin-top: 28px; } main.text li { margin-bottom: 8px; }
+/* The shader guide: code, tables and inline names from docs/shader-format.md. */
+main.guide { max-width: 860px; }
+main.guide h3 { margin-top: 22px; }
+main.guide code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .875em; background: var(--code); border-radius: 6px; padding: 1px 5px; }
+main.guide pre { background: var(--code); border-radius: 16px; padding: 16px; overflow-x: auto; line-height: 1.5; }
+main.guide pre code { background: none; padding: 0; font-size: .85rem; }
+main.guide .table { overflow-x: auto; }
+main.guide table { border-collapse: collapse; width: 100%; font-size: .9rem; margin: 12px 0 20px; }
+main.guide th, main.guide td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+main.guide th { color: var(--soft); font-weight: 600; }
+main.guide a { color: var(--mint); }
 footer { padding: 20px var(--gap); display: flex; flex-wrap: wrap; gap: 6px 24px; font-size: .9rem; }
 footer a { color: var(--soft); }
 

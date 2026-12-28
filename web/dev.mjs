@@ -33,7 +33,7 @@ useStandIn(async token => token.startsWith('stand-in:') ? {
 const BUILT = process.argv.includes('--built'), PACKED = path.join(HERE, 'dist/public');
 const headers = Object.fromEntries(JSON.parse(fs.readFileSync(path.join(HERE, 'vercel.json'))).headers[0].headers.map(h => [h.key, h.value]));
 if (!BUILT) delete headers['Content-Security-Policy'];
-const TYPES = { '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+const TYPES = { '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.md': 'text/markdown; charset=utf-8' };
 function file(url) {
   if (BUILT) {
     if (url.includes('..')) return null;
@@ -44,6 +44,7 @@ function file(url) {
   }
   if (url.startsWith('/textures/')) return path.join(TEXTURES, path.basename(url));
   if (url.startsWith('/app/')) return path.join(PICTURES, path.basename(url));
+  if (url === '/guide.md') return path.join(HERE, '../docs/shader-format.md');
   return null;
 }
 const vite = BUILT ? null : await createServer({ configFile: path.join(HERE, 'vite.config.ts'), server: { middlewareMode: true }, appType: 'spa' });

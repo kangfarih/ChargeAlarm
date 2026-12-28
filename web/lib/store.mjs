@@ -102,14 +102,25 @@ export const drafts = person => query(
       where s.id = d.id and s.owner = d.owner order by number desc limit 1) as submission
    from drafts d where owner = $1 order by updated_at desc`, [person.githubId]);
 
+/**
+ * Drafts that are not out yet. An author keeps their draft after it is published, to make the next version from,
+ * so one that is the same as its published version is left out, and one changed since says which version is out.
+ */
 export const adminDrafts = () => query(
-  `select d.id, d.manifest, d.glsl, d.revision, d.updated_at, d.owner as github_id, p.username, coalesce(p.guest, false) as guest
-   from drafts d left join people p on p.github_id = d.owner
-   where not exists (
-     select 1 from submissions s
-     where s.id = d.id and s.owner = d.owner and s.status = 'submitted'
-   )
-   order by d.updated_at desc`);
+  `select * from (
+     select d.id, d.manifest, d.glsl, d.revision, d.updated_at, d.owner as github_id, p.username, coalesce(p.guest, false) as guest,
+       v.version as published,
+       v.version is not null and (d.glsl is distinct from v.source
+         or (select jsonb_object_agg(k, d.manifest::jsonb -> k) from unnest(array['title', 'category', 'dimCenter', 'textures', 'glow']) k)
+            is distinct from (select jsonb_object_agg(k, v.manifest::jsonb -> k) from unnest(array['title', 'category', 'dimCenter', 'textures', 'glow']) k)) as changed
+     from drafts d left join people p on p.github_id = d.owner
+     left join versions v on v.id = d.id and v.listed and v.owner is not distinct from d.owner
+     where not exists (
+       select 1 from submissions s
+       where s.id = d.id and s.owner = d.owner and s.status = 'submitted'
+     )
+   ) x where published is null or changed
+   order by updated_at desc`);
 
 export const adminDraft = (githubId, id) => tx(async client => {
   const { rows } = await client.query(

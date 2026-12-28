@@ -154,8 +154,8 @@ enum GeneratedShaders {
     constant float p_danger_speed = 1.0;
     constant float p_danger_intensity = 1.0;
     fragment float4 danger(V in [[stage_in]], constant U& u [[buffer(0)]], texture2d<float> s [[texture(2)]]) {
-
-        float2 uv = in.uv;
+     float2 mainImageCoord = float2(in.uv.x, 1.0 - in.uv.y) * u.size; float4 mainImageColor = float4(0.0, 0.0, 0.0, 1.0);
+        float2 uv = float2(mainImageCoord.x, float3(u.size, 1.0).y - mainImageCoord.y) / float3(u.size, 1.0).xy;
         float beat = sq(0.5 - 0.5 * cos((u.time * p_danger_speed) * 5.0));
         float n = fbm(uv * 4.0 + float2(0, (u.time * p_danger_speed) * 0.4));
         float e = edge(uv) + (n - 0.5) * 0.25;
@@ -164,22 +164,22 @@ enum GeneratedShaders {
         float ang = atan2(uv.y - 0.5, uv.x - 0.5);
         float sweep = pow(max(0.0, 0.5 + 0.5 * cos(ang - (u.time * p_danger_speed) * 3.0)), 8.0);
         float a = (glow * (0.45 + 0.45 * beat) + sweep * smoothstep(0.75, 1.1, e) * 0.5) * u.strength * 1.35;
-        a *= 0.9 + 0.1 * sin(uv.y * u.size.y * 1.5);
+        a *= 0.9 + 0.1 * sin(uv.y * float3(u.size, 1.0).y * 1.5);
         if (u.live > 0.5) {
             float k = glow * 0.006 * (0.5 + beat);
             float2 d = (uv - 0.5) * k;
             float3 base = float3(scr(s, uv + d).r, scr(s, uv).g, scr(s, uv - d).b);
-            return (liveOut(u, mix(base, col + sweep * 0.3, sat(a)), max(glow, sat(a))) * p_danger_intensity);
+            mainImageColor = float4(mix(base, col + sweep * 0.3, sat(a)), max(glow, sat(a))); return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_danger_intensity);
         }
-        return (paint(u, col + sweep * 0.3, a) * p_danger_intensity);
-    }
+        mainImageColor = float4(col + sweep * 0.3, a);
+    return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_danger_intensity); }
 
     // ======== Radiation (radiation) ========
     constant float p_radiation_speed = 1.0;
     constant float p_radiation_intensity = 1.0;
     fragment float4 radiation(V in [[stage_in]], constant U& u [[buffer(0)]], texture2d<float> s [[texture(2)]]) {
-
-        float2 uv = in.uv, asp = u.size / u.size.y, p = uv * asp;
+     float2 mainImageCoord = float2(in.uv.x, 1.0 - in.uv.y) * u.size; float4 mainImageColor = float4(0.0, 0.0, 0.0, 1.0);
+        float2 uv = float2(mainImageCoord.x, float3(u.size, 1.0).y - mainImageCoord.y) / float3(u.size, 1.0).xy, asp = float3(u.size, 1.0).xy / float3(u.size, 1.0).y, p = uv * asp;
         float t = (u.time * p_radiation_speed);
         // Two layers of domain-warped toxic gas rolling in from the edges.
         float2 q = float2(fbm(p * 1.6 + t * 0.06), fbm(p * 1.6 + float2(5.2, 1.3) - t * 0.05));
@@ -207,10 +207,10 @@ enum GeneratedShaders {
             float2 w = (float2(fbm(p * 5.0 + t), fbm(p * 5.0 - t)) - 0.5) * 0.012 * mask;
             float3 base = scr(s, uv + w);
             base = mix(base, base * float3(0.7, 1.15, 0.6), mask);
-            return (liveOut(u, mix(base, col, a * 0.8) + float3(0.6, 1, 0.3) * motes, max(mask, motes)) * p_radiation_intensity);
+            mainImageColor = float4(mix(base, col, a * 0.8) + float3(0.6, 1, 0.3) * motes, max(mask, motes)); return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_radiation_intensity);
         }
-        return (paint(u, col + float3(0.6, 1, 0.3) * motes, a + motes) * p_radiation_intensity);
-    }
+        mainImageColor = float4(col + float3(0.6, 1, 0.3) * motes, a + motes);
+    return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_radiation_intensity); }
 
     // ======== Damaged (damaged) ========
     constant float p_damaged_speed = 1.0;
@@ -218,8 +218,8 @@ enum GeneratedShaders {
     // uTex0 = cracks.
     fragment float4 damaged(V in [[stage_in]], constant U& u [[buffer(0)]], texture2d<float> t0 [[texture(0)]], texture2d<float> s [[texture(2)]]) {
         constexpr sampler smp0(address::repeat, filter::linear);
-
-        float2 uv = in.uv, aspect = u.size / u.size.y;
+     float2 mainImageCoord = float2(in.uv.x, 1.0 - in.uv.y) * u.size; float4 mainImageColor = float4(0.0, 0.0, 0.0, 1.0);
+        float2 uv = float2(mainImageCoord.x, float3(u.size, 1.0).y - mainImageCoord.y) / float3(u.size, 1.0).xy, aspect = float3(u.size, 1.0).xy / float3(u.size, 1.0).y;
         float t = (u.time * p_damaged_speed);
         float k = floor(t / 1.6), since = t - k * 1.6;
         float ang = hash(float2(k, 3)) * 6.2831;
@@ -241,17 +241,17 @@ enum GeneratedShaders {
             float daze = hit * 0.7 + vig * 0.4;
             float2 off = float2(0.008, 0.003) * daze;
             float3 base = mix(blurScr(s, u.size, uv, 10.0 * daze), scr(s, uv + off), 0.4 * hit);
-            return (liveOut(u, mix(base, col, sat(alpha)), max(daze, sat(alpha))) * p_damaged_intensity);
+            mainImageColor = float4(mix(base, col, sat(alpha)), max(daze, sat(alpha))); return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_damaged_intensity);
         }
-        return (paint(u, col, alpha) * p_damaged_intensity);
-    }
+        mainImageColor = float4(col, alpha);
+    return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_damaged_intensity); }
 
     // ======== Old machine (oldtv) ========
     constant float p_oldtv_speed = 1.0;
     constant float p_oldtv_intensity = 1.0;
     fragment float4 oldtv(V in [[stage_in]], constant U& u [[buffer(0)]], texture2d<float> s [[texture(2)]]) {
-
-        float2 uv = in.uv, px = uv * u.size;
+     float2 mainImageCoord = float2(in.uv.x, 1.0 - in.uv.y) * u.size; float4 mainImageColor = float4(0.0, 0.0, 0.0, 1.0);
+        float2 uv = float2(mainImageCoord.x, float3(u.size, 1.0).y - mainImageCoord.y) / float3(u.size, 1.0).xy, px = uv * float3(u.size, 1.0).xy;
         float t = (u.time * p_oldtv_speed);
         float seed = fract(t * 7.123) * 100.0;
         float grain = hash(px + seed) * 0.6 + hash(floor(px / 2.0) + seed * 1.7) * 0.4;
@@ -263,19 +263,19 @@ enum GeneratedShaders {
         float vig = smoothstep(0.6, 1.2, edge(uv));
         if (u.live > 0.5) {
             float2 cc = uv - 0.5;
-            float2 cuv = 0.5 + cc * (1.0 + dot(cc, cc) * 0.12) + float2(jitter / u.size.x, 0);
-            float2 o = float2(1.5 / u.size.x, 0);
+            float2 cuv = 0.5 + cc * (1.0 + dot(cc, cc) * 0.12) + float2(jitter / float3(u.size, 1.0).x, 0);
+            float2 o = float2(1.5 / float3(u.size, 1.0).x, 0);
             float3 base = float3(scr(s, cuv + o).r, scr(s, cuv).g, scr(s, cuv - o).b);
             base = mix(base, float3(dot(base, float3(0.3, 0.59, 0.11))), 0.45) * float3(1.0, 0.96, 0.85);
             base = base * lines * flicker + (grain - 0.5) * 0.28 + band * 0.08;
             float outside = step(1.0, max(abs(cuv.x - 0.5), abs(cuv.y - 0.5)) * 2.0);
             base = mix(base, float3(0), max(vig * 0.85, outside));
-            return (liveOut(u, base, 1.0) * p_oldtv_intensity);
+            mainImageColor = float4(base, 1.0); return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_oldtv_intensity);
         }
         float3 col = mix(float3(grain), float3(0), vig);
         float a = (0.12 + 0.3 * grain) * lines * flicker + band * 0.15;
-        return (paint(u, col + band * 0.2, max(a, vig * 0.85) * u.strength) * p_oldtv_intensity);
-    }
+        mainImageColor = float4(col + band * 0.2, max(a, vig * 0.85) * u.strength);
+    return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_oldtv_intensity); }
 
     // ======== Frozen (frozen) ========
     constant float p_frozen_speed = 1.0;
@@ -284,8 +284,8 @@ enum GeneratedShaders {
     fragment float4 frozen(V in [[stage_in]], constant U& u [[buffer(0)]], texture2d<float> t0 [[texture(0)]], texture2d<float> t1 [[texture(1)]], texture2d<float> s [[texture(2)]]) {
         constexpr sampler smp0(address::mirrored_repeat, filter::linear);
         constexpr sampler smp1(address::mirrored_repeat, filter::linear);
-
-        float2 uv = in.uv, asp = u.size / u.size.y, p = uv * asp;
+     float2 mainImageCoord = float2(in.uv.x, 1.0 - in.uv.y) * u.size; float4 mainImageColor = float4(0.0, 0.0, 0.0, 1.0);
+        float2 uv = float2(mainImageCoord.x, float3(u.size, 1.0).y - mainImageCoord.y) / float3(u.size, 1.0).xy, asp = float3(u.size, 1.0).xy / float3(u.size, 1.0).y, p = uv * asp;
         float t = (u.time * p_frozen_speed);
         float amount = smoothstep(0.0, 4.0, t);
 
@@ -302,7 +302,7 @@ enum GeneratedShaders {
 
         float3 tint = float3(0.55, 0.80, 0.88);
         float3 snow = float3(0.86, 0.94, 0.97);
-        float specks = step(0.997, hash(floor(uv * u.size / 2.0))) * amount;
+        float specks = step(0.997, hash(floor(uv * float3(u.size, 1.0).xy / 2.0))) * amount;
 
         if (u.live > 0.5) {
             float3 base = blurScr(s, u.size, uv + bend, 2.0 + 6.0 * rim);
@@ -310,11 +310,11 @@ enum GeneratedShaders {
             float3 iced = mix(base, lum * tint * 1.25 + tint * 0.18, 0.75);
             iced = mix(base, iced, amount);
             float3 col = mix(iced, snow, rim * 0.92) + specks * 0.3;
-            return (liveOut(u, sat(col), max(amount, rim)) * p_frozen_intensity);
+            mainImageColor = float4(sat(col), max(amount, rim)); return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_frozen_intensity);
         }
         float a = amount * 0.45 + rim * 0.9 + specks * 0.4;
-        return (paint(u, mix(tint, snow, sat(rim)), a * u.strength / 0.72) * p_frozen_intensity);
-    }
+        mainImageColor = float4(mix(tint, snow, sat(rim)), a * u.strength / 0.72);
+    return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_frozen_intensity); }
 
     // ======== Power overload (overload) ========
     constant float p_overload_speed = 1.0;
@@ -340,8 +340,8 @@ enum GeneratedShaders {
     }
 
     fragment float4 overload(V in [[stage_in]], constant U& u [[buffer(0)]], texture2d<float> s [[texture(2)]]) {
-
-        float2 uv = in.uv, asp = u.size / u.size.y, p = uv * asp;
+     float2 mainImageCoord = float2(in.uv.x, 1.0 - in.uv.y) * u.size; float4 mainImageColor = float4(0.0, 0.0, 0.0, 1.0);
+        float2 uv = float2(mainImageCoord.x, float3(u.size, 1.0).y - mainImageCoord.y) / float3(u.size, 1.0).xy, asp = float3(u.size, 1.0).xy / float3(u.size, 1.0).y, p = uv * asp;
         float t = (u.time * p_overload_speed);
         float3 blue = float3(0.45, 0.75, 1.0);
         float lit = 0.0;
@@ -366,17 +366,17 @@ enum GeneratedShaders {
             float shake = sat(lit) * 0.003;
             float3 base = scr(s, uv + float2(vnoise(float2(t * 50.0, 1.0)) - 0.5, vnoise(float2(t * 50.0, 2.0)) - 0.5) * shake);
             float3 c = mix(base, float3(0.15, 0.35, 0.9), sat(a) * 0.55) + col * sat(lit - 0.3);
-            return (liveOut(u, c, sat(a + lit)) * p_overload_intensity);
+            mainImageColor = float4(c, sat(a + lit)); return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_overload_intensity);
         }
-        return (paint(u, col, (a + flash) * u.strength) * p_overload_intensity);
-    }
+        mainImageColor = float4(col, (a + flash) * u.strength);
+    return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_overload_intensity); }
 
     // ======== Water filling (water) ========
     constant float p_water_speed = 1.0;
     constant float p_water_intensity = 1.0;
     fragment float4 water(V in [[stage_in]], constant U& u [[buffer(0)]], texture2d<float> s [[texture(2)]]) {
-
-        float2 uv = in.uv, asp = u.size / u.size.y, p = uv * asp;
+     float2 mainImageCoord = float2(in.uv.x, 1.0 - in.uv.y) * u.size; float4 mainImageColor = float4(0.0, 0.0, 0.0, 1.0);
+        float2 uv = float2(mainImageCoord.x, float3(u.size, 1.0).y - mainImageCoord.y) / float3(u.size, 1.0).xy, asp = float3(u.size, 1.0).xy / float3(u.size, 1.0).y, p = uv * asp;
         float t = (u.time * p_water_speed);
         float level = 1.0 - (u.percent / 100.0) * 0.9 * smoothstep(0.0, 3.0, t) * u.fade;
         float x = uv.x * max(asp.x, 1.0);
@@ -412,35 +412,35 @@ enum GeneratedShaders {
             float3 base = scr(s, uv + bend * below);
             float3 wet = mix(base, base * tint * 1.6, 0.35 + 0.4 * depth) * (1.0 - depth * 0.35) + caus * 0.25;
             float3 c = mix(base, wet, below) + (bub * below + meniscus) * 0.8;
-            return (liveOut(u, c, below + meniscus) * p_water_intensity);
+            mainImageColor = float4(c, below + meniscus); return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_water_intensity);
         }
         float3 col = mix(tint * 1.3, tint * 0.5, depth) + caus * 0.35 + bub;
         float a = below * (0.3 + 0.3 * depth) + bub * below * 0.6 + meniscus * 0.8;
-        return (paint(u, col + meniscus, a) * p_water_intensity);
-    }
+        mainImageColor = float4(col + meniscus, a);
+    return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_water_intensity); }
 
     // ======== Lights out (lightsout) ========
     constant float p_lightsout_speed = 1.0;
     constant float p_lightsout_intensity = 1.0;
     // A torch beam in the dark; on a phone the spot wanders by itself.
     fragment float4 lightsout(V in [[stage_in]], constant U& u [[buffer(0)]], texture2d<float> s [[texture(2)]]) {
-
-        float2 uv = in.uv, aspect = u.size / u.size.y;
+     float2 mainImageCoord = float2(in.uv.x, 1.0 - in.uv.y) * u.size; float4 mainImageColor = float4(0.0, 0.0, 0.0, 1.0);
+        float2 uv = float2(mainImageCoord.x, float3(u.size, 1.0).y - mainImageCoord.y) / float3(u.size, 1.0).xy, aspect = float3(u.size, 1.0).xy / float3(u.size, 1.0).y;
         float dark = 0.93 * sat(0.35 + (u.time * p_lightsout_speed) / 6.0);
-        float2 c = u.cursor / u.size;
+        float2 c = u.cursor / float3(u.size, 1.0).xy;
         float d = length((uv - c) * aspect);
         float flick = 0.97 + 0.03 * vnoise(float2((u.time * p_lightsout_speed) * 14.0, 4.0));
         float beam = smoothstep(0.1 * flick, 0.27, d);
-        float grain = hash(uv * u.size + fract((u.time * p_lightsout_speed) * 7.1) * 50.0) * 0.05;
-        return (paint(u, float3(0.0, 0.0, 0.02), beam * dark + grain * beam) * p_lightsout_intensity);
-    }
+        float grain = hash(uv * float3(u.size, 1.0).xy + fract((u.time * p_lightsout_speed) * 7.1) * 50.0) * 0.05;
+        mainImageColor = float4(float3(0.0, 0.0, 0.02), beam * dark + grain * beam);
+    return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_lightsout_intensity); }
 
     // ======== Glitch (glitch) ========
     constant float p_glitch_speed = 1.0;
     constant float p_glitch_intensity = 1.0;
     fragment float4 glitch(V in [[stage_in]], constant U& u [[buffer(0)]], texture2d<float> s [[texture(2)]]) {
-
-        float2 uv = in.uv, px = uv * u.size;
+     float2 mainImageCoord = float2(in.uv.x, 1.0 - in.uv.y) * u.size; float4 mainImageColor = float4(0.0, 0.0, 0.0, 1.0);
+        float2 uv = float2(mainImageCoord.x, float3(u.size, 1.0).y - mainImageCoord.y) / float3(u.size, 1.0).xy, px = uv * float3(u.size, 1.0).xy;
         float t = (u.time * p_glitch_speed);
         float tick = floor(t * 14.0);
         float burst = smoothstep(0.55, 0.75, vnoise(float2(t * 2.2, 3.0)));
@@ -458,14 +458,14 @@ enum GeneratedShaders {
             float3 base = float3(scr(s, g + float2(split, 0)).r, scr(s, g).g, scr(s, g - float2(split, 0)).b);
             if (block > 0.5 && hash(blk + 9.0) > 0.6) base = 1.0 - base;
             base = floor(base * (8.0 - 5.0 * block)) / (8.0 - 5.0 * block) + scan;
-            return (liveOut(u, base, sat(tear + block + burst * 0.4 + 0.08)) * p_glitch_intensity);
+            mainImageColor = float4(base, sat(tear + block + burst * 0.4 + 0.08)); return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_glitch_intensity);
         }
         float ch = floor(hash(float2(row, tick + 3.0)) * 3.0);
         float3 col = ch < 1.0 ? float3(1, 0.1, 0.3) : ch < 2.0 ? float3(0.1, 1, 0.8) : float3(0.3, 0.4, 1);
         float xs = hash(float2(row, tick + 1.0)), xw = 0.1 + 0.5 * hash(float2(row, tick + 2.0));
         float slice = tear * step(xs, uv.x) * step(uv.x, xs + xw);
-        return (paint(u, mix(col, float3(1), block * 0.5), (slice * 0.5 + block * 0.6 + abs(scan)) * u.strength) * p_glitch_intensity);
-    }
+        mainImageColor = float4(mix(col, float3(1), block * 0.5), (slice * 0.5 + block * 0.6 + abs(scan)) * u.strength);
+    return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_glitch_intensity); }
 
     // ======== Dark magic (darkmagic) ========
     constant float p_darkmagic_speed = 1.0;
@@ -513,8 +513,8 @@ enum GeneratedShaders {
     }
 
     fragment float4 darkmagic(V in [[stage_in]], constant U& u [[buffer(0)]], texture2d<float> s [[texture(2)]]) {
-
-        float2 uv = in.uv, asp = u.size / u.size.y, p = uv * asp;
+     float2 mainImageCoord = float2(in.uv.x, 1.0 - in.uv.y) * u.size; float4 mainImageColor = float4(0.0, 0.0, 0.0, 1.0);
+        float2 uv = float2(mainImageCoord.x, float3(u.size, 1.0).y - mainImageCoord.y) / float3(u.size, 1.0).xy, asp = float3(u.size, 1.0).xy / float3(u.size, 1.0).y, p = uv * asp;
         float t = (u.time * p_darkmagic_speed);
         float grow = smoothstep(0.0, 3.0, t);
         float e = edge(uv);
@@ -634,7 +634,7 @@ enum GeneratedShaders {
             float lum = dot(base, float3(0.3, 0.59, 0.11));
             float3 cursed = lum * float3(0.35, 0.85, 0.45) * (1.0 - 0.55 * smoothstep(0.4, 1.1, e));
             base = mix(base, cursed, 0.8 * grow);
-            return (liveOut(u, sat(mix(mix(base, fcol, fireA), float3(0.0, 0.025, 0.01), tar * 0.8) + magic), max(grow, max(fireA, tar * 0.88))) * p_darkmagic_intensity);
+            mainImageColor = float4(sat(mix(mix(base, fcol, fireA), float3(0.0, 0.025, 0.01), tar * 0.8) + magic), max(grow, max(fireA, tar * 0.88))); return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_darkmagic_intensity);
         }
         float shade = smoothstep(0.3, 1.1, e) * 0.55 * grow;
         float a = max(fireA, shade);
@@ -645,8 +645,8 @@ enum GeneratedShaders {
         // Tar sits under the glowing lines: darken what is behind, then keep the lines on top.
         lit = mix(lit, float3(0.0, 0.025, 0.01), tar * 0.8 * (1.0 - sat(add)));
         cover = max(cover, tar * 0.75);
-        return (paint(u, lit, cover) * p_darkmagic_intensity);
-    }
+        mainImageColor = float4(lit, cover);
+    return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_darkmagic_intensity); }
 
     // ======== Chaos magic (chaosmagic) ========
     constant float p_chaosmagic_speed = 1.0;
@@ -663,8 +663,8 @@ enum GeneratedShaders {
     }
 
     fragment float4 chaosmagic(V in [[stage_in]], constant U& u [[buffer(0)]], texture2d<float> s [[texture(2)]]) {
-
-        float2 uv = in.uv, asp = u.size / u.size.y;
+     float2 mainImageCoord = float2(in.uv.x, 1.0 - in.uv.y) * u.size; float4 mainImageColor = float4(0.0, 0.0, 0.0, 1.0);
+        float2 uv = float2(mainImageCoord.x, float3(u.size, 1.0).y - mainImageCoord.y) / float3(u.size, 1.0).xy, asp = float3(u.size, 1.0).xy / float3(u.size, 1.0).y;
         float t = (u.time * p_chaosmagic_speed);
         float grow = smoothstep(0.0, 2.5, t);
         float e = edge(uv);
@@ -738,14 +738,14 @@ enum GeneratedShaders {
             float3 base = scr(s, uv + k * float2(cos(ang + t * 0.6), sin(ang + t * 0.6)));
             float lum = dot(base, float3(0.3, 0.59, 0.11));
             base = mix(base, lum * float3(1.0, 0.35, 0.42), 0.7 * grow);
-            return (liveOut(u, sat(mix(base, fcol, fireA * 0.9) + glowc * lines), max(grow, fireA)) * p_chaosmagic_intensity);
+            mainImageColor = float4(sat(mix(base, fcol, fireA * 0.9) + glowc * lines), max(grow, fireA)); return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_chaosmagic_intensity);
         }
         float shade = smoothstep(0.3, 1.1, e) * 0.55 * grow;
         float a = max(fireA, shade);
         float3 col = mix(float3(0.06, 0.0, 0.01), fcol, fireA / max(a, 1e-3));
         float3 lit = mix(col, glowc, lines / max(a + lines, 1e-3));
-        return (paint(u, lit, a + lines) * p_chaosmagic_intensity);
-    }
+        mainImageColor = float4(lit, a + lines);
+    return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_chaosmagic_intensity); }
 
     // ======== Sorcerer magic (sorcerermagic) ========
     constant float p_sorcerermagic_speed = 1.0;
@@ -789,8 +789,8 @@ enum GeneratedShaders {
     }
 
     fragment float4 sorcerermagic(V in [[stage_in]], constant U& u [[buffer(0)]], texture2d<float> s [[texture(2)]]) {
-
-        float2 uv = in.uv, asp = u.size / u.size.y;
+     float2 mainImageCoord = float2(in.uv.x, 1.0 - in.uv.y) * u.size; float4 mainImageColor = float4(0.0, 0.0, 0.0, 1.0);
+        float2 uv = float2(mainImageCoord.x, float3(u.size, 1.0).y - mainImageCoord.y) / float3(u.size, 1.0).xy, asp = float3(u.size, 1.0).xy / float3(u.size, 1.0).y;
         float t = (u.time * p_sorcerermagic_speed);
         float grow = smoothstep(0.0, 2.5, t);
         float e = edge(uv);
@@ -838,14 +838,14 @@ enum GeneratedShaders {
             float3 base = scr(s, uv + sw * float2(c.y, -c.x));
             float lum = dot(base, float3(0.3, 0.59, 0.11));
             base = mix(base, lum * float3(1.0, 0.72, 0.4), 0.7 * grow);
-            return (liveOut(u, sat(mix(base, fcol, fireA) + lineCol * lines + gold * sparks * 0.3), max(grow, fireA)) * p_sorcerermagic_intensity);
+            mainImageColor = float4(sat(mix(base, fcol, fireA) + lineCol * lines + gold * sparks * 0.3), max(grow, fireA)); return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_sorcerermagic_intensity);
         }
         float shade = smoothstep(0.3, 1.1, e) * 0.5 * grow;
         float a = max(fireA, shade);
         float3 col = mix(float3(0.07, 0.02, 0.0), fcol, fireA / max(a, 1e-3));
         float3 lit = mix(col, lineCol, lines / max(a + lines, 1e-3));
-        return (paint(u, lit, a + lines) * p_sorcerermagic_intensity);
-    }
+        mainImageColor = float4(lit, a + lines);
+    return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_sorcerermagic_intensity); }
 
     """
 }

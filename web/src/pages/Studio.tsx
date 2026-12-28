@@ -3,6 +3,7 @@ import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { BUILTIN_PARAMS } from '../../shared/assemble.mjs';
 import { addControl, migrateEffect, readControls, removeControl, setDefault, TYPES } from '../../shared/params.mjs';
+import { toMainImage } from '../../shared/mainimage.mjs';
 import { CATEGORIES, checkManifest, checkOnline, heavyCode, idFromTitle } from '../../shared/rules.mjs';
 import { Card, Chips, counted, Frame, matches, Menu, PageHead, Tools, useFilters, useTyped } from '../components/Browse';
 import { Choice, Face, Failed, Loading } from '../components/bits';
@@ -252,6 +253,7 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
     // An older effect keeps its sliders in the manifest: move them into the code, as declarations.
     const moved = migrateEffect(d.manifest, d.glsl);
     if (moved.changed) { d.manifest = moved.manifest; d.glsl = moved.glsl; }
+    d.glsl = standard(d.id, d.glsl);
     saved.current = d.revision || d.untouched ? text(d) : '';
     if (player.current) for (const k of Object.keys(player.current.values)) delete player.current.values[k];
     tryDetail(null);
@@ -274,7 +276,16 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
     if (no) { await ask(no); return; }
     const d: Draft = base ? draftFrom(base, id, title) : { id, revision: null, published: null, submission: null,
       manifest: { id, title, textures: [], category: 'Magic', dimCenter: false, glow: [0.2, 0.6, 1], params: [] },
-      glsl: `uniform float p_amount; // @label("Amount") @range(0.0, 1.5) @default(1.0)\nvec4 ${id}() {\n    vec2 uv = vUv;                       // 0,0 is the top left of the screen\n    float pulse = 0.6 + 0.4 * sin(uTime * 3.0);\n    float glow = smoothstep(0.45, 1.1, edge(uv)) * pulse * p_amount;\n    vec3 col = vec3(0.2, 0.6, 1.0);\n    if (uLive > 0.5) {\n        // Alarm screen: change the picture behind.\n        return liveOut(mix(scr(uv), col, sat(glow)), 1.0);\n    }\n    // Over other apps: paint on top, see-through where the second value is 0.\n    return paint(col, glow);\n}\n` };
+      glsl: `uniform float p_amount; // @label("Amount") @range(0.0, 1.5) @default(1.0)
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = fragCoord / iResolution.xy;          // 0,0 is the bottom left, as in Shadertoy
+    float pulse = 0.6 + 0.4 * sin(iTime * 3.0);
+    float glow = smoothstep(0.45, 1.1, edge(uv)) * pulse * p_amount;
+    vec3 col = vec3(0.2, 0.6, 1.0);
+    // Alpha is how much the effect covers the phone: 0 shows the apps behind it.
+    fragColor = vec4(col, glow);
+}
+` };
     mine.current!.unshift(d);
     if (!(await pick(d))) mine.current = mine.current!.filter(x => x !== d); else edit();
     render();
@@ -547,7 +558,14 @@ function cover(c: CanvasRenderingContext2D, image: ImageBitmap, w: number, h: nu
 
 function draftFrom(base: BuiltIn, id: string, title: string): Draft {
   const { androidName: _a, swiftCase: _s, version: _v, bundled: _b, native: _n, ...m } = structuredClone(base.manifest);
-  return { id, manifest: { ...m, id, title, params: [] }, glsl: base.glsl.replace(new RegExp(`^vec4 ${base.manifest.id}\\(\\)`, 'm'), `vec4 ${id}()`), revision: null, published: null, submission: null };
+  // In mainImage form the code does not name the effect, so it carries over as it is.
+  const glsl = standard(base.manifest.id, base.glsl);
+  return { id, manifest: { ...m, id, title, params: [] }, glsl: glsl.replace(new RegExp(`^vec4 ${base.manifest.id}\\(\\)`, 'm'), `vec4 ${id}()`), revision: null, published: null, submission: null };
+}
+
+/** Older code, written as vec4 <id>(), in the standard mainImage form, which looks the same. Left as it is if it cannot be. */
+function standard(id: string, glsl: string) {
+  try { return toMainImage(id, glsl); } catch { return glsl; }
 }
 
 /** A stand-in for whatever is on the phone's screen, for the "over other apps" view. */

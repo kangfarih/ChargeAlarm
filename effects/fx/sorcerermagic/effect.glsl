@@ -36,9 +36,9 @@ float mandala(vec2 c, float t, float seed) {
     return m;
 }
 
-vec4 sorcerermagic() {
-    vec2 uv = vUv, asp = uSize / uSize.y;
-    float t = uTime;
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = vec2(fragCoord.x, iResolution.y - fragCoord.y) / iResolution.xy, asp = iResolution.xy / iResolution.y;
+    float t = iTime;
     float grow = smoothstep(0.0, 2.5, t);
     float e = edge(uv);
     float fit = min(asp.x, 1.0);
@@ -85,11 +85,11 @@ vec4 sorcerermagic() {
         vec3 base = scr(uv + sw * vec2(c.y, -c.x));
         float lum = dot(base, vec3(0.3, 0.59, 0.11));
         base = mix(base, lum * vec3(1.0, 0.72, 0.4), 0.7 * grow);
-        return liveOut(sat(mix(base, fcol, fireA) + lineCol * lines + gold * sparks * 0.3), max(grow, fireA));
+        fragColor = vec4(sat(mix(base, fcol, fireA) + lineCol * lines + gold * sparks * 0.3), max(grow, fireA)); return;
     }
     float shade = smoothstep(0.3, 1.1, e) * 0.5 * grow;
     float a = max(fireA, shade);
     vec3 col = mix(vec3(0.07, 0.02, 0.0), fcol, fireA / max(a, 1e-3));
     vec3 lit = mix(col, lineCol, lines / max(a + lines, 1e-3));
-    return paint(lit, a + lines);
+    fragColor = vec4(lit, a + lines);
 }

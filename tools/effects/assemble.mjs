@@ -20,24 +20,49 @@ export function paramsOf(m) {
 }
 export const paramUniform = (id, name) => `p_${id}_${name}`;
 
-// Code written for Shadertoy (or a previewer like it) has mainImage(out vec4 fragColor, in vec2 fragCoord) in
-// place of "vec4 <id>() {". Its fragCoord counts pixels from the bottom left, while vUv here starts at the top left,
-// so the entry below turns vUv round before it calls mainImage. Without that, pasted code shows upside down.
-const MAIN_IMAGE = /^[ \t]*void\s+mainImage\s*\(\s*out\s+vec4\s+\w+\s*,\s*(?:in\s+)?vec2\s+\w+\s*\)/m;
+// The standard way to write an effect is Shadertoy's: void mainImage(out vec4 fragColor, in vec2 fragCoord), so code
+// copies straight between the Studio and Shadertoy-style previewers. Its fragCoord counts pixels from the bottom
+// left, as in Shadertoy, and fragColor is plain (not premultiplied) colour with its alpha as how much it covers.
+// The engine still calls "vec4 <id>() {", which the apps' shared files and the Mac translation need, so the build
+// turns mainImage into that function in place (below). Older effects that are written as vec4 <id>() keep working.
+const MAIN_IMAGE = /^[ \t]*void[ \t\n]+mainImage[ \t\n]*\([ \t\n]*out[ \t\n]+vec4[ \t\n]+(\w+)[ \t\n]*,[ \t\n]*(?:in[ \t\n]+)?vec2[ \t\n]+(\w+)[ \t\n]*\)[ \t\n]*\{/m;
+/** Comments become spaces of the same length, so positions and line numbers stay as they are. */
+export const uncommented = s => String(s).replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, c => c.replace(/[^\n]/g, ' '));
 export const hasEntry = (id, glsl) => new RegExp(`^vec4 ${id}\\(\\) \\{`, 'm').test(glsl);
-/** True for code with mainImage and no "vec4 <id>() {" of its own. */
-export const shadertoyStyle = (id, glsl) => !hasEntry(id, glsl) && MAIN_IMAGE.test(glsl);
-function fromShadertoy(id, s) {
-  // Shadertoy's inputs, as this engine has them. Replaced in place, so line numbers stay the author's.
-  s = s.replace(/\biResolution\b/g, 'vec3(uSize, 1.0)').replace(/\biTime\b/g, 'uTime').replace(/\biFrame\b/g, 'int(uTime * 60.0)')
-    .replace(/\biMouse\b/g, 'vec4(uCursor.x, uSize.y - uCursor.y, 0.0, 0.0)').replace(/\biChannel([01])\b/g, 'uTex$1');
-  return `${s}
-vec4 ${id}() {
-    vec4 shadertoyColor = vec4(0.0);
-    mainImage(shadertoyColor, vec2(vUv.x, 1.0 - vUv.y) * uSize);   // fragCoord from the bottom left, as Shadertoy has it
-    return paint(shadertoyColor.rgb, 1.0);
+/** True for code whose entry is mainImage, with no "vec4 <id>() {" of its own. */
+export const shadertoyStyle = (id, glsl) => !hasEntry(id, glsl) && MAIN_IMAGE.test(uncommented(glsl));
+
+// Shadertoy's inputs, as this engine has them. iMouse has its y from the bottom, like fragCoord. Shadertoy's
+// pictures are the right way up for coordinates from the bottom, so texture(iChannel0, p) reads uTex0 at p with
+// y turned round; uTex0 and scr() read with 0,0 at the top left, as the rest of the engine does.
+function SHADERTOY_INPUTS(s) {
+  s = renameCalls(s, 'texture', args => {
+    const m = /^\s*iChannel([01])\s*,([\s\S]*)$/.exec(args);
+    return m ? `texture(uTex${m[1]}, (${m[2].trim()}) * vec2(1.0, -1.0) + vec2(0.0, 1.0))` : `texture(${args})`;
+  });
+  return s.replace(/\biResolution\b/g, 'vec3(uSize, 1.0)').replace(/\biTime\b/g, 'uTime')
+    .replace(/\biFrame\b/g, 'int(uTime * 60.0)').replace(/\biMouse\b/g, 'vec4(uCursor.x, uSize.y - uCursor.y, 0.0, 0.0)')
+    .replace(/\biChannel([01])\b/g, 'uTex$1');
 }
-`;
+const COLOR = 'mainImageColor', COORD = 'mainImageCoord';
+
+/**
+ * Turns mainImage into "vec4 <id>() {" where it stands, keeping every line where the author wrote it, so compile
+ * errors point at their own lines. Its parameters become locals: fragCoord from the bottom left, and fragColor
+ * starting as opaque black, so code that never sets alpha covers the screen as it does in Shadertoy.
+ * "return;" and the end of the function return the colour through paint().
+ */
+function fromShadertoy(id, s) {
+  s = SHADERTOY_INPUTS(s);
+  const plain = uncommented(s), head = MAIN_IMAGE.exec(plain);
+  const open = head.index + head[0].length - 1, close = matching(plain, open) - 1;
+  const [, color, coord] = head;
+  const rename = t => t.replace(new RegExp(`\\b${color}\\b`, 'g'), COLOR).replace(new RegExp(`\\b${coord}\\b`, 'g'), COORD);
+  const out = `paint(${COLOR}.rgb, ${COLOR}.a)`;
+  const body = rename(s.slice(open + 1, close)).replace(/\breturn[ \t]*;/g, `return ${out};`);
+  const lines = '\n'.repeat((head[0].match(/\n/g) || []).length);
+  const entry = `vec4 ${id}() { vec2 ${COORD} = vec2(vUv.x, 1.0 - vUv.y) * uSize; vec4 ${COLOR} = vec4(0.0, 0.0, 0.0, 1.0);${lines}`;
+  return s.slice(0, head.index) + entry + body + `return ${out}; }` + s.slice(close + 1);
 }
 
 // The effect author writes p_speed; the file holds p_<id>_speed so effects never collide.

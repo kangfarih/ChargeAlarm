@@ -24,9 +24,10 @@ vec2 jellyfishBody(vec2 l, float t, float seed) {
     }
     return vec2(bell, strands * 0.6);
 }
-vec4 jellyfish() {
-    float tall = uSize.y / uSize.x;
-    vec2 p = vec2(vUv.x, vUv.y * tall);
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = vec2(fragCoord.x, iResolution.y - fragCoord.y) / iResolution.xy;   // 0,0 is the top left
+    float tall = iResolution.y / iResolution.x;
+    vec2 p = vec2(uv.x, uv.y * tall);
     vec3 col = vec3(0.0);
     // Far and small ones first, near and large ones last. Each rises at its own pace and starts again below.
     for (int i = 0; i < 6; i++) {
@@ -35,15 +36,15 @@ vec4 jellyfish() {
         float seed = hash(vec2(k, 4.0));
         float size = 0.23 * near + 0.02;
         float path = tall + size * 6.0;
-        float way = uTime * (0.03 + 0.05 * near) + fract(k * 0.618 + 0.1) * path + 0.012 * sin(uTime * 2.2 + seed * 6.28);
+        float way = iTime * (0.03 + 0.05 * near) + fract(k * 0.618 + 0.1) * path + 0.012 * sin(iTime * 2.2 + seed * 6.28);
         float y = tall + size * 1.5 - mod(way, path);
-        float x = fract(k * 0.382 + 0.17) * 0.86 + 0.07 + 0.05 * sin(uTime * 0.35 + k * 2.0);
-        vec2 body = jellyfishBody((p - vec2(x, y)) / size, uTime, seed);
+        float x = fract(k * 0.382 + 0.17) * 0.86 + 0.07 + 0.05 * sin(iTime * 0.35 + k * 2.0);
+        vec2 body = jellyfishBody((p - vec2(x, y)) / size, iTime, seed);
         vec3 tint = mix(vec3(0.2, 0.75, 1.0), vec3(1.0, 0.4, 0.85), fract(k * 0.618));
         col += (tint * body.x + mix(tint, vec3(0.75, 0.9, 1.0), 0.35) * body.y) * (0.35 + 0.75 * near);
     }
     // Specks drifting in the water.
-    vec2 g = vec2(p.x * 16.0 + sin(uTime * 0.3 + p.y * 3.0) * 0.4, p.y * 16.0 + uTime * 0.35);
+    vec2 g = vec2(p.x * 16.0 + sin(iTime * 0.3 + p.y * 3.0) * 0.4, p.y * 16.0 + iTime * 0.35);
     vec2 cell = floor(g);
     float speck = step(0.86, hash(cell)) * smoothstep(0.12, 0.0, length(fract(g) - 0.25 - 0.5 * hash2(cell + 2.0)));
     col += vec3(0.5, 0.8, 1.0) * speck * 0.5;
@@ -51,10 +52,10 @@ vec4 jellyfish() {
     float lit = sat(max(col.r, max(col.g, col.b)) * uStrength * 1.1);
     if (uLive > 0.5) {
         // Deep water: brighter near the top, with slow shafts of light.
-        float shaft = vnoise(vec2((vUv.x + vUv.y * 0.35) * 7.0, uTime * 0.25)) * smoothstep(0.75, 0.0, vUv.y);
-        vec3 water = mix(vec3(0.02, 0.16, 0.3), vec3(0.0, 0.02, 0.08), smoothstep(0.0, 0.9, vUv.y)) + vec3(0.03, 0.13, 0.18) * shaft;
-        vec3 back = mix(scr(vUv + vec2(sin(vUv.y * 22.0 + uTime) * 0.006, 0.0)) * 0.35, water, 0.82);
-        return liveOut(sat(back + col * uStrength), 1.0);
+        float shaft = vnoise(vec2((uv.x + uv.y * 0.35) * 7.0, iTime * 0.25)) * smoothstep(0.75, 0.0, uv.y);
+        vec3 water = mix(vec3(0.02, 0.16, 0.3), vec3(0.0, 0.02, 0.08), smoothstep(0.0, 0.9, uv.y)) + vec3(0.03, 0.13, 0.18) * shaft;
+        vec3 back = mix(scr(uv + vec2(sin(uv.y * 22.0 + iTime) * 0.006, 0.0)) * 0.35, water, 0.82);
+        fragColor = vec4(sat(back + col * uStrength), 1.0); return;
     }
-    return paint(col / max(max(col.r, max(col.g, col.b)), 0.001), lit);
+    fragColor = vec4(col / max(max(col.r, max(col.g, col.b)), 0.001), lit);
 }

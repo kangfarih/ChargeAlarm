@@ -2,9 +2,10 @@
 float meteorshowerRidge(float x, float seed) {
     return 0.6 * vnoise(vec2(x * 3.0 + seed, seed)) + 0.27 * vnoise(vec2(x * 8.0, seed + 2.0)) + 0.1 * vnoise(vec2(x * 24.0, seed + 5.0));
 }
-vec4 meteorshower() {
-    float tall = uSize.y / uSize.x;
-    vec2 p = vec2(vUv.x, vUv.y * tall);
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = vec2(fragCoord.x, iResolution.y - fragCoord.y) / iResolution.xy;   // 0,0 is the top left
+    float tall = iResolution.y / iResolution.x;
+    vec2 p = vec2(uv.x, uv.y * tall);
     float land = tall * 0.8;
     float above = sat((land - p.y) / land);
     vec3 col = mix(vec3(0.62, 0.2, 0.12), vec3(0.05, 0.02, 0.1), smoothstep(0.0, 0.6, above));
@@ -12,7 +13,7 @@ vec4 meteorshower() {
     vec2 cell = floor(sg);
     col += vec3(0.9, 0.85, 1.0) * step(0.965, hash(cell)) * smoothstep(0.28, 0.0, length(fract(sg) - 0.5)) * smoothstep(0.25, 0.6, above);
     // Smoke lit from below.
-    float smoke = fbm(vec2(p.x * 2.4 - uTime * 0.06, p.y * 2.8 + uTime * 0.04));
+    float smoke = fbm(vec2(p.x * 2.4 - iTime * 0.06, p.y * 2.8 + iTime * 0.04));
     col = mix(col, vec3(0.32, 0.1, 0.1), smoothstep(0.45, 0.8, smoke) * 0.6 * smoothstep(0.85, 0.2, above));
 
     vec2 dir = normalize(vec2(-0.5, 1.0));
@@ -24,7 +25,7 @@ vec4 meteorshower() {
         float k = float(i);
         float near = 0.3 + 0.7 * sq(fract(k * 0.382 + 0.2));
         float pace = 0.13 + 0.12 * near;
-        float clock = uTime * pace + fract(k * 0.618);
+        float clock = iTime * pace + fract(k * 0.618);
         float n = floor(clock), f = fract(clock);
         vec2 hit = vec2(-0.25 + 1.2 * hash(vec2(n, k + 40.0)), land - 0.03 + 0.1 * near);
         float fall = sat(f / 0.72);
@@ -35,8 +36,8 @@ vec4 meteorshower() {
         float size = 0.009 + 0.026 * near;
         float reach = 0.25 + 0.65 * near;
         if (f < 0.72) {
-            float wob = (vnoise(vec2(along * 22.0 - uTime * 9.0, k)) - 0.5) * size * 1.6 * sat(along * 8.0);
-            float wide = size * (1.0 + along * 1.6) * (0.75 + 0.5 * vnoise(vec2(along * 16.0 - uTime * 12.0, k + 4.0)));
+            float wob = (vnoise(vec2(along * 22.0 - iTime * 9.0, k)) - 0.5) * size * 1.6 * sat(along * 8.0);
+            float wide = size * (1.0 + along * 1.6) * (0.75 + 0.5 * vnoise(vec2(along * 16.0 - iTime * 12.0, k + 4.0)));
             float trail = exp(-sq((off + wob) / wide)) * smoothstep(0.0, size, along + size * 0.5) * exp(-along / reach * 3.0);
             float head = exp(-dot(q, q) / sq(size) * 0.9);
             float halo = exp(-length(q) / size * 0.5) * 0.35;
@@ -65,11 +66,11 @@ vec4 meteorshower() {
     col = mix(col, vec3(0.035, 0.012, 0.03) + vec3(1.0, 0.45, 0.15) * (0.12 + blast) * exp(-max(p.y - h2, 0.0) * 60.0), front);
 
     // Embers in the air.
-    vec2 e = vec2(p.x * 13.0 - uTime * 0.7 + 0.5 * sin(p.y * 4.0 + uTime), p.y * 11.0 + uTime * 0.8);
+    vec2 e = vec2(p.x * 13.0 - iTime * 0.7 + 0.5 * sin(p.y * 4.0 + iTime), p.y * 11.0 + iTime * 0.8);
     vec2 ec = floor(e);
     float ember = step(0.85, hash(ec + 9.0)) * smoothstep(0.11, 0.0, length(fract(e) - 0.3 - 0.4 * hash2(ec)));
-    col += vec3(1.0, 0.5, 0.15) * ember * (0.4 + 0.6 * vUv.y);
+    col += vec3(1.0, 0.5, 0.15) * ember * (0.4 + 0.6 * uv.y);
     col = sat(col);
-    if (uLive > 0.5) return liveOut(mix(scr(vUv + 0.004 * flash * vec2(sin(uTime * 60.0), cos(uTime * 51.0))) * 0.4, col, 0.82), 1.0);
-    return paint(col, 0.9 + 0.08 * uStrength);
+    if (uLive > 0.5) { fragColor = vec4(mix(scr(uv + 0.004 * flash * vec2(sin(iTime * 60.0), cos(iTime * 51.0))) * 0.4, col, 0.82), 1.0); return; }
+    fragColor = vec4(col, 0.9 + 0.08 * uStrength);
 }

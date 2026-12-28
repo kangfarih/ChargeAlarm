@@ -18,9 +18,9 @@ vec2 borderPoint(float side, float pos, vec2 asp) {
     return vec2(-m, pos);
 }
 
-vec4 overload() {
-    vec2 uv = vUv, asp = uSize / uSize.y, p = uv * asp;
-    float t = uTime;
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = vec2(fragCoord.x, iResolution.y - fragCoord.y) / iResolution.xy, asp = iResolution.xy / iResolution.y, p = uv * asp;
+    float t = iTime;
     vec3 blue = vec3(0.45, 0.75, 1.0);
     float lit = 0.0;
     for (int k = 0; k < 3; k++) {
@@ -44,7 +44,7 @@ vec4 overload() {
         float shake = sat(lit) * 0.003;
         vec3 base = scr(uv + vec2(vnoise(vec2(t * 50.0, 1.0)) - 0.5, vnoise(vec2(t * 50.0, 2.0)) - 0.5) * shake);
         vec3 c = mix(base, vec3(0.15, 0.35, 0.9), sat(a) * 0.55) + col * sat(lit - 0.3);
-        return liveOut(c, sat(a + lit));
+        fragColor = vec4(c, sat(a + lit)); return;
     }
-    return paint(col, (a + flash) * uStrength);
+    fragColor = vec4(col, (a + flash) * uStrength);
 }

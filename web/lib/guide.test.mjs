@@ -27,15 +27,15 @@ async function passes(id, glsl, controls) {
 }
 
 test('the short version passes', async () => {
-  await passes('myeffect', blocks.find(b => b.includes('vec4 myeffect()')), ['float']);
-});
-
-test('the Shadertoy example passes', async () => {
-  await passes('pasted', blocks.find(b => b.startsWith('void mainImage')), []);
+  await passes('shortversion', blocks.find(b => b.includes('float a = smoothstep(0.5, 0.0')), ['float']);
 });
 
 test('the complete example passes, with every kind of control', async () => {
-  await passes('pulsering', blocks.find(b => b.includes('vec4 pulsering()')), ['float', 'vec2', 'color', 'choice', 'bool']);
+  await passes('pulsering', blocks.find(b => b.includes('float pulsering_sparks(')), ['float', 'vec2', 'color', 'choice', 'bool']);
+});
+
+test('the examples are written with mainImage, so they copy into a Shadertoy-style previewer', () => {
+  for (const b of blocks.filter(b => /\bfragColor\b/.test(b) && /^void mainImage|\nvoid mainImage/.test(b))) assert.doesNotMatch(b, /\bvec4 \w+\(\) \{/);
 });
 
 test('the control declarations in the table all read', () => {

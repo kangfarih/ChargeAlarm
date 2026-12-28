@@ -1,6 +1,6 @@
-vec4 water() {
-    vec2 uv = vUv, asp = uSize / uSize.y, p = uv * asp;
-    float t = uTime;
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = vec2(fragCoord.x, iResolution.y - fragCoord.y) / iResolution.xy, asp = iResolution.xy / iResolution.y, p = uv * asp;
+    float t = iTime;
     float level = 1.0 - (uPercent / 100.0) * 0.9 * smoothstep(0.0, 3.0, t) * uFade;
     float x = uv.x * max(asp.x, 1.0);
     float h = sin(x * 5.1 + t * 1.3) * 0.010 + sin(x * 9.7 - t * 1.9) * 0.006 + sin(x * 21.0 + t * 3.1) * 0.0025
@@ -35,9 +35,9 @@ vec4 water() {
         vec3 base = scr(uv + bend * below);
         vec3 wet = mix(base, base * tint * 1.6, 0.35 + 0.4 * depth) * (1.0 - depth * 0.35) + caus * 0.25;
         vec3 c = mix(base, wet, below) + (bub * below + meniscus) * 0.8;
-        return liveOut(c, below + meniscus);
+        fragColor = vec4(c, below + meniscus); return;
     }
     vec3 col = mix(tint * 1.3, tint * 0.5, depth) + caus * 0.35 + bub;
     float a = below * (0.3 + 0.3 * depth) + bub * below * 0.6 + meniscus * 0.8;
-    return paint(col + meniscus, a);
+    fragColor = vec4(col + meniscus, a);
 }

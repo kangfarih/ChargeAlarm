@@ -2,13 +2,14 @@
 
 A guide for people and for AI agents. It is also on the Studio site, as a page at
 [/guide](https://battery-alarm-effects-studio.vercel.app/guide) and as plain text at
-[/guide.md](https://battery-alarm-effects-studio.vercel.app/guide.md). It covers what an effect's code must look like, so that it compiles in the
-Studio, on Android and (for effects built into the apps) on the Mac, and so that every setting shows up on the
+[/guide.md](https://battery-alarm-effects-studio.vercel.app/guide.md). It covers what an effect's code must look
+like, so that it compiles in the Studio, on Android and on the Mac, and so that every setting shows up on the
 Studio's **Controls** tab and on the phone.
 
-The rules here are the ones the code checks. The checks live in `tools/effects/params.mjs` (controls),
-`tools/effects/rules.mjs` (entry function, limits) and `web/lib/compile.mjs` (the server compiles every effect).
-[effects/README.md](../effects/README.md) covers the build and publishing side.
+Effects are written the way Shadertoy writes them, with `mainImage`, so code copies straight between the Studio and
+Shadertoy or a Shadertoy-style previewer. The rules here are the ones the code checks. The checks live in
+`tools/effects/params.mjs` (controls), `tools/effects/rules.mjs` (entry function, limits) and `web/lib/compile.mjs`
+(the server compiles every effect). [effects/README.md](../effects/README.md) covers the build and publishing side.
 
 ## The short version
 
@@ -16,111 +17,104 @@ The rules here are the ones the code checks. The checks live in `tools/effects/p
 uniform float p_size;   // @label("Size") @range(0.5, 2.0) @default(1.0)
 // ...more controls, one per line...
 
-vec4 myeffect() {              // "myeffect" is the effect's id
-    vec2 uv = vUv;             // 0,0 is the TOP LEFT
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = fragCoord / iResolution.xy;      // 0,0 is the bottom left, as in Shadertoy
     float a = smoothstep(0.5, 0.0, length(uv - 0.5) * p_size);
-    return paint(vec3(0.2, 0.6, 1.0), a);
+    fragColor = vec4(0.2, 0.6, 1.0, a);         // alpha: how much of the phone it covers
 }
 ```
 
-- The language is **GLSL ES 3.00** (WebGL2 / OpenGL ES 3.0). No `#version` line, no `main()`, no `out` variable:
-  the engine adds those around your code.
-- The code is **one entry function**, `vec4 <id>() { ... }`, written on one line exactly like that, at the start of the
-  line, plus any helpers and constants it needs.
-- It returns **premultiplied** colour. Build the result with `paint()` or `liveOut()` (below), not by hand.
+- The language is **GLSL ES 3.00** (WebGL2 / OpenGL ES 3.0). No `#version` line and no `main()`: the engine adds
+  those around your code.
+- The entry is Shadertoy's **`void mainImage(out vec4 fragColor, in vec2 fragCoord)`**. Its name never changes, so
+  it does not have to match the effect's name, and the parameters may have other names (`out vec4 o, vec2 u`).
+- `fragColor` is plain colour (not premultiplied) and its alpha is **how much of the phone the effect covers**.
 - Settings are **controls**: `uniform <type> p_<name>; // @...` lines. Only those lines become controls.
 
-## The entry function and the effect's id
+## The entry function
 
-Every effect has an **id**: lower-case letters and digits, starting with a letter (`rainonglass`). The Studio makes
-it from the name you type ("Rain on glass" becomes `rainonglass`), and it does not change after that.
+Write one `mainImage` per effect, with any helpers and constants it needs above it. The engine calls it once for
+every pixel:
 
-The entry function must be named after the id: `vec4 rainonglass() {`. This is required, not a style choice:
+- `fragCoord` is the pixel's position in pixels, from the **bottom left**, as in Shadertoy.
+- `fragColor` starts as opaque black, `vec4(0.0, 0.0, 0.0, 1.0)`, so code that never sets alpha covers the whole
+  screen, the way it shows in Shadertoy. `return;` ends early with the colour set so far.
 
-- The engine calls the effect through `#define EFFECT <id>` and then `EFFECT()`. A function with another name is never
-  called, and the effect is refused with: `effect.glsl needs "vec4 <id>() {"`.
-- On Android all built-in effects are joined into one shader file, so each entry (and each helper, see below) needs a
-  name of its own.
-- The Mac app's Metal code is translated from the text of `vec4 <id>() {`. That is why effects built into the apps
-  must use this form.
+The build turns `mainImage` into the function the apps call (`vec4 <id>()`), so it works the same on the web, on
+Android (including phones with today's app) and on the Mac, for built-in effects and for effects published online.
 
-The check is a plain text match: `vec4`, one space, the id, `()`, one space, `{`, at the start of a line. Write it
-exactly so; `vec4 rainonglass(void){` or an indented line does not count.
+### The older form
 
-When the Studio copies a built-in effect into a new draft ("Start from"), it renames the entry function for you.
-If you paste code from elsewhere, rename the function to the id yourself.
-
-### Shadertoy code (the one exception)
-
-Code written for Shadertoy or a similar previewer can be pasted as it is, with no `vec4 <id>()` at all:
-
-```glsl
-void mainImage(out vec4 fragColor, in vec2 fragCoord) {
-    vec2 uv = fragCoord / iResolution.xy;      // 0,0 is the BOTTOM left here
-    fragColor = vec4(uv, 0.5 + 0.5 * sin(iTime), 1.0);
-}
-```
-
-The build adds the entry itself. It gives `fragCoord` from the bottom left, as Shadertoy does, and maps
-`iResolution`, `iTime`, `iFrame`, `iMouse` and `iChannel0`/`iChannel1` to the effect's own inputs. The colour is drawn
-with full cover, as `paint(fragColor.rgb, 1.0)`.
-
-This works in the Studio and on Android for effects **published online**. An effect **built into the apps**
-(`"bundled": true`) still needs `vec4 <id>()`, because the Mac translation starts from it. If the file has both forms,
-`vec4 <id>()` is used.
-
-Prefer the native form for new effects: it can draw over other apps with see-through parts, and it reads the alarm's
-own inputs (battery level, alert kind).
+Effects used to be written as `vec4 <id>() { ... }`, named after the effect's id and returning
+`paint(colour, alpha)` or `liveOut(colour, cover)`. That still works, but the Studio rewrites such code into
+`mainImage` when it is opened (it looks the same), and new effects use `mainImage`. If a file has both, `vec4 <id>()`
+is used.
 
 ## Coordinates
 
-`vUv` goes from 0 to 1 across the screen, with **0,0 at the top left**, so `vUv.y` grows downwards. This matches the
-phones and the Mac. Shadertoy starts at the bottom left, so code that swaps `vUv` in for `fragCoord / iResolution.xy`
-comes out upside down. Either flip it (`vec2(vUv.x, 1.0 - vUv.y)`) or paste it in Shadertoy form as above.
+`fragCoord` and `fragCoord / iResolution.xy` start at the **bottom left**, as in Shadertoy, so pasted code is the
+right way up. A few of the Studio's own inputs start at the **top left** instead: the picture behind (`scr()`,
+`blurScr()`), the textures under their own names (`uTex0`, `uTex1`) and `vUv`. To use them, turn y round first:
+
+```glsl
+vec2 uv = fragCoord / iResolution.xy;           // bottom left
+vec2 top = vec2(uv.x, 1.0 - uv.y);              // top left, for scr(top) and texture(uTex0, top)
+```
+
+Under Shadertoy's names the textures need no turning round: `texture(iChannel0, uv)` with `uv` from the bottom left
+shows the picture the right way up, as in Shadertoy.
 
 The screen is a phone held upright, so it is taller than wide. For round shapes, correct for that:
 
 ```glsl
-vec2 p = (vUv - 0.5) * vec2(uSize.x / uSize.y, 1.0);   // circles stay round
+vec2 p = (fragCoord - 0.5 * iResolution.xy) / iResolution.y;   // circles stay round, 0,0 in the middle
 ```
 
 ## Inputs
 
+Shadertoy's inputs work as they do there:
+
 | Name | Type | What it is |
 | --- | --- | --- |
-| `vUv` | `vec2` | Position on the screen, 0 to 1, top-left origin |
-| `uSize` | `vec2` | Screen size in pixels |
-| `uTime` | `float` | Seconds since the alarm started, already scaled by the Speed control |
-| `uKind` | `float` | Which alert: `0.0` charged, `1.0` low battery |
+| `iResolution` | `vec3` | Screen size in pixels (`.xy`) |
+| `iTime` | `float` | Seconds since the alarm started, already scaled by the Speed control |
+| `iFrame` | `int` | Frames since the start, counted at 60 a second |
+| `iMouse` | `vec4` | A point in pixels from the bottom left. On phones it drifts slowly around the screen; in the Studio it stays in the middle |
+| `iChannel0`, `iChannel1` | `sampler2D` | The effect's textures, picked on the Details tab from `shared/textures` (at most two) |
+
+The Studio adds the alarm's own:
+
+| Name | Type | What it is |
+| --- | --- | --- |
+| `uKind` | `float` | Which alert: `0.0` charged, `1.0` low battery. Compare with a margin: `uKind > 0.5` |
 | `uPercent` | `float` | Battery level, 0 to 100 |
 | `uStrength` | `float` | 0.6 to 1.0, grows while the alarm is ignored |
-| `uFade` | `float` | 0 to 1 as the alarm fades in. `paint()` and `liveOut()` apply it for you |
-| `uLive` | `float` | Above 0.5 on the full-screen alarm, where you may change the picture behind (`scr`) |
-| `uCursor` | `vec2` | A point in pixels from the top left. On phones it drifts slowly around the screen; in the Studio it stays in the middle |
-| `uTex0`, `uTex1` | `sampler2D` | The effect's textures, picked on the Details tab from `shared/textures` (at most two) |
-| `uScreen` | `sampler2D` | The picture behind the effect. Read it through `scr()` and `blurScr()` |
+| `uLive` | `float` | Above 0.5 on the full-screen alarm, where you may change the picture behind |
+| `uFade` | `float` | 0 to 1 while the alarm fades in. The engine applies it to `fragColor` already; read it only to time something to the fade |
+| `scr(vec2 top)` | `vec3` | The colour of the picture behind, at a top-left position |
+| `blurScr(vec2 top, float r)` | `vec3` | The same, blurred by `r` pixels |
 | `DETAIL` | define | The detail level, when the effect declares `@detail` (below) |
 
-Compare `uKind` with a margin (`uKind > 0.5`), not with `==`.
+Code that uses the alarm's inputs or the helpers below does not run in plain Shadertoy without them; see
+[Copying to and from a previewer](#copying-to-and-from-a-previewer).
 
 ## Returning colour
 
-| Helper | Use it when |
-| --- | --- |
-| `paint(vec3 colour, float alpha)` | Drawing over other apps. Where `alpha` is 0 the phone shows through |
-| `liveOut(vec3 colour, float cover)` | `uLive > 0.5`: replacing the picture behind with a changed copy of it |
-| `scr(vec2 uv)` | The colour of the picture behind at `uv` |
-| `blurScr(vec2 uv, float radius)` | The same, blurred by `radius` pixels |
-
-A common pattern handles both:
+Set `fragColor` to the colour and how much it covers:
 
 ```glsl
-if (uLive > 0.5) return liveOut(mix(scr(uv), col, sat(glow)), 1.0);
-return paint(col, glow);
+if (uLive > 0.5) {
+    // The full-screen alarm: replace the picture behind with a changed copy of it.
+    vec3 under = scr(vec2(uv.x, 1.0 - uv.y));
+    fragColor = vec4(mix(under, col, sat(glow)), 1.0);
+    return;
+}
+// Over other apps: see-through where alpha is 0.
+fragColor = vec4(col, glow);
 ```
 
-The engine multiplies the result by the **Intensity** control. Every effect has **Speed** and **Intensity** without
-declaring them, so do not name a control `p_speed` or `p_intensity`.
+The engine fades the effect in, multiplies it by the **Intensity** control and blends it over the phone. Every
+effect has **Speed** and **Intensity** without declaring them, so do not name a control `p_speed` or `p_intensity`.
 
 ## Shared helpers
 
@@ -199,10 +193,10 @@ Mac app uses the `@default` level. The server compiles the effect at every level
 - **Loops** must have a fixed number of rounds: `for (int i = 0; i < 24; i++)`. In an online effect a loop runs at
   most 64 rounds, and loops inside loops 256 rounds in all.
 - **Size**: at most 50 KB of code for an online effect.
-- **Helper names**: give helpers a prefix from the effect's id (`rain_drop`, not `drop`), because built-in effects share
-  one file on Android and the Mac.
-- **Helpers may not read inputs** (`uTime`, `uSize`, `vUv`, `uKind`, the textures...) in effects built into the apps:
-  pass the values in as arguments. Only the entry function reads them. The Mac translation needs this.
+- **Helper names**: give helpers a prefix from the effect's name (`rain_drop`, not `drop`), because built-in effects
+  share one file on Android and the Mac.
+- **Helpers may not read inputs** (`iTime`, `iResolution`, `uKind`, the textures...) in effects built into the apps:
+  pass the values in as arguments. Only `mainImage` reads them. The Mac translation needs this.
 - Stick to the common subset for built-in effects: `float`, `int`, `vec2/3/4`, `mix`, `smoothstep`, `fract`, `floor`,
   `atan(y, x)`, `mod(x, y)`, `const` tables at the top of the file.
 - Phones are slower and less precise than a computer. Keep heavy effects behind `@detail`, and check the frame times
@@ -210,12 +204,12 @@ Mac app uses the `@default` level. The server compiles the effect at every level
 
 ## A complete example
 
-An effect with the id `pulsering`: a ring that pulses around the battery level, green for the charged alert and
-orange for the low battery alert. It uses every kind of control.
+An effect named "Pulse ring": a ring that pulses with the battery level, green for the charged alert and orange for
+the low battery alert. It uses every kind of control.
 
 ```glsl
 uniform float p_width;  // @label("Ring width") @range(0.01, 0.2) @default(0.06) @step(0.005)
-uniform vec2  p_centre; // @label("Position") @range(0.2, 0.8) @default(0.5, 0.45)
+uniform vec2  p_centre; // @label("Position") @range(0.2, 0.8) @default(0.5, 0.55)
 uniform vec3  p_tint;   // @label("Colour") @color @default(0.3, 1.0, 0.5)
 uniform int   p_style;  // @label("Style") @options("Ring", "Disc") @default(0)
 uniform bool  p_sparks; // @label("Sparks") @default(true)
@@ -227,39 +221,55 @@ float pulsering_sparks(vec2 p, float t) {
     for (int i = 0; i < 24; i++) {
         if (DETAIL < 1 && i >= 8) break;        // fewer sparks at the Low level
         float fi = float(i);
-        vec2 at = vec2(hash(vec2(fi, 1.0)), fract(hash(vec2(fi, 2.0)) - t * 0.1));
+        vec2 at = vec2(hash(vec2(fi, 1.0)), fract(hash(vec2(fi, 2.0)) + t * 0.1));
         s += smoothstep(0.01, 0.0, length(p - at));
     }
     return s;
 }
 
-vec4 pulsering() {
-    vec2 uv = vUv;
-    vec2 p = (uv - p_centre) * vec2(uSize.x / uSize.y, 1.0);   // round on a tall screen
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = fragCoord / iResolution.xy;                                   // bottom left
+    vec2 p = (uv - p_centre) * vec2(iResolution.x / iResolution.y, 1.0);    // round on a tall screen
     float level = uPercent / 100.0;
-    float radius = 0.1 + 0.25 * level + 0.02 * sin(uTime * 3.0);
+    float radius = 0.1 + 0.25 * level + 0.02 * sin(iTime * 3.0);
     float d = length(p);
     float shape = p_style == 0 ? smoothstep(p_width, 0.0, abs(d - radius))
                                : smoothstep(radius, radius - p_width, d);
     vec3 col = uKind > 0.5 ? vec3(1.0, 0.5, 0.15) : p_tint;
     float a = shape * uStrength;
-    if (p_sparks) a += pulsering_sparks(uv, uTime);
-    if (uLive > 0.5) return liveOut(mix(scr(uv), col, sat(a)), 1.0);
-    return paint(col, a);
+    if (p_sparks) a += pulsering_sparks(uv, iTime);
+    if (uLive > 0.5) {
+        fragColor = vec4(mix(scr(vec2(uv.x, 1.0 - uv.y)), col, sat(a)), 1.0);
+        return;
+    }
+    fragColor = vec4(col, a);
 }
 ```
 
-This code passes the same checks the Studio runs: `node --test web/lib/guide.test.mjs` checks the examples in this guide, on every change to it or to the Studio.
+This code passes the same checks the Studio runs: `node --test web/lib/guide.test.mjs` checks the examples in this
+guide, on every change to it or to the Studio.
+
+## Copying to and from a previewer
+
+`mainImage`, `fragCoord`, `iResolution`, `iTime`, `iFrame`, `iMouse` and `iChannel0`/`1` mean the same in the Studio
+as in Shadertoy, so code that uses only them copies both ways unchanged.
+
+- **From a previewer into the Studio:** paste it. Code that never sets alpha covers the whole screen, as it does there.
+  To let the phone show through, set alpha to how much each pixel covers.
+- **From the Studio into a previewer:** the previewer does not have the Studio's additions, so give it stand-ins at
+  the top: the controls as constants (`#define p_size 1.0`, or `const float p_size = 1.0;` in place of the `uniform`
+  line), the alarm's inputs (`const float uKind = 0.0;`, `uPercent`, `uStrength`, `uLive`) and any helpers the code
+  calls, copied from `effects/lib/common.glsl`.
 
 ## Checklist for an agent
 
 Before you hand an effect over:
 
-1. The entry is `vec4 <id>() {` with the effect's exact id, at the start of a line (or the file is Shadertoy
-   `mainImage` code meant only for online use).
+1. The entry is `void mainImage(out vec4 fragColor, in vec2 fragCoord)`, and it sets `fragColor` on every way out.
 2. Every setting that should be adjustable is a `uniform ... p_<name>; // @...` line with the settings this guide
    lists, one per line, and nothing else is declared as a uniform.
 3. Defaults sit inside their ranges, colours are 0 to 1, a choice's default is an option's number from 0.
-4. Loops have fixed counts within the limits, helpers have the id as a prefix and read no inputs.
-5. The result comes from `paint()` or `liveOut()`, and position code expects 0,0 at the top left.
-6. It plays in the Studio with no errors under the code, and every control shows on the Controls tab.
+4. Loops have fixed counts within the limits, helpers carry the effect's name and read no inputs.
+5. `fragCoord` is from the bottom left; `scr()`, `uTex0`/`uTex1` and `vUv` get top-left positions.
+6. Alpha is how much the effect covers: 1 where it hides the phone, 0 where the phone shows through.
+7. It plays in the Studio with no errors under the code, and every control shows on the Controls tab.

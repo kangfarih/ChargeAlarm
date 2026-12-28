@@ -20,12 +20,13 @@ float lavaPuff(vec2 p) {
 // Where the river's middle is on the plain, z being the distance from the viewer.
 float lavaBend(float z) { return 0.2 * pow(z, 0.45) * sin(4.3 * log(z) + 2.2); }
 
-vec4 lava() {
-    float tall = uSize.y / uSize.x;
-    vec2 p = vec2(vUv.x, vUv.y * tall);
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = vec2(fragCoord.x, iResolution.y - fragCoord.y) / iResolution.xy;   // 0,0 is the top left
+    float tall = iResolution.y / iResolution.x;
+    vec2 p = vec2(uv.x, uv.y * tall);
     float peak = tall * 0.33;
     float plain = tall * 0.585;
-    float pulse = 0.82 + 0.18 * sin(uTime * 1.6) * sin(uTime * 0.7 + 1.0);
+    float pulse = 0.82 + 0.18 * sin(iTime * 1.6) * sin(iTime * 0.7 + 1.0);
     vec2 mouth = vec2(0.5, peak);
 
     // Dusk: indigo above, burning orange behind the mountain.
@@ -36,16 +37,16 @@ vec4 lava() {
     vec2 sg = p * 26.0;
     col += vec3(0.8, 0.8, 1.0) * step(0.95, hash(floor(sg))) * smoothstep(0.2, 0.0, length(fract(sg) - 0.5)) * smoothstep(0.4, 0.1, dusk);
     // Long evening clouds.
-    float bank = fbm(vec2(p.x * 2.2 - uTime * 0.02, p.y * 8.0));
+    float bank = fbm(vec2(p.x * 2.2 - iTime * 0.02, p.y * 8.0));
     float streak = smoothstep(0.5, 0.72, bank) * smoothstep(0.1, 0.45, dusk);
     col = mix(col, mix(vec3(0.3, 0.1, 0.36), vec3(0.72, 0.2, 0.34), smoothstep(0.55, 0.8, bank)), streak * 0.75);
     col += vec3(1.0, 0.42, 0.12) * exp(-length((p - mouth) * vec2(1.0, 0.9)) * 5.0) * 0.55 * pulse;
 
     // The smoke column: narrow at the crater, huge above, lit from below.
     float up = max(peak - p.y, 0.0);
-    float mid = 0.5 + 0.22 * up + 0.05 * sin(up * 6.0 - uTime * 0.25) * smoothstep(0.0, 0.3, up);
+    float mid = 0.5 + 0.22 * up + 0.05 * sin(up * 6.0 - iTime * 0.25) * smoothstep(0.0, 0.3, up);
     float wide = 0.035 + 0.52 * pow(up, 0.85);
-    vec2 a = vec2((p.x - mid) / (0.16 + 0.42 * up), 1.9 * log(up + 0.12) - uTime * 0.16) * 1.9;
+    vec2 a = vec2((p.x - mid) / (0.16 + 0.42 * up), 1.9 * log(up + 0.12) - iTime * 0.16) * 1.9;
     float puff = lavaPuff(a);
     float under = lavaPuff(a + vec2(0.1, -0.16));
     float side = (p.x - mid) / wide;
@@ -60,7 +61,7 @@ vec4 lava() {
     vec3 sparks = vec3(0.0);
     for (int i = 0; i < 26; i++) {
         float k = float(i);
-        float clock = uTime * (0.4 + 0.22 * hash(vec2(k, 1.0))) + k * 0.618;
+        float clock = iTime * (0.4 + 0.22 * hash(vec2(k, 1.0))) + k * 0.618;
         vec2 h = hash2(vec2(floor(clock), k + 3.0));
         float f = fract(clock);
         vec2 v = vec2((h.x - 0.5) * 0.66, 0.42 + 0.66 * h.y);
@@ -105,7 +106,7 @@ vec4 lava() {
             if (i == 0) { x = mix(x, foot, smoothstep(0.2, 1.0, c)); }
             float thick = i == 0 ? 0.008 + 0.017 * c : 0.0048 * smoothstep(end, end * 0.3, c);
             float d = abs(p.x - x);
-            float run = 0.72 + 0.5 * (vnoise(vec2(c * 26.0 / (0.6 + c) - uTime * 1.5, k * 3.0 + d * 90.0)) - 0.4);
+            float run = 0.72 + 0.5 * (vnoise(vec2(c * 26.0 / (0.6 + c) - iTime * 1.5, k * 3.0 + d * 90.0)) - 0.4);
             hot = max(hot, run * smoothstep(thick + 0.003, thick * 0.5, d) * step(c, end));
             near += exp(-max(d - thick, 0.0) * (i == 0 ? 24.0 : 52.0)) * smoothstep(end, end * 0.5, c) * (i == 0 ? 1.0 : 0.6);
         }
@@ -142,7 +143,7 @@ vec4 lava() {
 
         // Dark crust floating on the melt; the seams between the pieces shine.
         float across = (w.x - bend) / bank_;
-        vec2 fl = vec2(w.x - bend, z + uTime * 0.07);
+        vec2 fl = vec2(w.x - bend, z + iTime * 0.07);
         vec2 wob = vec2(vnoise(fl * 14.0), vnoise(fl * 14.0 + 7.0)) * 0.5;
         vec2 big = voronoi(fl * vec2(17.0, 11.0) + wob);
         vec2 small = voronoi(fl * vec2(42.0, 30.0) + wob * 2.0);
@@ -157,7 +158,7 @@ vec4 lava() {
     }
 
     // Low smoke lying around the foot of the mountain, parted by the river.
-    vec2 m = vec2(p.x * 3.4 + uTime * 0.03, (p.y - plain) * 6.5);
+    vec2 m = vec2(p.x * 3.4 + iTime * 0.03, (p.y - plain) * 6.5);
     float mist = lavaPuff(m + 11.0);
     float mistLit = sat(0.5 + 2.2 * (mist - lavaPuff(m + 11.0 + vec2(0.0, -0.18))));
     float gap = smoothstep(0.1, 0.34, abs(p.x - foot));
@@ -176,13 +177,13 @@ vec4 lava() {
     col += sparks;
 
     // Embers in the air.
-    vec2 e = vec2(p.x * 11.0 + 0.7 * sin(p.y * 3.0 + uTime * 0.8), p.y * 9.0 + uTime * 0.8);
+    vec2 e = vec2(p.x * 11.0 + 0.7 * sin(p.y * 3.0 + iTime * 0.8), p.y * 9.0 + iTime * 0.8);
     vec2 ec = floor(e);
     float ember = step(0.84, hash(ec + 5.0)) * smoothstep(0.1, 0.0, length(fract(e) - 0.3 - 0.4 * hash2(ec)));
-    col += vec3(1.0, 0.5, 0.12) * ember * (0.55 + 0.45 * sin(uTime * 5.0 + hash(ec) * 40.0)) * p_heat;
+    col += vec3(1.0, 0.5, 0.12) * ember * (0.55 + 0.45 * sin(iTime * 5.0 + hash(ec) * 40.0)) * p_heat;
     col = sat(col * (0.72 + 0.28 * p_heat) * (0.85 + 0.2 * uStrength));
     if (uLive > 0.5) {
-        return liveOut(mix(scr(vUv + vec2(0.005 * sin(p.y * 40.0 - uTime * 6.0), 0.0)), col, 0.93), 1.0);
+        fragColor = vec4(mix(scr(uv + vec2(0.005 * sin(p.y * 40.0 - iTime * 6.0), 0.0)), col, 0.93), 1.0); return;
     }
-    return paint(col, 0.96);
+    fragColor = vec4(col, 0.96);
 }

@@ -82,11 +82,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -94,13 +91,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
@@ -254,25 +248,24 @@ private fun EffectGrid(
                 }
             }
         }
-        val kind = choosing ?: AlertKind.FULL
         items(items, key = { it.id }) { item ->
             if (item.effect != null) {
-                EffectCard(item.effect, settings, kind, updates.any { it.id == item.id }) { onOpen(item.effect.key) }
+                EffectCard(item.effect, settings, updates.any { it.id == item.id }) { onOpen(item.effect.key) }
             } else if (item.entry != null) {
-                NewCard(item.entry, settings[kind]) { onOpen(item.id) }
+                NewCard(item.entry) { onOpen(item.id) }
             }
         }
     }
 }
 
 @Composable
-private fun EffectCard(effect: ScreenEffect, settings: AppSettings, kind: AlertKind, update: Boolean, onClick: () -> Unit) {
+private fun EffectCard(effect: ScreenEffect, settings: AppSettings, update: Boolean, onClick: () -> Unit) {
     // The alerts that use this effect right now.
     val using = AlertKind.entries.filter { settings[it].playing == effect }
     // The picture is the card: nothing around it competes with the effect.
     Column(Modifier.clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick)) {
         Box(Modifier.clip(RoundedCornerShape(24.dp))) {
-            MiniAlarm(settings[kind], effect.dimCenter) { EffectPicture(effect, Modifier.fillMaxSize()) }
+            MiniAlarm { EffectPicture(effect, Modifier.fillMaxSize()) }
             Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (user in using) {
                     val low = user == AlertKind.LOW
@@ -338,10 +331,10 @@ private fun LikeButton(id: String) {
 
 /** A published effect that is not on this phone yet: its picture, marked New. */
 @Composable
-private fun NewCard(entry: CatalogEntry, config: AlertConfig, onClick: () -> Unit) {
+private fun NewCard(entry: CatalogEntry, onClick: () -> Unit) {
     Column(Modifier.clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick)) {
         Box(Modifier.clip(RoundedCornerShape(24.dp))) {
-            MiniAlarm(config, entry.dimCenter) { OnlinePicture(entry) }
+            MiniAlarm { OnlinePicture(entry) }
             Tag("New", MaterialTheme.colorScheme.primaryContainer, Modifier.padding(10.dp))
         }
         CardTitle(entry.title, entry.id)
@@ -446,28 +439,12 @@ private fun EffectDownload(entry: CatalogEntry?, config: AlertConfig, onBack: ()
     }
 }
 
-/** A still, small copy of [AlarmFace]: what the screen looks like when this effect rings. */
+/** The effect's picture at the size of a phone screen, for the cards in the list. */
 @Composable
-private fun MiniAlarm(config: AlertConfig, dimCenter: Boolean, picture: @Composable () -> Unit) {
-    val shadow = TextStyle(shadow = Shadow(Color(0xB0000000), Offset(0f, 1f), 8f))
-    // Only a picture of an alarm, so a screen reader gets the card's name and not these words. No percent:
-    // it is the same number on every card, and the effect's own page still shows it.
-    Box(Modifier.fillMaxWidth().aspectRatio(0.62f).clearAndSetSemantics {}) {
-        picture()
-        Box(Modifier.fillMaxSize().background(Color(0x30000000)))
-        if (dimCenter) {
-            Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0x90000000), Color.Transparent))))
-        }
-        Column(
-            Modifier.align(Alignment.Center).padding(horizontal = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                config.filled(config.title, config.level), color = Color.White, fontSize = 12.sp, lineHeight = 15.sp,
-                fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, style = shadow,
-            )
-        }
-    }
+private fun MiniAlarm(picture: @Composable () -> Unit) {
+    // Only the effect, as on the effect's own page: the alert's words and the darkening belong to the full-screen alarm.
+    // No semantics, so a screen reader gets the card's name.
+    Box(Modifier.fillMaxWidth().aspectRatio(0.62f).clearAndSetSemantics {}) { picture() }
 }
 
 /** A real render of the effect, made by tools/effects/thumbs.mjs. Without one the card shows the name. */

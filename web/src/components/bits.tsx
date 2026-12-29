@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { useAsk } from './Dialog';
 
 /** A small choice of a few, like Charged or Low battery. */
 export function Choice<T extends string | number>({ label, options, value, onPick }: { label: string; options: [T, string][]; value: T; onPick: (v: T) => void }) {
@@ -29,6 +30,16 @@ export function Failed({ error, retry, children }: { error: unknown; retry?: () 
       {retry && <button type="button" className="main" onClick={retry}>Try again</button>}
     </div>
   );
+}
+
+/** Copies code that could not be saved. A browser that does not allow it shows the code to copy by hand. */
+export function CopyCode({ glsl, onCopied }: { glsl: string; onCopied?: () => void }) {
+  const ask = useAsk(), [copied, setCopied] = useState(false);
+  return <button type="button" onClick={async () => {
+    try { await navigator.clipboard.writeText(glsl); setCopied(true); onCopied?.(); } catch {
+      await ask('Copy your code', <label className="field">Your browser did not let the site copy it, so copy it from here.<textarea readOnly rows={8} defaultValue={glsl} onFocus={e => e.target.select()} /></label>);
+    }
+  }}>{copied ? 'Copied' : 'Copy my code'}</button>;
 }
 
 export const Likes = ({ n }: { n: number }) => (

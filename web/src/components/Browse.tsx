@@ -1,6 +1,6 @@
 // The parts every page shares: the frame with the phone on the left, the title row, the search box with its menus,
 // the filter chips, and the cards. Explore, Create and Review look alike because they are built from these.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useSearchParams } from 'react-router';
 
 /** The phone on the left, the page on the right. On a narrow screen the phone folds away unless the page asks for it. */
@@ -12,20 +12,6 @@ export function Frame({ head, stage, stageLabel, keepStage = false, className = 
       <section className="stage" aria-label={stageLabel}>{stage}</section>
       <section className="side" inert={busy}>{children}</section>
     </main>
-  );
-}
-
-/** The title, a line under it, and the page's own buttons. A page inside a list has a way back above it. */
-/** [field] takes the title's place, as an input to edit it; the title stays for screen readers. */
-export function PageHead({ title, lead, back, children, field }: { title: ReactNode; lead?: ReactNode; back?: { label: string; onClick: () => void }; children?: ReactNode; field?: ReactNode }) {
-  return (
-    <>
-      {back && <button type="button" className="back" onClick={back.onClick}><span aria-hidden="true" className="chevron" />{back.label}</button>}
-      <div className="bar">
-        <div className="title-block">{field ? <><h1 className="hidden">{title}</h1>{field}</> : <h1>{title}</h1>}{lead && <p className="soft lead">{lead}</p>}</div>
-        {children && <div className="row actions">{children}</div>}
-      </div>
-    </>
   );
 }
 
@@ -68,18 +54,9 @@ export function Chips<T extends string>({ label, options, value, onPick }: { lab
 /** An effect's glow, three numbers from 0 to 1, as a colour for CSS. */
 export const glowColor = (c: number[], alpha = 1) => `rgb(${c.slice(0, 3).map(v => Math.round(Math.min(1, Math.max(0, v)) * 255)).join(' ')} / ${alpha})`;
 
-/** One effect in a grid: its picture, its name, and a line under it. Without a picture it shows its first letter. */
-export function Card({ img, draw, drawn: key, tint, title, aside, sub, badge, current, busy, onClick, onHover }: {
-  img?: string; tint?: number[]; title: string; aside?: ReactNode; sub?: ReactNode; badge?: { text: string; tone: string }; current?: boolean; onClick: () => void; onHover?: () => void;
-  /** Saving: shows a spinner and takes no second press. */
-  busy?: boolean;
-  /** Draws a picture when the card has none, once the card comes into view. */
-  draw?: () => Promise<string | null>;
-  /** What the drawn picture was made from: a new one is drawn when this changes. */
-  drawn?: string | number | null;
-}) {
-  const ref = useRef<HTMLButtonElement>(null), [drawn, setDrawn] = useState<string | null>(null);
-  const latest = useRef(draw);
+/** [img], or else what [draw] makes once [ref] comes into view. A new one is drawn when [key] changes. */
+export function usePicture(ref: RefObject<HTMLElement | null>, img: string | undefined, draw: (() => Promise<string | null>) | undefined, key: string) {
+  const [drawn, setDrawn] = useState<string | null>(null), latest = useRef(draw);
   latest.current = draw;
   useEffect(() => {
     if (img || !draw || !ref.current) return;
@@ -91,13 +68,29 @@ export function Card({ img, draw, drawn: key, tint, title, aside, sub, badge, cu
     }, { rootMargin: '200px' });
     watch.observe(ref.current);
     return () => { gone = true; watch.disconnect(); };
-  }, [img, !!draw, title, key]); // eslint-disable-line react-hooks/exhaustive-deps
-  const shown = img || drawn;
+  }, [img, !!draw, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return img || drawn;
+}
+
+/** One effect in a grid: its picture, its name, and a line under it. Without a picture it shows its first letter. */
+export function Card({ img, draw, drawn: key, tint, title, aside, sub, badge, mark, current, pressed, busy, onClick, onHover }: {
+  /** For a card that is switched on and off: whether it is on, and the sign on its picture. */
+  pressed?: boolean; mark?: ReactNode;
+  img?: string; tint?: number[]; title: string; aside?: ReactNode; sub?: ReactNode; badge?: { text: string; tone: string }; current?: boolean; onClick: () => void; onHover?: () => void;
+  /** Saving: shows a spinner and takes no second press. */
+  busy?: boolean;
+  /** Draws a picture when the card has none, once the card comes into view. */
+  draw?: () => Promise<string | null>;
+  /** What the drawn picture was made from: a new one is drawn when this changes. */
+  drawn?: string | number | null;
+}) {
+  const ref = useRef<HTMLButtonElement>(null), shown = usePicture(ref, img, draw, title + key);
   return (
-    <button ref={ref} type="button" className="card" aria-current={current ? 'true' : undefined} aria-busy={busy || undefined} onClick={() => { if (!busy) onClick(); }} onMouseEnter={onHover}>
+    <button ref={ref} type="button" className="card" aria-current={current ? 'true' : undefined} aria-pressed={pressed} aria-busy={busy || undefined} onClick={() => { if (!busy) onClick(); }} onMouseEnter={onHover}>
       <span className="picture">
         {shown ? <img src={shown} alt="" loading="lazy" /> : <span className="blank" aria-hidden="true" style={tint ? { backgroundImage: `radial-gradient(circle at 50% 45%, ${glowColor(tint, .55)}, transparent 70%)` } : undefined}>{title.trim().charAt(0).toUpperCase() || '?'}</span>}
         {badge && <span className={'badge ' + badge.tone}>{badge.text}</span>}
+        {!busy && mark}
       </span>
       <span className="name"><span>{title}</span>{aside}</span>
       {sub && <span className="by soft small">{sub}</span>}
@@ -137,7 +130,7 @@ export function useTyped(value: string, commit: (v: string) => void, wait = 300)
 }
 
 /** Whether a thing matches the words typed: every word has to appear in one of its texts. */
-export function matches(words: string, ...texts: (string | null | undefined)[]) {
+export function matches(words: string, ...texts: (string | false | null | undefined)[]) {
   const all = texts.filter(Boolean).join(' ').toLowerCase();
   return words.toLowerCase().split(/\s+/).filter(Boolean).every(w => all.includes(w));
 }

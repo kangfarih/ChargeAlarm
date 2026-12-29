@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { CopyCode } from '../components/bits';
 import { useAsk } from '../components/Dialog';
 import { Modal } from '../components/Dialog';
 import { Icon, IconButton } from '../components/Icon';
@@ -37,15 +38,10 @@ function SaveLine({ draft, state }: { draft: Draft; state: SaveState }) {
     if (statusOf(draft) === 'app' && state.kind === 'saved') return <span className="save-line soft small">Comes with the app</span>;
     return <span className="save-line soft small">{state.kind === 'saved' ? <><Icon name="admin" size={14} />Saved</> : 'Saving'}</span>;
   }
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(draft.glsl); setCopied(true); } catch {
-      await ask('Copy your code', <label className="field">Your browser did not let the site copy it, so copy it from here.<textarea readOnly rows={8} defaultValue={draft.glsl} onFocus={e => e.target.select()} /></label>);
-    }
-  };
   return (
     <span className="save-line bad small" role="status">Not saved: {state.reason}
       {state.stuck === 'changed' && <span className="row">
-        <button type="button" onClick={copy}>{copied ? 'Copied' : 'Copy my code'}</button>
+        <CopyCode glsl={draft.glsl} onCopied={() => setCopied(true)} />
         <button type="button" onClick={async () => {
           if (!copied && !(await ask('Reload this effect?', <p>What you typed since the last save is lost. Copy your code first to keep it.</p>, ['yes', 'Reload', true]))) return;
           dropLeaveGuard(); location.reload();

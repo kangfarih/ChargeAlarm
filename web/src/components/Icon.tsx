@@ -15,6 +15,8 @@ const SHAPES = {
   edit: <path d="M4 20l1-4L16.5 4.5l3 3L8 19z" />,
   back: <path d="M15 5l-7 7 7 7" />,
   next: <path d="M9 5l7 7-7 7" />,
+  up: <path d="M12 19V5M6 11l6-6 6 6" />,
+  down: <path d="M12 5v14M6 13l6 6 6-6" />,
   person: <><circle cx="12" cy="8" r="4" /><path d="M4 21c0-5 4-7 8-7s8 2 8 7" /></>,
 } satisfies Record<string, ReactNode>;
 export type IconName = keyof typeof SHAPES;

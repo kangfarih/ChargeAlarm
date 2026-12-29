@@ -7,19 +7,22 @@ import { addControl, readControls, removeControl, setDefault, TYPES } from '../.
 import { useLocation, useNavigate } from 'react-router';
 import { when } from '../lib/drafts';
 import { useCategories } from '../lib/queries';
-import { FINE_AFTER, markFine, markStopped, markTrying, stoppedLastTime } from '../lib/stopped';
+import { FINE_AFTER, hasPlayed, markFine, markPlayed, markStopped, markTrying, stoppedLastTime } from '../lib/stopped';
 import { Chips } from './Browse';
 import { Choice, Face, Failed, Loading } from './bits';
 import { useWide } from '../lib/useWide';
 import { CodeEditor, helpersOf, type CodeError } from './CodeEditor';
 import { Modal, useAsk } from './Dialog';
-import { IconButton } from './Icon';
+import { Icon, IconButton } from './Icon';
 import { api, type Library, type Manifest } from '../lib/api';
 import { animate, type Loop } from '../lib/animate';
 import { createPlayer, type Control, type ControlValue, type Player } from '../lib/player.js';
 
 /** What the editor works on. Pages change it in place, and redraw. */
 export interface WorkDraft { id: string; manifest: Manifest; glsl: string; revision: number | null; by_admin?: boolean }
+
+/** Why the preview does not play: it was too heavy just now, or the last time, or nobody pressed Play yet. */
+type Held = 'now' | 'before' | 'wait' | null;
 
 // Controls are read from the code; the tab only tries values out and writes defaults back into it.
 const CODE = 0, PARAMS = 1, HISTORY = 3;
@@ -28,8 +31,10 @@ const CODE = 0, PARAMS = 1, HISTORY = 3;
  * The preview and the tabs, for one draft at a time. [cur] is the draft on the phone, or null. Returns the pieces for
  * the page to place: the phone (stage), the tabs (panel), and build() to compile the draft after a change.
  * [historyTab] is the admin's editor: History is a tab, and the category a field above the tabs.
+ * [wait] is for other people's effects: nothing runs before Play is pressed, unless this code already played well.
+ * [bare] leaves the alert's words out, so only the effect shows.
  */
-export function useWorkbench(library: Library, cur: WorkDraft | null, { historyTab = false }: { historyTab?: boolean } = {}) {
+export function useWorkbench(library: Library, cur: WorkDraft | null, { historyTab = false, wait = false, bare = false }: { historyTab?: boolean; wait?: boolean; bare?: boolean } = {}) {
   const [part, setPart] = useState(CODE);
   const [low, setLow] = useState(0);
   const [live, setLive] = useState(1);
@@ -42,7 +47,7 @@ export function useWorkbench(library: Library, cur: WorkDraft | null, { historyT
   const helpers = useMemo(() => helpersOf(library.common, library.platform), [library]);
   const [playing, setPlaying] = useState(true);
   // The effect that stopped the preview, now or the last time it played: it waits for Play.
-  const [held, setHeld] = useState<'now' | 'before' | null>(null);
+  const [held, setHeld] = useState<Held>(null);
   const [attempt, setAttempt] = useState(0);
   const [opened, setOpened] = useState(0);   // a new number starts the code editor over with the draft's text
   const [settings, setSettings] = useState<React.CSSProperties | null>(null);
@@ -52,10 +57,10 @@ export function useWorkbench(library: Library, cur: WorkDraft | null, { historyT
   // The preview: one canvas and one player for as long as the page is open, and a new one after an effect stopped it.
   const host = useRef<HTMLDivElement>(null), other = useRef<HTMLCanvasElement>(null), screen = useRef<HTMLDivElement>(null);
   const player = useRef<Player | null>(null), loop = useRef<Loop | null>(null);
-  const trial = useRef<{ id: string; since: number; frames: number } | null>(null), holding = useRef(false);
+  const trial = useRef<{ id: string; glsl: string; since: number; frames: number } | null>(null), holding = useRef(false), pressed = useRef(false);
   const [noWebGL, setNoWebGL] = useState(false);
   const settle = () => { if (trial.current) { markFine(trial.current.id); trial.current = null; } };
-  const hold = (how: 'now' | 'before' | null) => { holding.current = !!how; setHeld(how); };
+  const hold = (how: Held) => { holding.current = !!how; setHeld(how); };
   useEffect(() => {
     const canvas = document.createElement('canvas');
     host.current!.append(canvas);
@@ -65,7 +70,7 @@ export function useWorkbench(library: Library, cur: WorkDraft | null, { historyT
     let frames = 0, since = 0;
     loop.current = animate(made, canvas, now => {
       const t = trial.current;
-      if (t && ++t.frames > 3 && Date.now() - t.since > FINE_AFTER) settle();
+      if (t && ++t.frames > 3 && Date.now() - t.since > FINE_AFTER) { markPlayed(t.glsl); settle(); }
       frames++;
       if (!since) since = now;
       else if (now - since > 1000) { setFps(Math.round(frames * 1000 / (now - since))); frames = 0; since = now; }
@@ -76,6 +81,8 @@ export function useWorkbench(library: Library, cur: WorkDraft | null, { historyT
       hold('now'); setFps(0);
       setResult({ ok: false, text: 'The effect was too heavy and the preview stopped. Make it lighter, then press Play.', errors: [] });
     };
+    // Play was pressed for it, so it plays, also for someone who prefers less motion.
+    if (pressed.current) { pressed.current = false; loop.current.playing = true; }
     setPlaying(loop.current.playing);
     return () => { clearTimeout(timer.current); settle(); loop.current?.stop(); made.destroy(); canvas.remove(); player.current = null; };
   }, [library, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -93,7 +100,7 @@ export function useWorkbench(library: Library, cur: WorkDraft | null, { historyT
   const build = (d = cur): boolean => {
     if (!d || !player.current || holding.current) return false;
     if (trial.current?.id !== d.id) { settle(); markTrying(d.id); }
-    trial.current = { id: d.id, since: Date.now(), frames: 0 };
+    trial.current = { id: d.id, glsl: d.glsl, since: Date.now(), frames: 0 };
     const r = player.current.load(d.manifest, d.glsl);
     if (!r.ok) settle();
     setResult({ ok: r.ok, errors: r.errors, text: r.ok ? 'It runs' : r.errors.map(e => (e.line ? `Line ${e.line}: ` : '') + e.text).join('\n') });
@@ -106,15 +113,20 @@ export function useWorkbench(library: Library, cur: WorkDraft | null, { historyT
     if (player.current) for (const k of Object.keys(player.current.values)) delete player.current.values[k];
     clearTimeout(timer.current); tryDetail(null); setOpened(n => n + 1);
     const before = !!d && stoppedLastTime(d.id);
-    hold(before ? 'before' : null);
+    const waits = !before && wait && !!d && !hasPlayed(d.glsl);
+    hold(before ? 'before' : waits ? 'wait' : null);
+    if (waits) setResult({ ok: false, text: '', errors: [] });
     if (before) setResult({ ok: false, text: 'This effect stopped the preview last time. Make it lighter, then press Play.', errors: [] });
-    if (d && !before) build(d); else { settle(); player.current?.clear(); }
+    if (!d || before || waits) { settle(); player.current?.clear(); }
+    // The effect before it stopped the graphics, so this one needs a new player.
+    else if (player.current?.lost()) setAttempt(n => n + 1);
+    else build(d);
   };
   useEffect(() => { open(cur); }, [cur]); // eslint-disable-line react-hooks/exhaustive-deps
   // A new player, after Play or when the shared code arrived again, starts with the effect that is open.
   const first = useRef(true);
   useEffect(() => { if (first.current) { first.current = false; return; } build(); }, [attempt, library]); // eslint-disable-line react-hooks/exhaustive-deps
-  const play = () => { hold(null); setAttempt(n => n + 1); };
+  const play = () => { pressed.current = true; hold(null); setAttempt(n => n + 1); };
   /** Before Publish, Submit or Approve: compiled at the effect's own detail level, or an error to show. */
   const mustRun = () => {
     clearTimeout(timer.current); tryDetail(null);
@@ -130,20 +142,24 @@ export function useWorkbench(library: Library, cur: WorkDraft | null, { historyT
   };
 
   /** The phone. While the draft is being edited it has the preview's settings; otherwise [extra] goes under it. */
-  const stage = (editing: boolean, extra?: ReactNode) => <>
+  const stage = (editing: boolean, extra?: ReactNode, poster?: string) => <>
     <div ref={screen} className={'screen' + (full.on ? ' big' : '')}>
-      <div className="phone" onClick={!wide && editing && !full.on ? full.open : undefined}>
+      <div className="phone" onClick={!wide && editing && !full.on && held !== 'wait' ? full.open : undefined}>
         <canvas ref={other} width={360} height={780} hidden={!!live} />
         <div ref={host} className="layer" />
-        {!!live && cur && !held && <Face dim={cur.manifest.dimCenter} low={low === 1} />}
+        {!!live && cur && !held && !bare && <Face dim={cur.manifest.dimCenter} low={low === 1} />}
         {!cur && <div className="empty-screen soft small">Pick an effect to see it here.</div>}
-        {cur && held && <div className="empty-screen small">
+        {cur && held === 'wait' && <div className="empty-screen poster">
+          {poster ? <img src={poster} alt="" /> : <span className="blank" aria-hidden="true">{cur.manifest.title.trim().charAt(0).toUpperCase() || '?'}</span>}
+          <button type="button" className="glass big" onClick={e => { e.stopPropagation(); play(); }}><Icon name="play" />Play</button>
+        </div>}
+        {cur && held && held !== 'wait' && <div className="empty-screen small">
           <p>{held === 'now' ? 'This effect was too heavy and stopped.' : 'This effect stopped the preview last time.'}</p>
           <button type="button" onClick={e => { e.stopPropagation(); play(); }}>Play</button>
         </div>}
       </div>
       {full.on && <IconButton icon="close" label="Close full screen" className="glass close" onClick={full.close} />}
-      {cur && <div className="screen-controls">
+      {cur && held !== 'wait' && <div className="screen-controls">
         {!held && <IconButton className="glass" icon={playing ? 'pause' : 'play'} label={playing ? 'Pause' : 'Play'} onClick={() => { if (loop.current) { loop.current.playing = !loop.current.playing; setPlaying(loop.current.playing); } }} />}
         {editing && <IconButton className="glass" icon="settings" label="Preview settings" onClick={showSettings} />}
         {!full.on && (!editing || !wide) && <IconButton className="glass" icon="full" label="Full screen" onClick={full.open} />}
@@ -181,7 +197,7 @@ export function useWorkbench(library: Library, cur: WorkDraft | null, { historyT
       <Chips label="What to edit" value={String(part)} onPick={v => setPart(Number(v))} options={[{ value: String(CODE), text: 'Code' }, { value: String(PARAMS), text: 'Controls' }, ...(historyTab ? [{ value: String(HISTORY), text: 'History' }] : [])]} />
       {result.ok && <span className="small soft runs" role="status">It runs</span>}
     </div>
-    {!result.ok && <pre className="code out bad" aria-live="polite">{result.text}</pre>}
+    {!result.ok && result.text && <pre className="code out bad" aria-live="polite">{result.text}</pre>}
     {slow && <p className="small bad">{fps} frames a second here. {wide ? 'Phones are slower, so try' : 'Try'} a lower detail or fewer loops.</p>}
     {part === CODE && <CodeEditor key={d.id + ':' + opened + readOnly} readOnly={readOnly} value={d.glsl} errors={result.errors} helpers={helpers} words={readControls(d.glsl).params.map(p => 'p_' + p.name)}
       onChange={text => { d.glsl = text; clearTimeout(timer.current); timer.current = setTimeout(() => build(), 350); changed(); }} />}
@@ -204,7 +220,7 @@ export function useWorkbench(library: Library, cur: WorkDraft | null, { historyT
     open(d); setPart(CODE);
   };
 
-  return { player, build, open, replace, mustRun, tryDetail, result, held: !!held, stage, panel };
+  return { player, build, open, replace, mustRun, tryDetail, result, held, slow, fps, stage, panel };
 }
 
 /** Full screen is a step in the browser's history, so Back closes it. Escape does too. */

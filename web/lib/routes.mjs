@@ -91,12 +91,12 @@ route('GET', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}`, 'admin', async ({ para
 route('GET', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}/history`, 'admin', async ({ params: [githubId, id] }) => json(await store.history({ githubId }, id)));
 route('GET', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}/history/${NUMBER}`, 'admin', async ({ params: [githubId, id, n] }) => json(await store.savedVersion({ githubId }, id, Number(n))));
 // The admin publishes a guest's saved draft, credited to the guest.
-route('POST', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}/submit`, 'admin', async ({ params: [githubId, id] }) => json(await store.submitTheirDraft(githubId, id)));
-route('POST', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}/publish`, 'admin', ({ params: [githubId, id], body }) => publicly(store.publishTheirDraft(githubId, id, body.picture)));
+route('POST', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}/submit`, 'admin', async ({ params: [githubId, id], body }) => json(await store.submitTheirDraft(githubId, id, body.revision)));
+route('POST', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}/publish`, 'admin', ({ params: [githubId, id], body }) => publicly(store.publishTheirDraft(githubId, id, body.picture, body.revision)));
 route('PUT', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}`, 'admin', async ({ person, params: [githubId, id], body }) => json(await store.saveAdminDraft(person, githubId, id, body)));
 // The admin revises an effect waiting for review: it stays waiting, with the new code.
 route('PUT', `/api/admin/submissions/${NUMBER}`, 'admin', async ({ person, params: [n], body }) => json(await store.editSubmission(person, n, body)));
-route('POST', `/api/admin/submissions/${NUMBER}/approve`, 'admin', ({ params: [n], body }) => publicly(store.approve(n, body.picture)));
+route('POST', `/api/admin/submissions/${NUMBER}/approve`, 'admin', ({ params: [n], body }) => publicly(store.approve(n, body.picture, body.seen)));
 route('POST', `/api/admin/submissions/${NUMBER}/reject`, 'admin', ({ params: [n], body }) => done(store.reject(n, text(body.note, 1000, 'The note'))));
 route('POST', '/api/admin/publish', 'admin', ({ person, body }) => publicly(store.publishDraft(person, text(body.id, 40, 'The effect'), body.picture)));
 route('POST', '/api/admin/unpublish', 'admin', ({ body }) => publicly(store.unpublish(text(body.id, 40, 'The effect'))));

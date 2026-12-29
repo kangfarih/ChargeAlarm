@@ -8,11 +8,27 @@ export const site = () => process.env.SITE_URL || 'https://battery-alarm-effects
  * empties it at once; the hour is only a safety net.
  */
 export const CACHED = { 'Cache-Control': 'public, max-age=0', 'Vercel-CDN-Cache-Control': 'public, max-age=3600', 'Vercel-Cache-Tag': 'published' };
+/**
+ * For what Discover lists. After a minute the next visitor still gets the old answer at once, while Vercel fetches a
+ * fresh one behind it, so nobody waits for the database. Publishing empties it like the rest.
+ */
+export const LISTED = { ...CACHED, 'Vercel-CDN-Cache-Control': 'public, max-age=60, stale-while-revalidate=86400' };
+/** What playing any effect needs: kept like the rest, and also shown old rather than waited for. */
+export const LIBRARY = { ...CACHED, 'Vercel-CDN-Cache-Control': 'public, max-age=3600, stale-while-revalidate=86400' };
+/**
+ * For the picture of a published version, which never changes. It has a tag of its own instead of "published", so that
+ * publishing one effect does not empty the pictures of all. Only unpublishing its effect does.
+ */
+export const picture = id => ({ 'Cache-Control': 'public, max-age=86400', 'Vercel-CDN-Cache-Control': 'public, max-age=86400, stale-while-revalidate=2592000', 'Vercel-Cache-Tag': 'effect-' + id });
 /** For the like counts: a minute late is fine, and the database is asked at most once a minute. */
 export const BRIEFLY = { 'Cache-Control': 'public, max-age=0', 'Vercel-CDN-Cache-Control': 'public, max-age=60' };
-export async function emptyCache() {
+/** Empties what is published, and the pictures of effect [id] when it is given. */
+export async function emptyCache(id) {
+  if (!process.env.VERCEL) return;
+  const tags = id ? ['published', 'effect-' + id] : ['published'];
   // Deleted, not refreshed in the background: the list and its signature must never be from different moments.
-  if (process.env.VERCEL) await dangerouslyDeleteByTag('published').catch(e => console.error('cache not emptied:', e));
+  const empty = async () => dangerouslyDeleteByTag(tags);
+  await empty().catch(empty).catch(e => console.error('cache not emptied:', e));
 }
 
 /** An error whose message is meant for the person. Anything else is reported as a plain failure. */

@@ -5,13 +5,14 @@ import { api } from '../lib/api';
 import { dropLeaveGuard, mayLeave } from '../lib/leave';
 import { signInHref, useMe } from '../lib/queries';
 import { useWide } from '../lib/useWide';
+import { useForget } from './Account';
 import { Modal, useAsk } from './Dialog';
 import { Icon } from './Icon';
 import { APP } from './Shell';
 
 /** The account button and its menu. On a phone it also holds the pages that do not fit the bottom bar, signed in or not. */
 export function AccountMenu() {
-  const me = useMe(), client = useQueryClient(), navigate = useNavigate(), { pathname } = useLocation(), ask = useAsk(), wide = useWide();
+  const me = useMe(), client = useQueryClient(), navigate = useNavigate(), { pathname } = useLocation(), ask = useAsk(), wide = useWide(), forget = useForget();
   const [open, setOpen] = useState(false);
   const person = me.data;
 
@@ -32,7 +33,7 @@ export function AccountMenu() {
         {person ? person.username.charAt(0).toUpperCase() : <Icon name="person" />}
       </button>
       {open && (
-        <Modal light className="menu-panel" label="Account" onClose={value => { setOpen(false); if (value === 'out') signOut(); }}>
+        <Modal light className="menu-panel" label="Account" onClose={value => { setOpen(false); if (value === 'out') signOut(); if (value === 'delete') forget(); }}>
           {done => (
             <>
               {person && <p className="who"><strong>{person.username}</strong>{person.guest && <span className="soft small">Guest, in this browser only</span>}</p>}
@@ -43,7 +44,11 @@ export function AccountMenu() {
                 <Link to="/terms" onClick={() => done()}>Terms</Link>
                 <Link to="/privacy" onClick={() => done()}>Privacy</Link>
               </nav>
-              {person && <><hr /><button type="button" className="item" onClick={() => done('out')}>{person.guest ? 'Leave guest account' : 'Sign out'}</button></>}
+              {person && <>
+                <hr />
+                <button type="button" className="item" onClick={() => done('out')}>{person.guest ? 'Leave guest account' : 'Sign out'}</button>
+                <button type="button" className="item bad" onClick={() => done('delete')}>Delete my account</button>
+              </>}
             </>
           )}
         </Modal>

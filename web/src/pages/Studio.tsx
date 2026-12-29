@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } fro
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { migrateEffect } from '../../shared/params.mjs';
 import { checkManifest, checkOnline, heavyCode } from '../../shared/rules.mjs';
-import { Blocked, Forget } from '../components/Account';
+import { Blocked } from '../components/Account';
 import { Card, Chips, counted, Frame, matches, Menu, Tools, useFilters, useTyped } from '../components/Browse';
 import { Failed, Loading } from '../components/bits';
 import { useAsk } from '../components/Dialog';
@@ -293,7 +293,6 @@ function Workspace({ me, library, first }: { me: Me; library: Library; first: Dr
       </ul>}
       {drafts.length > 0 && !shown.length && <div className="state"><p><strong>None of your effects match.</strong></p><button type="button" onClick={() => change({ q: '', status: 'all', category: '' })}>Show all your effects</button></div>}
       {me.guest && <p className="soft small guest-line">You are a guest, so your effects stay in this browser. <a href={signInHref('/studio')}>Sign in with GitHub</a> to keep them anywhere.</p>}
-      <div className="more"><Forget /></div>
     </Frame>
   );
 }

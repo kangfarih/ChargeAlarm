@@ -15,6 +15,9 @@ export function Frame({ head, stage, stageLabel, keepStage = false, className = 
   );
 }
 
+/** How far the edge of a filter row fades, as in the styles. */
+const FADE = 32;
+
 /** The search box and the menus beside it. */
 export function Tools({ label, placeholder, value, onChange, children }: { label: string; placeholder: string; value: string; onChange: (v: string) => void; children?: ReactNode }) {
   return (
@@ -38,10 +41,34 @@ export function Menu<T extends string>({ label, value, options, onPick, plain }:
   );
 }
 
-/** A row of filters, one picked at a time, each with how many it holds when that is known. */
+/**
+ * A row of filters, one picked at a time, each with how many it holds when that is known. On a phone the row scrolls, and
+ * an edge with more behind it fades.
+ */
 export function Chips<T extends string>({ label, options, value, onPick }: { label: string; options: readonly { value: T; text: string; count?: number }[]; value: T; onPick: (v: T) => void }) {
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const r = row.current!;
+    const look = () => {
+      r.toggleAttribute('data-before', r.scrollLeft > 1);
+      r.toggleAttribute('data-after', r.scrollLeft + r.clientWidth < r.scrollWidth - 1);
+    };
+    look();
+    const watch = new ResizeObserver(look);
+    watch.observe(r);
+    for (const b of r.children) watch.observe(b);
+    r.addEventListener('scroll', look, { passive: true });
+    return () => { watch.disconnect(); r.removeEventListener('scroll', look); };
+  }, [options.length]);
+  // One picked by the address may be out of sight. Only the row moves, not the page.
+  useEffect(() => {
+    const r = row.current!, b = r.querySelector<HTMLElement>('[aria-pressed=true]');
+    if (!b || r.scrollWidth <= r.clientWidth) return;
+    const at = r.getBoundingClientRect(), it = b.getBoundingClientRect();
+    if (it.left < at.left + FADE || it.right > at.right - FADE) r.scrollLeft += it.left + it.width / 2 - at.left - at.width / 2;
+  }, [value, options.length]);
   return (
-    <div className="filters" role="group" aria-label={label}>
+    <div ref={row} className="filters" role="group" aria-label={label}>
       {options.map(o => (
         <button key={o.value} type="button" aria-pressed={o.value === value} onClick={() => onPick(o.value)}>
           {o.text}{o.count !== undefined && <span className="n">{o.count.toLocaleString()}</span>}
@@ -72,11 +99,16 @@ export function usePicture(ref: RefObject<HTMLElement | null>, img: string | und
   return img || drawn;
 }
 
+/** The soft colour of a card whose picture is not there yet. */
+export const tinted = (tint: number[] | undefined) => (tint ? { backgroundImage: `radial-gradient(circle at 50% 45%, ${glowColor(tint, .55)}, transparent 70%)` } : undefined);
+
 /** One effect in a grid: its picture, its name, and a line under it. Without a picture it shows its first letter. */
-export function Card({ img, draw, drawn: key, tint, title, aside, sub, badge, mark, current, pressed, busy, onClick, onHover }: {
+export function Card({ img, draw, drawn: key, tint, title, aside, sub, badge, mark, current, pressed, busy, eager, onClick, onHover }: {
   /** For a card that is switched on and off: whether it is on, and the sign on its picture. */
   pressed?: boolean; mark?: ReactNode;
   img?: string; tint?: number[]; title: string; aside?: ReactNode; sub?: ReactNode; badge?: { text: string; tone: string }; current?: boolean; onClick: () => void; onHover?: () => void;
+  /** In the first row: its picture is asked for before the others, seen or not. */
+  eager?: boolean;
   /** Saving: shows a spinner and takes no second press. */
   busy?: boolean;
   /** Draws a picture when the card has none, once the card comes into view. */
@@ -88,7 +120,7 @@ export function Card({ img, draw, drawn: key, tint, title, aside, sub, badge, ma
   return (
     <button ref={ref} type="button" className="card" aria-current={current ? 'true' : undefined} aria-pressed={pressed} aria-busy={busy || undefined} onClick={() => { if (!busy) onClick(); }} onMouseEnter={onHover}>
       <span className="picture">
-        {shown ? <img src={shown} alt="" loading="lazy" /> : <span className="blank" aria-hidden="true" style={tint ? { backgroundImage: `radial-gradient(circle at 50% 45%, ${glowColor(tint, .55)}, transparent 70%)` } : undefined}>{title.trim().charAt(0).toUpperCase() || '?'}</span>}
+        {shown ? <img src={shown} alt="" loading={eager ? 'eager' : 'lazy'} fetchPriority={eager ? 'high' : 'auto'} style={tinted(tint)} /> : <span className="blank" aria-hidden="true" style={tinted(tint)}>{title.trim().charAt(0).toUpperCase() || '?'}</span>}
         {badge && <span className={'badge ' + badge.tone}>{badge.text}</span>}
         {!busy && mark}
       </span>

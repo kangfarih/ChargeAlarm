@@ -2,7 +2,7 @@
 import * as auth from './auth.mjs';
 import { likes, setLike } from './likes.mjs';
 import * as store from './store.mjs';
-import { BRIEFLY, CACHED, emptyCache, json, Refused, site } from './http.mjs';
+import { BRIEFLY, CACHED, emptyCache, json, LIBRARY, LISTED, picture, Refused, site } from './http.mjs';
 
 const ROLES = ['anyone', 'person', 'admin'];
 const routes = [];
@@ -22,8 +22,8 @@ const text = (value, most, what) => {
   return t;
 };
 const done = async work => { await work; return json({ ok: true }); };
-/** For everything that changes what is published. */
-const publicly = async work => { const result = await work; store.forgetBuiltIns(); await emptyCache(); return json(result ?? { ok: true }); };
+/** For everything that changes what is published. [gone] is the effect that is no longer, whose pictures go too. */
+const publicly = async (work, gone) => { const result = await work; store.forgetBuiltIns(); await emptyCache(gone); return json(result ?? { ok: true }); };
 const download = (body, type, headers = CACHED) => {
   if (body === undefined) throw new Refused(404, 'Not found');
   return new Response(body, { headers: { 'Content-Type': type, ...headers, 'X-Content-Type-Options': 'nosniff' } });
@@ -38,14 +38,13 @@ route('GET', `/fx/${NAME}-${NUMBER}\\.glsl`, 'anyone', async ({ params: [id, v] 
 // Version 2 of an effect's code, with its controls as uniforms, for apps that set them.
 route('GET', `/fx2/${NAME}-${NUMBER}\\.glsl`, 'anyone', async ({ params: [id, v] }) => download((await store.file('code2', id, v)) ?? undefined, 'text/plain; charset=utf-8', FILE));
 // The shared shader code and the built-in effects, which the database holds.
-route('GET', '/library\\.json', 'anyone', async () => json(await store.siteLibrary(), 200, CACHED));
+route('GET', '/library\\.json', 'anyone', async () => json(await store.siteLibrary(), 200, LIBRARY));
 route('GET', `/api/builtins/${NAME}\\.jpg`, 'anyone', async ({ params: [id] }) => download(await store.builtInPicture(id), 'image/jpeg', FILE));
-route('GET', `/thumb/${NAME}-${NUMBER}\\.jpg`, 'anyone', async ({ params: [id, v] }) => download(await store.file('picture', id, v), 'image/jpeg', FILE));
+route('GET', `/thumb/${NAME}-${NUMBER}\\.jpg`, 'anyone', async ({ params: [id, v] }) => download(await store.file('picture', id, v), 'image/jpeg', picture(id)));
 
 route('GET', '/api/discover', 'anyone', async () => json(await store.discover(), 200, CACHED));
-route('GET', '/api/categories', 'anyone', async () => json(await store.categories(), 200, { ...BRIEFLY, 'Vercel-Cache-Tag': 'published' }));
-// Searching and paging. A minute late is fine; publishing empties it at once.
-const LISTED = { ...BRIEFLY, 'Vercel-Cache-Tag': 'published' };
+route('GET', '/api/categories', 'anyone', async () => json(await store.categories(), 200, LISTED));
+// Searching and paging.
 const whole = (value, otherwise) => (value === null || value === '' ? otherwise : /^[0-9]{1,6}$/.test(value) ? Number(value) : NaN);
 route('GET', '/api/effects', 'anyone', async ({ request }) => {
   const p = new URL(request.url).searchParams;
@@ -99,7 +98,7 @@ route('PUT', `/api/admin/submissions/${NUMBER}`, 'admin', async ({ person, param
 route('POST', `/api/admin/submissions/${NUMBER}/approve`, 'admin', ({ params: [n], body }) => publicly(store.approve(n, body.picture, body.seen)));
 route('POST', `/api/admin/submissions/${NUMBER}/reject`, 'admin', ({ params: [n], body }) => done(store.reject(n, text(body.note, 1000, 'The note'))));
 route('POST', '/api/admin/publish', 'admin', ({ person, body }) => publicly(store.publishDraft(person, text(body.id, 40, 'The effect'), body.picture)));
-route('POST', '/api/admin/unpublish', 'admin', ({ body }) => publicly(store.unpublish(text(body.id, 40, 'The effect'))));
+route('POST', '/api/admin/unpublish', 'admin', ({ body }) => { const id = text(body.id, 40, 'The effect'); return publicly(store.unpublish(id), id); });
 route('GET', '/api/admin/categories', 'admin', async () => json(await store.adminCategories()));
 route('POST', '/api/admin/categories', 'admin', ({ body }) => publicly(store.addCategory(body.name)));
 route('POST', '/api/admin/categories/rename', 'admin', ({ body }) => publicly(store.renameCategory(text(body.from, 24, 'The category'), body.to)));

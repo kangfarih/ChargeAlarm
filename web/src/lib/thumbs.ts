@@ -18,7 +18,7 @@ export function pictureOf(library: Library, manifest: { id: string }, glsl: stri
       if (player === undefined) player = createPlayer(document.createElement('canvas'), library);
       if (!player || player.lost()) return null;
       // One that stopped the preview would stop this too, and every picture after it.
-      if (stoppedLastTime(manifest.id)) return null;
+      if (stoppedLastTime(manifest.id)) { made.delete(key); return null; }   // drawn next time, once it has played well
       try {
         player.state.detail = null;
         markTrying(manifest.id);

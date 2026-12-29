@@ -252,3 +252,9 @@ web/node_modules/.bin/tsc -p web && node web/build.mjs
 - [ ] **Step 3:** Parts 1 and 2 still hold: terms on the first submission, Discover's preview, swiping, Share, Remix, and publishing an update of one of the app's own effects.
 - [ ] **Step 4:** Compare with the mockups at 1280 × 900 and 390 × 844, and list the differences for the owner. Read `git diff main` once from start to end.
 - [ ] **Step 5:** Stop the server, `dropdb studio_build_tmp`, and check `git status` is clean. Hand over with what was not tested: a real phone, a real GitHub sign-in. Ask before pushing.
+
+## Changed while building
+
+- The preview on a phone is the band from the approved mockup (a third of the screen), and 96 px only while someone types.
+- History opens in the place of the code, not in a dialog. The category is in the More menu.
+- A draft may be unfinished: the server saves code that does not compile yet, and only submitting and publishing are strict.

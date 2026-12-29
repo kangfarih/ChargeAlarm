@@ -11,6 +11,10 @@ const SHAPES = {
   discover: <><rect x="4" y="4" width="6" height="16" rx="2" /><rect x="14" y="4" width="6" height="16" rx="2" /></>,
   build: <path d="M12 5v14M5 12h14" />,
   admin: <path d="M5 13l4 4L19 7" />,
+  settings: <><path d="M4 8h9M19 8h1M4 16h1M11 16h9" /><circle cx="16" cy="8" r="2.5" /><circle cx="8" cy="16" r="2.5" /></>,
+  edit: <path d="M4 20l1-4L16.5 4.5l3 3L8 19z" />,
+  back: <path d="M15 5l-7 7 7 7" />,
+  next: <path d="M9 5l7 7-7 7" />,
   person: <><circle cx="12" cy="8" r="4" /><path d="M4 21c0-5 4-7 8-7s8 2 8 7" /></>,
 } satisfies Record<string, ReactNode>;
 export type IconName = keyof typeof SHAPES;
@@ -20,6 +24,6 @@ export const Icon = ({ name, size = 20 }: { name: IconName; size?: number }) => 
 );
 
 /** A round button that shows only an icon; [label] is its name for screen readers and the pointer. */
-export const IconButton = ({ icon, label, onClick, className = '', ref }: { icon: IconName; label: string; onClick: () => void; className?: string; ref?: Ref<HTMLButtonElement> }) => (
-  <button ref={ref} type="button" className={'icon-button ' + className} aria-label={label} title={label} onClick={onClick}><Icon name={icon} /></button>
+export const IconButton = ({ icon, label, onClick, className = '', ref, disabled }: { icon: IconName; label: string; onClick: () => void; className?: string; ref?: Ref<HTMLButtonElement>; disabled?: boolean }) => (
+  <button ref={ref} type="button" className={'icon-button ' + className} aria-label={label} title={label} disabled={disabled} onClick={onClick}><Icon name={icon} /></button>
 );

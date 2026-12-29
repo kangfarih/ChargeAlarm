@@ -76,6 +76,7 @@ route('DELETE', '/api/me', 'person', async ({ person }) => { await store.forget(
 route('GET', '/api/mine', 'person', async ({ person }) => json(await store.mine(person)));
 route('GET', '/api/drafts', 'person', async ({ person }) => json(await store.drafts(person)));
 route('PUT', `/api/drafts/${NAME}`, 'person', async ({ person, params: [id], body }) => json(await store.saveDraft(person, id, body)));
+route('POST', `/api/drafts/${NAME}/keep`, 'person', ({ person, params: [id] }) => done(store.keepDraft(person, id)));
 route('GET', `/api/drafts/${NAME}/history`, 'person', async ({ person, params: [id] }) => json(await store.history(person, id)));
 route('GET', `/api/drafts/${NAME}/history/${NUMBER}`, 'person', async ({ person, params: [id, n] }) => json(await store.savedVersion(person, id, Number(n))));
 route('DELETE', `/api/drafts/${NAME}`, 'person', ({ person, params: [id] }) => done(store.deleteDraft(person, id)));

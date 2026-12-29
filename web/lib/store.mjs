@@ -48,8 +48,11 @@ export const builtInPicture = async id => (await query('select picture from buil
 /** What a guest may do, kept lower than for a GitHub account because a guest costs nothing to make. */
 export const GUEST = { drafts: 10, waiting: 2, queue: 30 };
 
-/** Keeps only the fields an effect has, and refuses anything that would not build. */
-export function clean(id, manifest, glsl) {
+/**
+ * Keeps only the fields an effect has, and refuses anything that would not build. [unfinished] is for a draft, whose
+ * code may be half typed: it is checked in full when it is submitted or published.
+ */
+export function clean(id, manifest, glsl, { unfinished = false } = {}) {
   const m = manifest;
   if (!m || typeof m !== 'object' || typeof glsl !== 'string') throw new Refused(400, 'The effect is incomplete.');
   const list = x => (Array.isArray(x) ? x : []);
@@ -70,9 +73,9 @@ export function clean(id, manifest, glsl) {
   // A copy of the declared controls, for whoever reads the manifest (search, the list the app gets later).
   if (declared.declared) result.params = resolveControls(result, glsl).params;
   try {
-    checkManifest({ ...result, version: 1 }, glsl, library.textureFiles);
+    checkManifest({ ...result, version: 1 }, glsl, library.textureFiles, { unfinished });
     checkOnline(result, glsl);
-    effectGlsl(result, glsl);   // fails on brackets that do not match
+    if (!unfinished) effectGlsl(result, glsl);   // fails on brackets that do not match
   } catch (e) { throw new Refused(400, e.message); }
   return result;
 }
@@ -107,7 +110,7 @@ async function mustBeFree(client, person, id) {
 /** The ids of the person's own published effects, for the site to offer a remix of them. */
 export const mine = async person => (await query('select id from versions where listed and owner = $1 order by id', [person.githubId])).map(r => r.id);
 export const drafts = person => query(
-  `select d.id, d.manifest, d.glsl, d.revision, coalesce(d.saved_by is not null and d.saved_by <> d.owner, false) as by_admin,
+  `select d.id, d.manifest, d.glsl, d.revision, d.updated_at, coalesce(d.saved_by is not null and d.saved_by <> d.owner, false) as by_admin,
      (select version from versions v where v.id = d.id and listed) as published,
      (select json_build_object('number', number, 'status', status, 'note', note) from submissions s
       where s.id = d.id and s.owner = d.owner order by number desc limit 1) as submission
@@ -211,18 +214,31 @@ export const editSubmission = (admin, number, { manifest, glsl }) => tx(async cl
   return { ok: true };
 });
 
-export async function saveDraft(person, id, { manifest, glsl, revision }) {
+/** Save version: puts the draft as it is now in its history. A second time without a change adds nothing. */
+export const keepDraft = (person, id) => tx(async client => keepOld(client, person.githubId, id, (await ownDraft(client, person, id)).revision));
+
+/**
+ * Saves the person's draft. The Studio saves by itself while they type, so it says with [keep] when the text from
+ * before this save belongs in the history; otherwise the newest 30 would be used up in minutes.
+ */
+export async function saveDraft(person, id, { manifest, glsl, revision, keep = true }) {
   if (!ID.test(id)) throw new Refused(400, 'The name needs at least one letter.');
-  const m = clean(id, manifest, glsl);
+  const m = clean(id, manifest, glsl, { unfinished: true });
   return tx(async client => {
     await client.query('select 1 from people where github_id = $1 for update', [person.githubId]);
     await mustBeFree(client, person, id);
+    // What the admin is looking at must not change under them.
+    const { rows: held } = await client.query(`select 1 from submissions where id = $1 and owner = $2 and status = 'submitted'`, [id, person.githubId]);
+    if (held.length) throw new Refused(409, 'This effect is waiting for review. Withdraw it to change it.', 'waiting');
+    // The same save again, because its answer got lost on the way: it is saved, not changed by someone else.
+    const { rows: [same] } = await client.query('select revision from drafts where id = $1 and owner = $2 and glsl = $3 and manifest::jsonb = $4::jsonb', [id, person.githubId, glsl, JSON.stringify(m)]);
+    if (same && same.revision !== revision) return same;
     if (revision) {
-      await keepOld(client, person.githubId, id, revision);
+      if (keep !== false) await keepOld(client, person.githubId, id, revision);
       const { rows } = await client.query(
         'update drafts set manifest = $1, glsl = $2, revision = revision + 1, updated_at = now(), saved_by = $4 where id = $3 and owner = $4 and revision = $5 returning revision',
         [JSON.stringify(m), glsl, id, person.githubId, revision]);
-      if (!rows.length) throw new Refused(409, 'This effect was changed or deleted somewhere else. Copy your code, then reload the page.');
+      if (!rows.length) throw new Refused(409, 'This effect was changed or deleted somewhere else. Copy your code, then reload the page.', 'changed');
       return rows[0];
     }
     if (id !== idFromTitle(m.title) && !(person.admin && await builtIn(id))) throw new Refused(400, 'The name does not fit this effect. Please make it again.');
@@ -355,6 +371,7 @@ export const submit = (person, id) => tx(async client => {
     const { rows: [{ n }] } = await client.query(`select count(*)::int as n from submissions s join people p on p.github_id = s.owner where p.guest and s.status = 'submitted'`);
     if (n >= GUEST.queue) throw new Refused(429, 'Too many guest effects are waiting for review right now. Please try again later, or sign in with GitHub.');
   }
+  await keepOld(client, person.githubId, id, d.revision);
   // Only the latest answer about an effect is kept, so old copies cannot pile up.
   await client.query(`delete from submissions where id = $1 and owner = $2 and status = 'rejected'`, [id, person.githubId]);
   const { rows } = await client.query('insert into submissions (id, owner, manifest, glsl) values ($1, $2, $3, $4) returning number', [id, person.githubId, JSON.stringify(m), d.glsl]);

@@ -59,6 +59,17 @@ its real security headers, the way Vercel does. `npx tsc -p web` checks the type
   once to get the new build. Files in `assets/` keep for a year, because their names change with their content;
   `index.html` is checked every time.
 
+## Making an effect
+
+- `/studio` is the list of someone's effects, `/studio/<id>` the editor of one, and `/start` picks what a new one starts
+  from (`/start?from=<id>` is a remix, and goes straight to its name).
+- The editor saves by itself, two seconds after the last change (`src/lib/autosave.ts`). `PUT /api/drafts/<id>` with
+  `keep: false` saves without adding to History; `POST /api/drafts/<id>/keep` puts the text of now in History. The editor
+  does that every 10 minutes of work, before an old version is opened, and for Save version. Submitting does it too.
+- A draft may be unfinished: code that does not compile yet is saved, and only submitting and publishing are strict.
+- While an effect waits for review its draft is locked: a save answers 409 with the code `waiting`. Withdrawing opens it
+  again. A save over a newer text answers 409 with the code `changed`.
+
 ## Guests
 
 `POST /api/auth/guest` starts an account without GitHub: a negative number, a name like `guest-a1b2c3`, a cookie for 180

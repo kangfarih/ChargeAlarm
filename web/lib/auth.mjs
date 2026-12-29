@@ -2,11 +2,11 @@
 import crypto from 'node:crypto';
 import { query, tx } from './db.mjs';
 import { json, Refused, site } from './http.mjs';
+import { returnTo } from './returns.mjs';
 
 const WEEK = 7 * 24 * 3600, GUEST_DAYS = 180;
 /** How many guest accounts one connection may start in a day. */
 export const GUESTS_A_DAY = 3;
-const PAGES = ['/', '/studio', '/admin'];
 
 const need = name => {
   if (!process.env[name]) throw new Error(`${name} is not set`);
@@ -109,9 +109,11 @@ export function start(request) {
   to.search = new URLSearchParams({ client_id: need('GITHUB_CLIENT_ID'), redirect_uri: site() + '/api/auth/callback', state });
   return new Response(null, { status: 302, headers: {
     Location: to.href, 'Cache-Control': 'no-store',
-    'Set-Cookie': cookie('signin', `${state}.${PAGES.indexOf(PAGES.includes(next) ? next : '/studio')}`, 600),
+    'Set-Cookie': cookie('signin', `${state}.${encodeURIComponent(returnTo(next))}`, 600),
   } });
 }
+
+const readable = text => { try { return decodeURIComponent(text ?? ''); } catch { return ''; } };
 
 export async function callback(request) {
   const params = new URL(request.url).searchParams;
@@ -135,7 +137,7 @@ export async function callback(request) {
   await remember(user.id, user.login);
   const before = await currentPerson(request).catch(() => null);
   if (before?.guest) await adopt(before.githubId, String(user.id)).catch(e => console.error('guest effects not moved:', e));
-  return back(PAGES[Number(page)] ?? '/studio', sessionCookie(user.id));
+  return back(returnTo(readable(page)), sessionCookie(user.id));
 }
 
 export const signOut = () => json({ ok: true }, 200, { 'Set-Cookie': cookie('session', '', 0) });

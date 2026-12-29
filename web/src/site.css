@@ -360,3 +360,76 @@ button[aria-busy="true"], .button[aria-busy="true"] { cursor: progress; position
 button[aria-busy="true"]:not(.card)::after { content: ""; width: 14px; height: 14px; margin-left: 8px; border-radius: 50%; border: 2px solid currentColor; border-top-color: transparent; animation: spin .7s linear infinite; }
 .card[aria-busy="true"] .picture::after { content: ""; position: absolute; top: 12px; right: 12px; width: 20px; height: 20px; border-radius: 50%; border: 3px solid rgb(255 255 255 / .35); border-top-color: var(--ink); animation: spin .7s linear infinite; }
 @media (prefers-reduced-motion: reduce) { button[aria-busy="true"]::after, .card[aria-busy="true"] .picture::after { animation-duration: 2s; } }
+
+/* ---------------------------------------------------------------- Build */
+
+.between { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .between h2 { margin: 0; }
+/* The editor and the start page have a top bar of their own in the place of the site's. */
+body:has(main.building) #top, body:has(main.start) #top { display: none; }
+main.building { padding-top: 0; }
+.frame > .head { grid-column: 1 / -1; position: sticky; top: 0; z-index: 10; background: var(--room); display: flex; align-items: center; gap: 8px 12px; min-height: 60px; }
+.head h1 { margin: 0; } .head .actions { margin-left: auto; flex-wrap: nowrap; }
+.head .name-field { flex: 0 1 auto; width: auto; min-width: 120px; max-width: min(360px, 100%); field-sizing: content; padding: 0 10px; background: transparent; border-color: transparent; font-weight: 700; text-overflow: ellipsis; }
+.head .name-field:not([readonly]):hover { border-color: var(--line); } .head .name-field:focus { background: var(--panel); border-color: var(--ink); }
+.save-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; overflow-wrap: anywhere; } .save-line .icon { color: var(--mint); }
+.parts { display: flex; align-items: center; justify-content: space-between; gap: 16px; } .parts > .filters { min-width: 0; }
+.runs { display: inline-flex; align-items: center; white-space: nowrap; }
+.runs::before { content: ""; width: 9px; height: 5px; margin: -3px 7px 0 0; border: solid var(--mint); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
+.studio.building .editor { height: calc(100dvh - 140px); min-height: 320px; }
+fieldset.panel { margin: 12px 0 0; border: 0; } fieldset:disabled { opacity: .7; }
+.history .when { display: grid; } .history .when::first-letter { text-transform: uppercase; }
+.menu-panel label.item { display: flex; justify-content: space-between; cursor: default; font-weight: 400; } .menu-panel .item.bad { color: var(--bad); } .menu-panel .wide { width: 100%; margin-top: 8px; }
+.plain-select { width: auto; field-sizing: content; padding-left: 0; padding-right: 26px; border: 0; background-color: transparent; background-position: right 4px center; text-align: right; color: var(--soft); }
+/* The preview's settings, beside the phone they change, with nothing dimmed. */
+dialog.preview-settings { box-sizing: border-box; width: 320px; margin: 0; padding: 20px; border-radius: 20px; } dialog.preview-settings::backdrop { background: transparent; }
+.preview-settings .field { margin-bottom: 14px; } .preview-settings .choice { display: flex; background: var(--room); } .preview-settings .choice button { flex: 1; padding: 4px 8px; }
+.preview-settings > p:last-of-type { margin: 12px 0 0; } .preview-settings > .big { width: 100%; margin-top: 16px; }
+.screen > .phone { position: absolute; inset: 0; }
+.empty-screen p { margin: 0 0 12px; } .empty-screen { align-content: center; justify-items: center; z-index: 1; }
+/* Full screen: the same screen, over everything, so the player goes on. */
+.frame > .stage:has(> .screen.big) { z-index: 30; }
+main.frame > .stage > .screen.big, main.frame.keep-stage > .stage > .screen.big { position: fixed; inset: 0; z-index: 30; width: 100vw; height: 100dvh; max-height: none; margin: 0; border-radius: 0; aspect-ratio: auto; background: var(--room); }
+.screen.big > .phone { inset: 0; margin: auto; height: 100%; max-width: 100%; aspect-ratio: 360 / 780; overflow: hidden; }
+body:has(.screen.big) { overflow: hidden; }
+.screen.big .close { position: absolute; z-index: 2; top: max(14px, env(safe-area-inset-top)); left: 14px; }
+.own { position: relative; } .own .by { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.pencil { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: var(--control); height: var(--control); border-radius: 50%; color: var(--ink); background: var(--glass); }
+.guest-line { margin: 24px 0 0; }
+.no-effects .state { justify-items: start; }
+body:has(.no-effects) #top .new { display: none; }
+#top .new { padding: 0; width: var(--control); }
+
+/* Picking a start on a phone: one plays, with the ones beside it at the edges. */
+main.start { position: relative; box-sizing: border-box; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto auto; gap: 12px; padding: 14px 20px max(14px, env(safe-area-inset-bottom)); }
+main.start h2 { font-size: 22px; text-align: center; }
+.reel { position: relative; display: grid; justify-items: center; min-height: 0; margin: 0 -20px; overflow: hidden; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.reel > .screen { height: 100%; max-width: 70vw; } .reel > .screen-note { position: absolute; bottom: 8px; margin: 0; }
+.peek { position: absolute; top: 8%; height: 84%; aspect-ratio: 360 / 780; opacity: .45; } .peek img { width: 100%; height: 100%; object-fit: cover; border-radius: 24px; display: block; }
+.peek.before { right: calc(50% + min(35vw, 170px) + 14px); } .peek.after { left: calc(50% + min(35vw, 170px) + 14px); }
+
+@media (min-width: 900px) {
+  main.building > .stage { top: 66px; max-height: calc(100vh - 74px); }
+  /* As tall as the window allows, and never wider than its column. */
+  main.frame.building > .stage > .screen:not(.big) { width: min(100%, calc((100dvh - 100px) * .4615)); height: auto; min-height: 0; }
+  main.studio:not(.editing) > .stage > .screen:not(.big) { width: min(100%, calc((100dvh - 260px) * .4615)); height: auto; min-height: 0; }
+  main.frame.building { gap: 0 clamp(32px, 5vw, 64px); } .building > .side { padding-top: 6px; }
+  main.frame.alone { display: block; max-width: 960px; } main.frame.alone > .stage { display: none; }
+}
+@media (max-width: 899px) {
+  main.building > .head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 8px; margin: 0 calc(-1 * var(--gap)); padding: 8px 12px; min-height: 64px; }
+  .head > .icon-button { grid-area: 1 / 1 / 3 / 2; } /* The name can be tapped over the whole height, also where the line under it says how the saving goes. */
+  .head > .name-field { grid-area: 1 / 2 / 3 / 3; height: 48px; width: 100%; max-width: none; padding-bottom: 20px; font-size: 17px; }
+  .head > .save-line { grid-area: 2 / 2; align-self: end; padding: 0 10px 3px; pointer-events: none; } .head > .save-line.bad { grid-area: 3 / 1 / 4 / 4; padding: 8px; pointer-events: auto; }
+  .head > .actions { grid-area: 1 / 3 / 3 / 4; gap: 4px; }
+  /* The preview is a band over the tools: the middle of the phone, at its real shape. It gives way while someone types. */
+  main.frame.building > .stage { position: sticky; top: 64px; z-index: 9; display: block; margin: 0 calc(-1 * var(--gap)) 12px; background: var(--room); }
+  main.frame.building > .stage > .screen:not(.big) { width: 100%; height: min(34dvh, 290px); aspect-ratio: auto; border-radius: 0; }
+  .building .screen:not(.big) > .phone { inset: 50% auto auto 50%; width: 100%; aspect-ratio: 360 / 780; transform: translate(-50%, -50%); }
+  .building .screen:not(.big) > .phone:has(.empty-screen) { inset: 0; width: auto; aspect-ratio: auto; transform: none; }
+  .building .screen-controls { inset: auto 12px 12px auto; }
+  main.building:has(.editor:focus-within) > .stage > .screen:not(.big) { height: 96px; }
+  main.building:has(.editor:focus-within) .screen:not(.big) .screen-controls { display: none; }
+  main.building.looking-back > .stage { display: none; }
+  .studio.building .editor { height: max(320px, calc(100dvh - 34dvh - 140px)); }
+  dialog.preview-settings { width: 100%; max-width: 560px; margin: auto auto 0; border-radius: 28px 28px 0 0; padding: 24px; inset: auto 0 0; }
+}

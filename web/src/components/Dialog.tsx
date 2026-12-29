@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 type Button = [value: string, text: string, main?: boolean];
@@ -40,7 +40,7 @@ function AskDialog({ title, body, buttons, onDone }: Omit<Asked, 'key'> & { onDo
 }
 
 /** A native dialog: it keeps the focus inside, and Escape closes it. A [light] one, like a menu, also closes by a press outside it. */
-export function Modal({ children, onClose, className = '', label, light = false }: { children: (close: (value?: string) => void) => ReactNode; onClose: (value: string) => void; className?: string; label?: string; light?: boolean }) {
+export function Modal({ children, onClose, className = '', label, light = false, style }: { children: (close: (value?: string) => void) => ReactNode; onClose: (value: string) => void; className?: string; label?: string; light?: boolean; style?: CSSProperties }) {
   const ref = useRef<HTMLDialogElement>(null);
   const done = useRef(onClose), ended = useRef(false);
   done.current = onClose;
@@ -66,5 +66,5 @@ export function Modal({ children, onClose, className = '', label, light = false 
     if (e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) finish('');
   };
   // At the end of the page, so that it takes no styles from the part that opened it.
-  return createPortal(<dialog ref={ref} className={className} aria-label={label} onClick={light ? outside : undefined}>{children(v => finish(v ?? ''))}</dialog>, document.body);
+  return createPortal(<dialog ref={ref} className={className} style={style} aria-label={label} onClick={light ? outside : undefined}>{children(v => finish(v ?? ''))}</dialog>, document.body);
 }

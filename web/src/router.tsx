@@ -6,6 +6,7 @@ import { Discover } from './pages/Discover';
 
 // Discover is part of the first download, because most people land there. The rest loads when it is opened.
 const Studio = lazy(() => import('./pages/Studio'));
+const Start = lazy(() => import('./pages/Start'));
 const Review = lazy(() => import('./pages/Review'));
 const Guide = lazy(() => import('./pages/Guide'));
 const Terms = lazy(() => import('./pages/Legal').then(m => ({ default: m.Terms })));
@@ -20,6 +21,8 @@ export const router = createBrowserRouter([{
     { index: true, element: <Discover /> },
     { path: 'effects/:id', element: <Discover /> },
     { path: 'studio', element: <Studio /> },
+    { path: 'studio/:id', element: <Studio /> },
+    { path: 'start', element: <Start /> },
     { path: 'admin', element: <Review /> },
     { path: 'guide', element: <Guide /> },
     { path: 'terms', element: <Terms /> },

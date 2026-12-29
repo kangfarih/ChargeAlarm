@@ -1,5 +1,6 @@
 import { QueryClient, queryOptions, useQuery } from '@tanstack/react-query';
 import { api, passing, type Library, type Me } from './api';
+import { returnTo } from '../../lib/returns.mjs';
 import { CATEGORIES } from '../../shared/rules.mjs';
 
 export const queryClient = new QueryClient({
@@ -34,5 +35,5 @@ export function useCategories(): string[] {
   return data ? data.map(c => c.name) : [...CATEGORIES];
 }
 
-/** GitHub sends people back to one of the pages the server knows; any other page comes back to Discover. */
-export const signInHref = (next: string) => '/api/auth/start?next=' + encodeURIComponent(['/', '/studio', '/admin'].includes(next) ? next : '/');
+/** GitHub sends people back to the page they were on, when it is one the server knows; otherwise to Discover. */
+export const signInHref = (next: string) => '/api/auth/start?next=' + encodeURIComponent(returnTo(next, '/'));

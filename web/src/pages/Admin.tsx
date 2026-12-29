@@ -27,7 +27,8 @@ export default function Admin() {
   if (me.isPending) return <main><Loading /></main>;
   if (!me.data?.admin) return (
     <main><h1>Only the admin can open this page</h1>
-      {me.data ? <p>You are signed in as {me.data.username}. <Link to="/">Go to Discover</Link></p> : <a className="button main" href={signInHref(pathname)}>Sign in with GitHub</a>}</main>
+      {/* Signing in comes back to a list or a waiting effect; the server knows no longer addresses than those. */}
+      {me.data ? <p>You are signed in as {me.data.username}. <Link to="/">Go to Discover</Link></p> : <a className="button main" href={signInHref(pathname.split('/').slice(0, 4).join('/'))}>Sign in with GitHub</a>}</main>
   );
 
   const old = new URLSearchParams(search), tab = old.get('tab'), q = old.get('q') ?? '';

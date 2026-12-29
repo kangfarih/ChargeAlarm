@@ -105,7 +105,7 @@ export function Discover() {
         : <ul className={'grid' + (list.isPlaceholderData ? ' dimmed' : '')}>
             {items.map(e => (
               <li key={e.id}>
-                <Card img={e.thumb} title={e.title} current={chosen?.id === e.id} onClick={() => open(e)}
+                <Card img={e.thumb} title={e.title} aside={e.likes > 0 && <Likes n={e.likes} />} current={chosen?.id === e.id} onClick={() => open(e)}
                   onHover={() => !e.built_in && client.prefetchQuery({ queryKey: ['source', e.id, e.version], queryFn: () => api('GET', `/api/effects/${e.id}/source`), staleTime: 60_000 })} />
               </li>
             ))}

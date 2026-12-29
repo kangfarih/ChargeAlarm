@@ -59,7 +59,7 @@ Mockups: the "Simpler" page of https://claude.ai/artifact/W54mhmJ58Eqnp37JJw3eVK
 ## Part 2. Discover
 - The page is a title, one row of categories with the sort at its end, and pictures with names. Search is an icon that opens
   a field. On a phone, the sort sits inside search.
-- The maker's name and the likes move from the cards to the preview.
+- The maker's name moves from the cards to the preview. The likes show in both, so nobody has to open an effect to see them.
 - **On desktop the preview stays beside the list,** as now. The first effect plays at once; clicking another plays it there,
   with its actions below, and the address changes as now. The preview stays in view while the list scrolls. A Full screen
   button shows it large.

@@ -42,20 +42,29 @@ function AskDialog({ title, body, buttons, onDone }: Omit<Asked, 'key'> & { onDo
 /** A native dialog: it keeps the focus inside, and Escape closes it. A [light] one, like a menu, also closes by a press outside it. */
 export function Modal({ children, onClose, className = '', label, light = false }: { children: (close: (value?: string) => void) => ReactNode; onClose: (value: string) => void; className?: string; label?: string; light?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const done = useRef(onClose);
+  const done = useRef(onClose), ended = useRef(false);
   done.current = onClose;
+  // The browser reports a closed dialog a moment later, and a press in that moment would be lost, so a button is
+  // answered at once. The report is still what tells about Escape. Either way, the page hears of it once.
+  const finish = useCallback((value: string) => {
+    if (ended.current) return;
+    ended.current = true;
+    if (ref.current?.open) ref.current.close(value);
+    done.current(value);
+  }, []);
   useEffect(() => {
     const d = ref.current!;
+    ended.current = false;
     d.showModal();
     // In development React runs this twice; the first close then arrives after the dialog opened again, and is not a real close.
-    const closed = () => { if (!d.open) done.current(d.returnValue); };
+    const closed = () => { if (!d.open) finish(d.returnValue); };
     d.addEventListener('close', closed);
     return () => { d.removeEventListener('close', closed); if (d.open) d.close(); };
-  }, []);
+  }, [finish]);
   const outside = (e: MouseEvent<HTMLDialogElement>) => {
     const d = ref.current!, r = d.getBoundingClientRect();
-    if (e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) d.close('');
+    if (e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) finish('');
   };
   // At the end of the page, so that it takes no styles from the part that opened it.
-  return createPortal(<dialog ref={ref} className={className} aria-label={label} onClick={light ? outside : undefined}>{children(v => ref.current?.close(v ?? ''))}</dialog>, document.body);
+  return createPortal(<dialog ref={ref} className={className} aria-label={label} onClick={light ? outside : undefined}>{children(v => finish(v ?? ''))}</dialog>, document.body);
 }

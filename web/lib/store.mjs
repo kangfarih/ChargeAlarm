@@ -543,11 +543,12 @@ export const setCategoryOrder = names => tx(async client => {
 
 export const deleteCategory = name => tx(async client => {
   if (name === 'Other') throw new Refused(409, 'Other stays, for effects in no other category.');
+  const { rows: only } = await client.query(`select id from effect_categories e where category = $1 and not exists (select 1 from effect_categories o where o.id = e.id and o.category <> $1)
+    and (exists (select 1 from versions v where v.id = e.id and v.listed) or exists (select 1 from builtins b where b.id = e.id))`, [name]);
   const { rowCount } = await client.query('delete from categories where name = $1', [name]);
   if (!rowCount) throw new Refused(404, 'That category is gone.');
-  // An effect left in no category goes to Other, and so do the authors' picks.
-  await client.query(`insert into effect_categories (id, category) select distinct x.id, 'Other' from
-    (select id from versions where listed union select id from builtins) x where not exists (select 1 from effect_categories e where e.id = x.id) on conflict do nothing`);
+  // An effect left in no category goes to Other, and so do the authors' picks. One that was never sorted keeps its pick.
+  await client.query(`insert into effect_categories (id, category) select unnest($1::text[]), 'Other' on conflict do nothing`, [only.map(r => r.id)]);
   for (const table of ['drafts', 'versions', 'builtins', 'submissions'])
     await client.query(`update ${table} set manifest = jsonb_set(manifest::jsonb, '{category}', '"Other"')::json where manifest->>'category' = $1`, [name]);
   await resign(client);

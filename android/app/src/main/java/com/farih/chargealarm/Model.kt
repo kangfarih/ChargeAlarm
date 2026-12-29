@@ -97,6 +97,8 @@ data class AppSettings(
         return if (Section.LOOK in separate) next else next.with(other, next[other].adopt(Section.LOOK, config))
     }
 
+    val showsEffects get() = AlertKind.entries.any { this[it].enabled && this[it].fullScreen && this[it].playing != null }
+
     /** What an alarm that is ringing should use: the saved alert, with the effect being tried if there is one. */
     fun ringing(active: Active): AlertConfig = this[active.kind].let { saved ->
         val trial = active.trial ?: return saved

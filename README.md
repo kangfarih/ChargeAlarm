@@ -149,7 +149,7 @@ macos/dist/ChargeAlarm.app/Contents/MacOS/ChargeAlarm --status
 
 Screenshots from an Android emulator with a simulated battery level.
 
-The Android app is in `android/`, with four tabs: Home (battery facts and both alerts), Effects (browse, preview, and set speed and intensity), Alerts and Settings. It rings with the app closed, shows a full-screen alarm when the phone is locked or off (a banner while you are using it), and keeps a small notification while it watches the battery. It has the Mac app's screen effects except Robot visitor: on the full-screen alarm, and, if you allow "Display over other apps", over whatever you are doing (dimmed underneath, touches pass through, with Snooze and Stop at the bottom, until you snooze or stop the alarm). No battery history yet. Checked on an emulator only.
+The Android app is in `android/`, with four tabs: Home (battery facts, both alerts, and a card for what the phone still has to allow), Effects (browse, preview, and set speed and intensity), Alerts and Settings (with a test on a locked phone). It rings with the app closed, shows a full-screen alarm when the phone is locked or off (a banner while you are using it), and keeps a small notification while it watches the battery. It has the Mac app's screen effects except Robot visitor: on the full-screen alarm, and, if you allow "Display over other apps", over whatever you are doing (dimmed underneath, touches pass through, with Snooze and Stop at the bottom, until you snooze or stop the alarm). No battery history yet. Checked on an emulator only.
 
 Build with Android Studio, or from the repository root with its bundled Java:
 

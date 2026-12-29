@@ -16,8 +16,6 @@ class Access(
     val title: String,
     val why: String,
     val allowed: Boolean,
-    /** Shown on Home while it is not allowed. Null when alarms work without it. */
-    val warning: String?,
     private val page: Intent,
 ) {
     /** Opens the system page for it. Some phones lack a page; the app's own page is the fallback. */
@@ -42,9 +40,10 @@ fun phoneAccess(context: Context): List<Access> {
     return buildList {
         add(
             Access(
-                "notifications", "Notifications", "Shows alarms with Snooze and Stop", on && !quiet,
-                if (!on) "Notifications are off, so you will not see alarms or their Snooze and Stop buttons."
-                else "The Alarms notification category is off or lowered, so alarms may not show on screen.",
+                "notifications", "Notifications",
+                if (on && quiet) "The Alarms category is off or lowered, so alarms may not show on screen"
+                else "Shows alarms with Snooze and Stop",
+                on && !quiet,
                 Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                     .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
             )
@@ -54,7 +53,6 @@ fun phoneAccess(context: Context): List<Access> {
                 Access(
                     "fullscreen", "Full-screen alarms", "Opens the alarm on a locked phone",
                     notifications.canUseFullScreenIntent(),
-                    "Full-screen alarms are not allowed, so a locked phone only shows a notification.",
                     Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, app),
                 )
             )
@@ -62,15 +60,18 @@ fun phoneAccess(context: Context): List<Access> {
         add(
             Access(
                 Access.OVERLAY, "Display over other apps", "Shows the effect while you use the phone",
-                Settings.canDrawOverlays(context), null, Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, app),
+                Settings.canDrawOverlays(context), Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, app),
             )
         )
+        // Since Android 12 the app's own page has the choice. The list of all apps hides this one behind a filter.
+        val ownPage = Build.VERSION.SDK_INT >= 31
         add(
             Access(
-                "battery", "Unrestricted battery use", "Keeps the phone from stopping the app",
+                "battery", "Unrestricted battery use",
+                "Keeps the phone from stopping the app" + if (ownPage) ". Choose Battery, then Unrestricted." else "",
                 context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName),
-                "Some phones stop background apps. If alarms get missed, set Battery Alarm to unrestricted battery use.",
-                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                if (ownPage) Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app)
+                else Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
             )
         )
     }

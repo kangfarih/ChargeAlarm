@@ -6,10 +6,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -63,6 +65,31 @@ fun SettingsScreen(store: Store, resumes: Int, theme: ThemeMode, onTheme: (Theme
                         if (item.allowed) "On" else "Off",
                         color = if (item.allowed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
                     )
+                }
+            }
+        }
+
+        if (LockTest.kind(settings) != null) {
+            GroupTitle("Test")
+            Panel {
+                val test = rememberLockTest(context, store, resumes)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("Alarm on a locked phone")
+                        Text(
+                            when {
+                                test.waiting -> "Lock your phone now. It rings in ${test.secondsLeft} s."
+                                test.result == LockTest.PASSED -> "The alarm opened the last time"
+                                test.result == LockTest.MISSED -> "The alarm did not open. Check the permissions above, and that the phone does not stop the app."
+                                test.result == LockTest.IN_USE -> "The phone was not locked, so the alarm did not ring"
+                                else -> "Press Start, then lock your phone"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (test.waiting) TextButton(onClick = test::cancel) { Text("Cancel") }
+                    else OutlinedButton(onClick = test::start) { Text("Start") }
                 }
             }
         }

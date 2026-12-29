@@ -12,7 +12,7 @@ val builtInEffects: List<ScreenEffect> = listOf(
     ScreenEffect(key = "WATER", shader = "water", title = "Water filling", category = "Weather", version = 1),
     ScreenEffect(key = "LIGHTS_OUT", shader = "lightsout", title = "Lights out", category = "Retro", version = 1),
     ScreenEffect(key = "GLITCH", shader = "glitch", title = "Glitch", category = "Retro", version = 1),
-    ScreenEffect(key = "DARK_MAGIC", shader = "darkmagic", title = "Dark magic", category = "Magic", version = 1, dimCenter = true),
+    ScreenEffect(key = "DARK_MAGIC", shader = "darkmagic", title = "Dark magic", category = "Magic", version = 2, dimCenter = true),
     ScreenEffect(key = "CHAOS_MAGIC", shader = "chaosmagic", title = "Chaos magic", category = "Magic", version = 1, dimCenter = true),
     ScreenEffect(key = "SORCERER_MAGIC", shader = "sorcerermagic", title = "Sorcerer magic", category = "Magic", version = 1, dimCenter = true),
 )

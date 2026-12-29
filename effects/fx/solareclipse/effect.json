@@ -1,0 +1,14 @@
+{
+  "id": "solareclipse",
+  "title": "Solar eclipse",
+  "category": "Magic",
+  "version": 2,
+  "bundled": false,
+  "textures": [],
+  "dimCenter": true,
+  "glow": [
+    1,
+    0.72,
+    0.35
+  ]
+}

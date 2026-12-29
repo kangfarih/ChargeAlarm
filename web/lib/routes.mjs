@@ -108,7 +108,7 @@ route('PUT', `/api/admin/effects/${NAME}/categories`, 'admin', ({ params: [id], 
 route('GET', '/api/admin/reports', 'admin', async () => json(await store.reports()));
 route('POST', `/api/admin/reports/${NUMBER}/close`, 'admin', ({ params: [n] }) => done(store.closeReport(n)));
 route('GET', '/api/admin/people', 'admin', async () => json(await store.blockedPeople()));
-route('POST', '/api/admin/people/([0-9]{1,18})/block', 'admin', ({ params: [id], body }) => done(store.setBlocked(id, body.blocked === true)));
+route('POST', '/api/admin/people/(-?[0-9]{1,18})/block', 'admin', ({ params: [id], body }) => done(store.setBlocked(id, body.blocked === true)));
 
 async function readBody(request) {
   if (!(request.headers.get('content-type') || '').startsWith('application/json')) throw new Refused(415, 'Only JSON is accepted.');

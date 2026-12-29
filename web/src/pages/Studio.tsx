@@ -9,6 +9,7 @@ import { NameField, standard, useWorkbench } from '../components/Workbench';
 import { useAsk } from '../components/Dialog';
 import { api, type BuiltIn, type Library, type Manifest, type Me } from '../lib/api';
 import { light } from '../lib/glow';
+import { dropLeaveGuard, useLeaveGuard } from '../lib/leave';
 import { pictureOf } from '../lib/thumbs';
 import { signInHref, useCategories, useLibrary, useMe } from '../lib/queries';
 import { useGuest } from '../lib/useGuest';
@@ -24,7 +25,8 @@ export default function Studio() {
   const me = useMe();
   useEffect(() => { document.title = 'Build - Battery Alarm Effects Studio'; return () => { document.title = 'Battery Alarm Effects Studio'; }; }, []);
   if (me.isPending) return <main><Loading>Checking who you are…</Loading></main>;
-  if (me.isError) return <main><Failed error={me.error} retry={() => me.refetch()}>The Studio could not start.</Failed></main>;
+  // A later refresh that fails keeps the page, and the text in the editor.
+  if (me.isError && me.data === undefined) return <main><Failed error={me.error} retry={() => me.refetch()}>The Studio could not start.</Failed></main>;
   if (!me.data) return <Welcome />;
   if (me.data.blocked) return (
     <main><h1>Your account has been blocked</h1><p>You can still discover effects, but not make or submit them.</p><Forget /></main>
@@ -61,7 +63,7 @@ function Forget() {
     <button type="button" className="quiet small" onClick={async () => {
       const sure = await ask('Delete your account?', <p>Your drafts, submissions and username are removed for good. Effects of yours that were published stay, without your name.</p>, ['yes', 'Delete my account', true]);
       if (!sure) return;
-      try { await api('DELETE', '/api/me'); client.clear(); location.href = '/'; } catch (e) { ask((e as Error).message); }
+      try { await api('DELETE', '/api/me'); dropLeaveGuard(); client.clear(); location.href = '/'; } catch (e) { ask((e as Error).message); }
     }}>Delete my account</button>
   );
 }
@@ -71,7 +73,7 @@ function Loader({ me }: { me: Me }) {
   const drafts = useQuery({ queryKey: ['drafts', me.githubId], queryFn: () => api<Draft[]>('GET', '/api/drafts'), staleTime: Infinity, gcTime: 0 });
   const online = useQuery({ queryKey: ['discover'], queryFn: () => api<{ id: string; entry: { thumb: string } }[]>('GET', '/api/discover') });
   if (library.isPending || drafts.isPending) return <main><Loading>Opening the Studio…</Loading></main>;
-  if (library.isError || drafts.isError) return <main><Failed error={library.error ?? drafts.error} retry={() => { library.refetch(); drafts.refetch(); }}>The Studio could not open.</Failed></main>;
+  if (!library.data || !drafts.data) return <main><Failed error={library.error ?? drafts.error} retry={() => { library.refetch(); drafts.refetch(); }}>The Studio could not open.</Failed></main>;
   return <Editor me={me} library={library.data} first={drafts.data} pictures={online.data} reloadDrafts={async () => (await drafts.refetch()).data ?? []} />;
 }
 
@@ -107,11 +109,8 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
 
   const text = (d: Draft) => JSON.stringify([d.manifest, d.glsl]);
   const dirty = () => !!cur && text(cur) !== saved.current;
-  useEffect(() => {
-    const warn = (e: BeforeUnloadEvent) => { if (dirty()) e.preventDefault(); };
-    addEventListener('beforeunload', warn);
-    return () => removeEventListener('beforeunload', warn);
-  });
+  const lost = () => `Your changes to ${cur?.manifest.title || cur?.id} would be lost.`;
+  useLeaveGuard(dirty, lost);
   const say = (t: string, bad = false) => setMessage([t, bad]);
 
   const about = (d: Draft) => {
@@ -202,7 +201,7 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
   async function pick(d: Draft) {
     if (d === cur || busy) return false;
     if (cur && dirty()) {
-      if (!(await ask('Leave without saving?', <p>Your changes to {cur.manifest.title} would be lost.</p>, ['yes', 'Leave', true]))) return false;
+      if (!(await ask('Leave without saving?', <p>{lost()}</p>, ['yes', 'Leave', true]))) return false;
       if (!cur.revision && !cur.untouched) mine.current = mine.current!.filter(x => x !== cur);
       else [cur.manifest, cur.glsl] = JSON.parse(saved.current);
     }

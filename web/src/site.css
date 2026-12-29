@@ -127,6 +127,7 @@ main.frame { max-width: 1500px; }
   main.frame.keep-stage > .stage { display: grid; justify-items: center; margin-bottom: 24px; }
   main.frame.keep-stage > .stage > .screen { width: min(100%, 240px); }
   main.frame.keep-stage .stage .controls { justify-content: center; }
+  main.frame > .stage > .back { justify-self: start; }
 }
 
 /* On a phone the effect fills the screen, the way the alarm does. */

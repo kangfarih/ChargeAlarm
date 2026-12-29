@@ -15,6 +15,9 @@ export function Frame({ head, stage, stageLabel, keepStage = false, className = 
   );
 }
 
+/** How far the edge of a filter row fades, as in the styles. */
+const FADE = 32;
+
 /** The search box and the menus beside it. */
 export function Tools({ label, placeholder, value, onChange, children }: { label: string; placeholder: string; value: string; onChange: (v: string) => void; children?: ReactNode }) {
   return (
@@ -38,10 +41,34 @@ export function Menu<T extends string>({ label, value, options, onPick, plain }:
   );
 }
 
-/** A row of filters, one picked at a time, each with how many it holds when that is known. */
+/**
+ * A row of filters, one picked at a time, each with how many it holds when that is known. On a phone the row scrolls, and
+ * an edge with more behind it fades.
+ */
 export function Chips<T extends string>({ label, options, value, onPick }: { label: string; options: readonly { value: T; text: string; count?: number }[]; value: T; onPick: (v: T) => void }) {
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const r = row.current!;
+    const look = () => {
+      r.toggleAttribute('data-before', r.scrollLeft > 1);
+      r.toggleAttribute('data-after', r.scrollLeft + r.clientWidth < r.scrollWidth - 1);
+    };
+    look();
+    const watch = new ResizeObserver(look);
+    watch.observe(r);
+    for (const b of r.children) watch.observe(b);
+    r.addEventListener('scroll', look, { passive: true });
+    return () => { watch.disconnect(); r.removeEventListener('scroll', look); };
+  }, [options.length]);
+  // One picked by the address may be out of sight. Only the row moves, not the page.
+  useEffect(() => {
+    const r = row.current!, b = r.querySelector<HTMLElement>('[aria-pressed=true]');
+    if (!b || r.scrollWidth <= r.clientWidth) return;
+    const at = r.getBoundingClientRect(), it = b.getBoundingClientRect();
+    if (it.left < at.left + FADE || it.right > at.right - FADE) r.scrollLeft += it.left + it.width / 2 - at.left - at.width / 2;
+  }, [value, options.length]);
   return (
-    <div className="filters" role="group" aria-label={label}>
+    <div ref={row} className="filters" role="group" aria-label={label}>
       {options.map(o => (
         <button key={o.value} type="button" aria-pressed={o.value === value} onClick={() => onPick(o.value)}>
           {o.text}{o.count !== undefined && <span className="n">{o.count.toLocaleString()}</span>}

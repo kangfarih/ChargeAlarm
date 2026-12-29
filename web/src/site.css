@@ -148,10 +148,12 @@ main.frame { max-width: 1500px; }
   main.frame > .stage > .screen { height: min(calc(100vh - 335px), 720px); min-height: 380px; margin: 0 auto; }
   main.discover { grid-template-columns: 286px minmax(0, 1fr); gap: 56px; padding-top: 14px; padding-bottom: 16px; }
   main.discover > .stage > .screen { height: min(calc(100vh - 260px), 620px); }
-  .filters { margin: 0 -4px; padding: 4px; }
+  .filters { flex-wrap: wrap; row-gap: 4px; overflow: visible; margin: 0 -4px; padding: 4px; }
 }
 @media (max-width: 899px) {
-  .filters { gap: 22px; }
+  /* An edge fades while there is more behind it. */
+  .filters { --before: 0px; --after: 0px; gap: 22px; scroll-padding-inline: 40px; mask-image: linear-gradient(to right, transparent, #000 var(--before), #000 calc(100% - var(--after)), transparent); }
+  .filters[data-before] { --before: 32px; } .filters[data-after] { --after: 32px; }
   main.frame > .stage { display: none; }
   main.frame.keep-stage > .stage { display: grid; justify-items: center; margin-bottom: 24px; }
   main.frame.keep-stage > .stage > .screen { width: min(100%, 240px); }
@@ -292,6 +294,8 @@ button.glass, button.glass:hover:not(:disabled) { background: var(--glass); }
 /* The categories with the sort at the end of their row. */
 .sorted { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 20px; }
 .sorted > .filters { min-width: 0; } .sorted p { margin: 0; }
+/* The filters may take more lines; the sort stays by the first. */
+@media (min-width: 900px) { .sorted { align-items: flex-start; } .sorted > .menu { margin-top: 4px; } }
 .sorted.found { margin: -8px 0 12px; }
 .menu.plain { flex: none; } .menu.plain select { width: auto; field-sizing: content; padding-left: 0; padding-right: 28px; border: 0; background-color: transparent; background-position: right 4px center; }
 .search-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; } .search-bar .search { flex: 1; }
@@ -343,6 +347,8 @@ fieldset.panel { margin: 12px 0 0; border: 0; } fieldset:disabled { opacity: .7;
 /* The preview's settings, beside the phone they change, with nothing dimmed. */
 dialog.preview-settings { box-sizing: border-box; width: 320px; margin: 0; padding: 20px; border-radius: 20px; } dialog.preview-settings::backdrop { background: transparent; }
 .preview-settings .field { margin-bottom: 14px; } .preview-settings .choice { display: flex; background: var(--room); } .preview-settings .choice button { flex: 1; padding: 4px 8px; }
+/* Detail levels have names of their own, which may need a second line. */
+.preview-settings .choice:has(> :nth-child(3)) { flex-wrap: wrap; border-radius: 26px; } .preview-settings .choice:has(> :nth-child(3)) button { flex: 1 0 auto; }
 .preview-settings > p:last-of-type { margin: 12px 0 0; } .preview-settings > .big { width: 100%; margin-top: 16px; }
 .screen > .phone { position: absolute; inset: 0; }
 .empty-screen p { margin: 0 0 12px; } .empty-screen { align-content: center; justify-items: center; z-index: 1; }

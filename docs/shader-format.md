@@ -1,15 +1,22 @@
 # Writing a ChargeAlarm effect shader
 
-A guide for people and for AI agents. It is also on the Studio site, as a page at
-[/guide](https://battery-alarm-effects-studio.vercel.app/guide) and as plain text at
-[/guide.md](https://battery-alarm-effects-studio.vercel.app/guide.md). It covers what an effect's code must look
-like, so that it compiles in the Studio, on Android and on the Mac, and so that every setting shows up on the
-Studio's **Controls** tab and on the phone.
+How to write the code of an effect, so that it runs in the Studio, on Android and on the Mac, and so that every setting
+shows up on the Studio's **Controls** tab and on the phone. It is for people and for AI agents.
 
 Effects are written the way Shadertoy writes them, with `mainImage`, so code copies straight between the Studio and
-Shadertoy or a Shadertoy-style previewer. The rules here are the ones the code checks. The checks live in
-`tools/effects/params.mjs` (controls), `tools/effects/rules.mjs` (entry function, limits) and `web/lib/compile.mjs`
-(the server compiles every effect). [effects/README.md](../effects/README.md) covers the build and publishing side.
+Shadertoy or a Shadertoy-style previewer. The rules here are the ones the Studio checks.
+
+## Quick start
+
+1. In the [Studio](https://battery-alarm-effects-studio.vercel.app/studio), press **New effect** and pick one of the
+   app's effects to start from. You get a copy of your own.
+2. Open **Controls** and move something. The preview changes at once.
+3. Open **Code** and change a number. When the code does not run, the reason shows with the line it is on.
+4. Add a control of your own: put `uniform float p_size; // @label("Size") @range(0.5, 2.0) @default(1.0)` at the top,
+   use `p_size` in the code, and it is on the Controls tab.
+5. Press **Submit**. Once it is approved, it is on Discover and in the Android app.
+
+Your work is saved as you go. The rest of this guide is for looking things up.
 
 ## The short version
 
@@ -80,7 +87,7 @@ Shadertoy's inputs work as they do there:
 | `iTime` | `float` | Seconds since the alarm started, already scaled by the Speed control |
 | `iFrame` | `int` | Frames since the start, counted at 60 a second |
 | `iMouse` | `vec4` | A point in pixels from the bottom left. On phones it drifts slowly around the screen; in the Studio it stays in the middle |
-| `iChannel0`, `iChannel1` | `sampler2D` | The effect's textures, picked under Screen and textures on the Controls tab, from `shared/textures` (at most two) |
+| `iChannel0`, `iChannel1` | `sampler2D` | The effect's textures, picked under Screen and textures on the Controls tab (at most two) |
 
 The Studio adds the alarm's own:
 
@@ -118,7 +125,7 @@ effect has **Speed** and **Intensity** without declaring them, so do not name a 
 
 ## Shared helpers
 
-`effects/lib/common.glsl` is part of every effect. Use these instead of writing your own copies:
+These are part of every effect. Use them instead of writing your own copies:
 
 | Helper | Returns |
 | --- | --- |
@@ -132,7 +139,8 @@ effect has **Speed** and **Intensity** without declaring them, so do not name a 
 | `edge(vec2 uv)` | 0 in the middle of the screen, about 1 at the edges: for glows around the border |
 | `segDist(vec2 p, vec2 a, vec2 b)` | Distance from `p` to the line from `a` to `b` |
 
-Read the file for the full list before writing a helper of your own.
+These are the ones used most. Read [the full list](#for-people-working-in-the-repository) before writing a helper of your
+own.
 
 ## Controls
 
@@ -199,8 +207,8 @@ Mac app uses the `@default` level. The server compiles the effect at every level
   pass the values in as arguments. Only `mainImage` reads them. The Mac translation needs this.
 - Stick to the common subset for built-in effects: `float`, `int`, `vec2/3/4`, `mix`, `smoothstep`, `fract`, `floor`,
   `atan(y, x)`, `mod(x, y)`, `const` tables at the top of the file.
-- Phones are slower and less precise than a computer. Keep heavy effects behind `@detail`, and check the frame times
-  on the Review page.
+- Phones are slower and less precise than a computer. Keep heavy effects behind `@detail`, and check the frames a
+  second, in the preview's settings.
 
 ## A complete example
 
@@ -246,8 +254,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 }
 ```
 
-This code passes the same checks the Studio runs: `node --test web/lib/guide.test.mjs` checks the examples in this
-guide, on every change to it or to the Studio.
+This code passes the same checks the Studio runs.
 
 ## Copying to and from a previewer
 
@@ -259,7 +266,7 @@ as in Shadertoy, so code that uses only them copies both ways unchanged.
 - **From the Studio into a previewer:** the previewer does not have the Studio's additions, so give it stand-ins at
   the top: the controls as constants (`#define p_size 1.0`, or `const float p_size = 1.0;` in place of the `uniform`
   line), the alarm's inputs (`const float uKind = 0.0;`, `uPercent`, `uStrength`, `uLive`) and any helpers the code
-  calls, copied from `effects/lib/common.glsl`.
+  calls, copied from [the full list](#for-people-working-in-the-repository).
 
 ## Checklist for an agent
 
@@ -273,3 +280,15 @@ Before you hand an effect over:
 5. `fragCoord` is from the bottom left; `scr()`, `uTex0`/`uTex1` and `vUv` get top-left positions.
 6. Alpha is how much the effect covers: 1 where it hides the phone, 0 where the phone shows through.
 7. It plays in the Studio with no errors under the code, and every control shows on the Controls tab.
+
+## For people working in the repository
+
+- The shared helpers, all of them, are in [effects/lib/common.glsl](../effects/lib/common.glsl), and the textures in
+  [shared/textures](../shared/textures).
+- The rules are checked by `tools/effects/params.mjs` (controls), `tools/effects/rules.mjs` (entry function, limits) and
+  `web/lib/compile.mjs` (the server compiles every effect).
+- [effects/README.md](../effects/README.md) covers how effects are built and published.
+- This guide is `docs/shader-format.md`. The Studio site shows it as a page at
+  [/guide](https://battery-alarm-effects-studio.vercel.app/guide) and as plain text at
+  [/guide.md](https://battery-alarm-effects-studio.vercel.app/guide.md). `node --test web/lib/guide.test.mjs` checks its
+  examples, on every change to it or to the Studio.

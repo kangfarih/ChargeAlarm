@@ -70,7 +70,7 @@ alter table versions add column if not exists code2 text;
 alter table versions add column if not exists published_at timestamptz;
 -- The effects built into the apps. This is their main copy: the app build takes them from here (pull.mjs), and
 -- effects/fx/ in the repo is the backup. manifest keeps the apps' names for them (androidName, swiftCase) and the
--- version; publishing an update of one online moves it here too. picture is the app's own, 360 by 780.
+-- version; an update published online stays in versions, and the site then uses that one. picture is the app's own, 360 by 780.
 create table if not exists builtins (
   id text primary key,
   position int not null,

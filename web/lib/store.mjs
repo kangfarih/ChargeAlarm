@@ -20,8 +20,11 @@ const BUILT_IN_SECONDS = 30;
 export async function builtIns() {
   if (builtInCache && Date.now() - builtInAt < BUILT_IN_SECONDS * 1000) return builtInCache;
   try {
-    const rows = await query('select manifest, glsl from builtins order by position, id');
-    builtInCache = rows.length ? rows : library.builtIn;
+    const rows = await query(`select b.manifest, b.glsl, v.version, v.manifest as newer, v.source from builtins b
+      left join versions v on v.id = b.id and v.listed order by b.position, b.id`);
+    // An update keeps the apps' names for the effect. Unpublishing it brings back the version the apps ship.
+    builtInCache = rows.length ? rows.map(({ manifest, glsl, version, newer, source }) => version === null ? { manifest, glsl }
+      : { manifest: { ...newer, version, bundled: true, androidName: manifest.androidName, swiftCase: manifest.swiftCase }, glsl: source }) : library.builtIn;
   } catch (e) {
     console.error('built-in effects read from the repo copy:', e.message);
     builtInCache = library.builtIn;
@@ -30,7 +33,13 @@ export async function builtIns() {
   return builtInCache;
 }
 /** What the Studio's pages need besides the effects online: the shared shader code and the built-in effects. */
-export const siteLibrary = async () => ({ common: library.common, platform: library.platform, textureFiles: library.textureFiles, builtIn: await builtIns() });
+export const siteLibrary = async () => {
+  // Vercel keeps this answer for an hour, so it must not start from a copy another server's publishing has made old.
+  forgetBuiltIns();
+  return { common: library.common, platform: library.platform, textureFiles: library.textureFiles, builtIn: await builtIns() };
+};
+/** After publishing or unpublishing, so the next answer has the change. */
+export const forgetBuiltIns = () => { builtInCache = null; };
 export const builtIn = async id => (await builtIns()).find(e => e.manifest.id === id);
 /** The picture the app shows for a built-in effect, when the database has one. */
 export const builtInPicture = async id => (await query('select picture from builtins where id = $1', [id]))[0]?.picture ?? undefined;
@@ -546,14 +555,14 @@ export async function search({ q = '', category = '', sort = 'popular', limit = 
   const rows = await query(
     `with b as (select * from json_to_recordset($1::json) as x(id text, title text, category text, version int)),
      o as (select v.id, v.manifest->>'title' as title, v.manifest->>'category' as category, v.version, '/' || (v.entry->>'thumb') as thumb,
-             nullif(p.username, '') as author, coalesce(p.guest, false) as guest, v.published_at, false as built_in
+             nullif(p.username, '') as author, coalesce(p.guest, false) as guest, v.published_at, false as built_in, exists (select 1 from b where b.id = v.id) as in_app
            from versions v left join people p on p.github_id = v.owner where v.listed),
      e as (select * from o union all
-           select b.id, b.title, b.category, b.version, '/app/' || b.id || '.jpg', null, false, null::timestamptz, true
+           select b.id, b.title, b.category, b.version, '/app/' || b.id || '.jpg', null, false, null::timestamptz, true, true
            from b where not exists (select 1 from o where o.id = b.id)),
      l as (select id, count(*)::int as n from likes group by id),
      c as (select x.id, array_agg(x.category order by k.position, k.name) as categories from effect_categories x join categories k on k.name = x.category group by x.id)
-     select e.id, e.title, coalesce(c.categories[1], e.category) as category, coalesce(c.categories, array[e.category]) as categories, e.version, e.thumb, e.author, e.guest, e.published_at, e.built_in, coalesce(l.n, 0) as likes,
+     select e.id, e.title, coalesce(c.categories[1], e.category) as category, coalesce(c.categories, array[e.category]) as categories, e.version, e.thumb, e.author, e.guest, e.published_at, e.built_in, e.in_app, coalesce(l.n, 0) as likes,
        count(*) over ()::int as total
      from e left join l using (id) left join c using (id)
      where ($2 = '' or e.title ilike $2 or e.author ilike $2 or e.id ilike $2)

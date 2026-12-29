@@ -140,7 +140,7 @@ function Details({ effect, children }: { effect: Listed; children?: ReactNode })
     <div className="info">
       <div>
         <h2>{effect.title}</h2>
-        <p className="made soft small">{effect.author ? <span>by {effect.author}{effect.guest && <span className="tag">Guest</span>}</span> : effect.built_in ? <span>Comes with the app</span> : null}{effect.likes > 0 && <Likes n={effect.likes} />}</p>
+        <p className="made soft small">{effect.in_app ? <span>Comes with the app</span> : effect.author ? <span>by {effect.author}{effect.guest && <span className="tag">Guest</span>}</span> : null}{effect.likes > 0 && <Likes n={effect.likes} />}</p>
       </div>
       <EffectActions key={effect.id} effect={effect} />
       {children}

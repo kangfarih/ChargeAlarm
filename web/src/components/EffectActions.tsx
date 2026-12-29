@@ -14,7 +14,7 @@ export function EffectActions({ effect }: { effect: Listed }) {
   const wide = useWide(), mine = useMine().includes(effect.id), report = useReport();
   const [open, setOpen] = useState<'use' | 'more' | 'link' | null>(null);
   const { copied, share } = useShare(effect, () => setOpen('link'));
-  const remix = effect.built_in || mine, others = !effect.built_in && !mine;
+  const remix = effect.in_app || mine, others = !effect.in_app && !mine;
   const close = () => setOpen(null);
   return (
     <>

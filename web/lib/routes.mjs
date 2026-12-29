@@ -23,7 +23,7 @@ const text = (value, most, what) => {
 };
 const done = async work => { await work; return json({ ok: true }); };
 /** For everything that changes what is published. */
-const publicly = async work => { const result = await work; await emptyCache(); return json(result ?? { ok: true }); };
+const publicly = async work => { const result = await work; store.forgetBuiltIns(); await emptyCache(); return json(result ?? { ok: true }); };
 const download = (body, type, headers = CACHED) => {
   if (body === undefined) throw new Refused(404, 'Not found');
   return new Response(body, { headers: { 'Content-Type': type, ...headers, 'X-Content-Type-Options': 'nosniff' } });

@@ -13,6 +13,7 @@ import { pictureOf } from '../lib/thumbs';
 import { migrateEffect, readControls } from '../../shared/params.mjs';
 import { heavyCode } from '../../shared/rules.mjs';
 import { signInHref, useLibrary, useMe } from '../lib/queries';
+import { useWide } from '../lib/useWide';
 
 interface Submission { number: number; id: string; manifest: Manifest; glsl: string; created_at: string; username: string; github_id: string; guest: boolean; published_source: string | null; edited?: boolean }
 interface Draft { id: string; manifest: Manifest; glsl: string; revision: number; updated_at: string; github_id: string; username: string | null; guest: boolean; published: number | null; changed: boolean }
@@ -20,6 +21,8 @@ interface Report { number: number; id: string; reason: string; created_at: strin
 interface Published { id: string; version: number; entry: { title: string; thumb: string; category?: string }; author: string | null; guest?: boolean; published_at?: string | null }
 interface Blocked { github_id: string; username: string }
 
+/** Two people can have an effect with the same id. */
+const draftKey = (d: Draft) => `${d.github_id}/${d.id}`;
 const when = (t: string) => new Date(t).toLocaleString();
 const TABS = [['waiting', 'Waiting'], ['drafts', 'Saved drafts'], ['reports', 'Reports'], ['published', 'Published'], ['categories', 'Categories'], ['blocked', 'Blocked people']] as const;
 interface Sorted { id: string; title: string; thumb: string; built_in: boolean; categories: string[] }
@@ -52,6 +55,9 @@ function Queue({ myId }: { myId: string }) {
   // The admin revising someone's code: a saved draft, or an effect waiting for review.
   const [editing, setEditing] = useState<{ draft: Draft } | { sub: Submission } | null>(null);
   const [picked, setPicked] = useState('');
+  // On a phone there is no room for the preview beside the list, so a tap opens the effect. This is the open draft.
+  const wide = useWide();
+  const [draftOpen, setDraftOpen] = useState('');
   const [f, change] = useFilters({ tab: 'waiting', q: '', maker: '', sort: '' }, { tab: TABS.map(([t]) => t) });
   const tab = f.tab as Tab;
   const [typed, setTyped] = useTyped(f.q, v => change({ q: v }), 150);
@@ -115,6 +121,15 @@ function Queue({ myId }: { myId: string }) {
   if (all.some(q => q.isPending)) return <main><Loading>Loading the review queue…</Loading></main>;
   if (failed) return <main><Failed error={failed.error} retry={refresh}>The review queue could not be loaded.</Failed></main>;
 
+  const preview = (d: Draft) => <DraftPreview draft={d} mine={d.github_id === myId} onEdit={() => setEditing({ draft: d })} onPublished={async text => { setDraftOpen(''); say(text); await refresh(); }} />;
+  const opened = !wide && tab === 'drafts' && draftOpen ? drafts.data!.find(d => draftKey(d) === draftOpen) : undefined;
+  if (opened) return (
+    <Frame stageLabel="Preview" keepStage className="review" stage={<>
+      <button type="button" className="back" onClick={() => setDraftOpen('')}><span aria-hidden="true" className="chevron" />Saved drafts</button>
+      {preview(opened)}
+    </>}><h1 className="hidden">{opened.manifest.title}</h1></Frame>
+  );
+
   const who = MAKERS.some(([m]) => m === f.maker) ? f.maker : '';
   const maker = (guest: boolean) => !who || (who === 'guest') === guest;
   const newest = f.sort === 'newest';
@@ -158,13 +173,13 @@ function Queue({ myId }: { myId: string }) {
 
   // What the phone shows: the picked card of this tab, or its first.
   const pickedSub = tab === 'waiting' ? (waiting.find(s => String(s.number) === picked) ?? waiting[0]) : undefined;
-  const pickedDraft = tab === 'drafts' ? (unsent.find(d => `${d.github_id}/${d.id}` === picked) ?? unsent[0]) : undefined;
+  const pickedDraft = tab === 'drafts' ? (unsent.find(d => draftKey(d) === picked) ?? unsent[0]) : undefined;
   const pickedLive = tab === 'published' ? (published.find(e => e.id === picked) ?? published[0]) : undefined;
   const pickedReport = tab === 'reports' ? (reports.find(r => String(r.number) === picked) ?? reports[0]) : undefined;
   const picture = pickedSub ? thumbOf(live.data!, pickedSub.id) : pickedLive ? '/' + pickedLive.entry.thumb : pickedReport ? thumbOf(live.data!, pickedReport.id) : undefined;
   const stage = tab === 'categories' ? <CategoryList data={sorted.data!} picked={cat} onPick={c => change({ maker: c === cat ? '' : c, sort: '' })}
       onDone={async (text, bad) => { say(text, bad); await sorted.refetch(); }} onRenamed={to => change({ maker: to })} />
-    : pickedDraft ? <DraftPreview draft={pickedDraft} mine={pickedDraft.github_id === myId} onEdit={() => setEditing({ draft: pickedDraft })} onPublished={async text => { say(text); await refresh(); }} /> : <>
+    : pickedDraft ? wide && preview(pickedDraft) : <>
     <div className="screen">
       {picture ? <img src={picture} alt="" /> : <div className="empty-screen soft small" style={pickedSub?.manifest.glow ? { backgroundImage: `radial-gradient(circle at 50% 45%, ${glowColor(pickedSub.manifest.glow, .45)}, transparent 70%)` } : undefined}>{pickedSub ? 'A new effect has no picture yet. Open it to play it.' : 'Pick an effect to see it here.'}</div>}
     </div>
@@ -199,15 +214,15 @@ function Queue({ myId }: { myId: string }) {
           <li key={s.number}><Card img={thumbOf(live.data!, s.id)} tint={s.manifest.glow}
             draw={library.data ? () => pictureOf(library.data!, { ...s.manifest, id: s.id }, s.glsl) : undefined} title={s.manifest.title} current={s === pickedSub}
             badge={s.published_source ? { text: 'Update', tone: 'waiting' } : { text: 'New', tone: 'draft' }}
-            sub={<>by {s.username}{s.guest && <span className="tag">Guest</span>}</>} onClick={() => setPicked(String(s.number))} /></li>
+            sub={<>by {s.username}{s.guest && <span className="tag">Guest</span>}</>} onClick={() => { setPicked(String(s.number)); if (!wide) setOpen(s); }} /></li>
         ))}</ul> : <None filtered={!!(f.q || f.maker)}>Nothing is waiting.</None>)}
 
       {tab === 'drafts' && (unsent.length ? <ul className="grid">{unsent.map(d => (
-          <li key={`${d.github_id}/${d.id}`}><Card tint={d.manifest.glow} title={d.manifest.title} current={d === pickedDraft}
+          <li key={draftKey(d)}><Card tint={d.manifest.glow} title={d.manifest.title} current={d === pickedDraft}
             draw={library.data ? () => pictureOf(library.data!, { ...d.manifest, id: d.id }, d.glsl) : undefined}
             badge={d.published ? { text: `Edited since version ${d.published}`, tone: 'waiting' } : { text: 'Draft', tone: 'draft' }}
             sub={<>by {d.username || `account ${d.github_id}`}{d.guest && <span className="tag">Guest</span>} · saved {when(d.updated_at)}</>}
-            onClick={() => setPicked(`${d.github_id}/${d.id}`)} /></li>
+            onClick={() => { setPicked(draftKey(d)); if (!wide) { setDraftOpen(draftKey(d)); scrollTo({ top: 0 }); } }} /></li>
         ))}</ul> : <None filtered={!!(f.q || f.maker)}>No saved drafts.</None>)}
 
       {tab === 'published' && (published.length ? <ul className="grid">{published.map(e => (

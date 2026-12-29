@@ -4,6 +4,7 @@ import { Link, Navigate, useLocation, useParams } from 'react-router';
 import { Loading } from '../components/bits';
 import { signInHref, useMe } from '../lib/queries';
 import { Categories } from './admin/Categories';
+import { Defaults } from './admin/Defaults';
 import { Drafts } from './admin/Drafts';
 import { People } from './admin/People';
 import { SaidContext, type Said } from './admin/parts';
@@ -42,6 +43,7 @@ export default function Admin() {
     : group === 'library' && a === 'published' ? <PublishedEffects id={b} q={q} />
     : group === 'library' && a === 'drafts' && (!b || c) ? <Drafts myId={myId} q={q} open={b && `${b}/${c}`} edit={d === 'edit'} />
     : group === 'library' && a === 'categories' ? <Categories name={b} q={q} />
+    : group === 'library' && a === 'defaults' ? <Defaults picking={b === 'effects'} q={q} />
     : group === 'library' && !a ? <Navigate replace to="/admin/library/published" />
     : group === 'people' ? <People q={q} /> : <Navigate replace to="/admin" />;
   return <SaidContext.Provider value={message}>{page}</SaidContext.Provider>;

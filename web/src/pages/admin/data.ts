@@ -8,6 +8,8 @@ export interface Report { number: number; id: string; reason: string; created_at
 export interface Published { id: string; version: number; entry: { title: string; thumb: string; category?: string }; author: string | null; guest?: boolean; published_at?: string | null }
 export interface Blocked { github_id: string; username: string }
 export interface Sorted { id: string; title: string; thumb: string; built_in: boolean; categories: string[] }
+/** [always]: these cannot be taken off. [most]: how many there can be. */
+export interface DefaultData { ids: string[]; always: string[]; most: number }
 export interface CategoryData { categories: string[]; effects: Sorted[] }
 
 /** Each list is asked for by the page that shows it, and read again when the admin comes back to the window. */
@@ -18,6 +20,8 @@ export const useReports = () => useQuery(list<Report[]>(['admin', 'reports'], '/
 export const useAdminDrafts = () => useQuery(list<AdminDraft[]>(['admin', 'drafts'], '/api/admin/drafts'));
 export const usePublished = () => useQuery(list<Published[]>(['discover'], '/api/discover'));
 export const useAdminCategories = () => useQuery(list<CategoryData>(CATEGORIES_KEY, '/api/admin/categories'));
+export const DEFAULTS_KEY = ['admin', 'defaults'];
+export const useDefaults = () => useQuery(list<DefaultData>(DEFAULTS_KEY, '/api/admin/defaults'));
 export const useBlocked = () => useQuery(list<Blocked[]>(['admin', 'people'], '/api/admin/people'));
 
 /** After something was published, sorted or taken down: every page reads its lists again when it is next shown. */

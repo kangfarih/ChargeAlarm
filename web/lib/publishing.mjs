@@ -22,10 +22,12 @@ export function entryFor(m, glsl, picture, version) {
 }
 
 /** The app checks the signature against exactly this text, so store and serve it unchanged. */
-export function signList({ seq, entries, retired, categories, builtInCategories }, pem) {
+export function signList({ seq, entries, retired, categories, builtInCategories, defaults = [] }, pem) {
   const effects = [...entries].sort((a, b) => a.id.localeCompare(b.id));
   // Older apps read only "effects" and "retired"; newer ones also take the categories in order and those of the app's own effects.
   const extra = categories ? { categories, builtInCategories } : {};
+  // The effects a phone gets by itself, in order. Without this field the app gets nothing by itself.
+  if (defaults.length) extra.defaults = defaults;
   const text = JSON.stringify({ schema: 1, seq, effects, retired, ...extra }, null, 2) + '\n';
   return { text, signature: crypto.sign('sha256', Buffer.from(text), pem).toString('base64') };
 }

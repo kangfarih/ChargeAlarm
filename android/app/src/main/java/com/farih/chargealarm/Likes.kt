@@ -163,7 +163,7 @@ fun recommended(items: List<EffectItem>, settings: AppSettings, mine: Set<String
     val inUse = AlertKind.entries.map { settings[it].effect?.shader }.toSet()
     fun interest(item: EffectItem) =
         (if (item.id in mine) 3f else 0f) + (if (item.id in inUse) 2f else 0f) +
-            (if (item.effect?.source != null && builtInEffects.none { it.shader == item.id }) 1f else 0f)
+            (if (item.effect?.source != null && !item.effect.auto && builtInEffects.none { it.shader == item.id }) 1f else 0f)
     val taste = items.groupBy { it.category }.mapValues { (_, group) -> group.sumOf { interest(it).toDouble() } }
     val all = taste.values.sum().coerceAtLeast(1.0)
     val most = ln(2.0 + (counts.values.maxOrNull() ?: 0))

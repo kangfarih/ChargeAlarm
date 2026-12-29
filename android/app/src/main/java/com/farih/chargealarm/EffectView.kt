@@ -176,8 +176,9 @@ class EffectView(
                 .also { if (it != 0) { drawn = effect; level = detail } }
             val next = attempt(wanted, detail)
             if (next != 0 || wanted.source == null) return next
+            // An update that does not run here: show the version before it, or the one that came with the app.
+            Effects.before(wanted)?.let { old -> attempt(old, detailFor(old)).let { if (it != 0) return it } }
             post(onFailed)
-            // An update that does not run here: show the effect that came with the app.
             return builtInEffects.firstOrNull { it.shader == wanted.shader }?.let { attempt(it, detailFor(it)) } ?: 0
         }
 

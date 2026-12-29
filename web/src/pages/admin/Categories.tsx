@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 import { Card, counted, matches } from '../../components/Browse';
 import { useAsk } from '../../components/Dialog';
-import { Icon, IconButton } from '../../components/Icon';
+import { Icon } from '../../components/Icon';
 import { api } from '../../lib/api';
 import { useWide } from '../../lib/useWide';
 import { CATEGORIES_KEY, useAdminCategories, useAnew, type CategoryData, type Sorted } from './data';
+import { OrderList } from './OrderList';
 import { AdminFrame, Item, ListState, Message, Search, TextDialog, useBack, useSay } from './parts';
 
 const HERE = '/admin/library/categories', to = (c: string) => `${HERE}/${encodeURIComponent(c)}`;
@@ -18,6 +19,7 @@ export function Categories({ name, q }: { name: string; q: string }) {
   const [dialog, setDialog] = useState<'new' | 'rename' | null>(null), [busy, setBusy] = useState(false);
   const cat = data ? (name ? data.categories.find(c => c === name) ?? '' : wide ? data.categories[0] ?? '' : '') : '';
   const count = (c: string) => data!.effects.filter(e => e.categories.includes(c)).length;
+  const item = (c: string) => ({ id: c, name: c, sub: count(c), to: to(c) });
 
   // The order on screen while a new one is on its way; otherwise the server's.
   const [order, setOrder] = useState<string[] | null>(null), timer = useRef<ReturnType<typeof setTimeout>>(undefined), wanted = useRef<string[] | null>(null);
@@ -58,7 +60,7 @@ export function Categories({ name, q }: { name: string; q: string }) {
     <AdminFrame open={name} two list={<>
       <ListState query={query} what="The categories" />
       {data && <>
-        <CategoryList names={names} count={count} picked={cat} arrange={arrange} />
+        <OrderList items={names.map(item)} last={item('Other')} picked={cat} arrange={arrange} />
         <button type="button" onClick={() => setDialog('new')}>New category</button>
       </>}
     </>}>
@@ -74,26 +76,6 @@ export function Categories({ name, q }: { name: string; q: string }) {
         save={async n => (n === cat ? '' : change(`${cat} is now ${n}.`, () => api('POST', '/api/admin/categories/rename', { from: cat, to: n }), () => navigate(to(n.replace(/\s+/g, ' ')), { replace: true, state: wide ? null : { fromList: true } })))} />}
     </AdminFrame>
   );
-}
-
-/** Drag a row by its handle or press the arrow keys on it; on a phone there are buttons, since dragging does not work by touch. Other stays last. */
-function CategoryList({ names, count, picked, arrange }: { names: string[]; count: (c: string) => number; picked: string; arrange: (next: string[]) => void }) {
-  const wide = useWide(), [dragged, setDragged] = useState<{ name: string; order: string[] } | null>(null);
-  const shown = dragged?.order ?? names;
-  const moved = (from: number, to: number) => { const next = [...shown]; const [c] = next.splice(from, 1); next.splice(to, 0, c); return next; };
-  const move = (from: number, by: number) => { const to = from + by; if (to >= 0 && to < shown.length) arrange(moved(from, to)); };
-  return <ul className="cats">{[...shown, 'Other'].map((c, i) => {
-    const fixed = c === 'Other';
-    return <li key={c} className={'cat' + (c === dragged?.name ? ' dragging' : '')} aria-current={c === picked ? 'true' : undefined} draggable={wide && !fixed}
-      onDragStart={e => { setDragged({ name: c, order: names }); e.dataTransfer.effectAllowed = 'move'; }}
-      onDragOver={e => { if (!dragged || fixed) return; e.preventDefault(); const from = dragged.order.indexOf(dragged.name); if (from !== i) setDragged({ ...dragged, order: moved(from, i) }); }}
-      onDragEnd={() => { if (dragged) arrange(dragged.order); setDragged(null); }}>
-      <Link className="cat-name" to={to(c)} replace={wide} state={wide ? null : { fromList: true }} draggable={false}>{c}<span className="soft small">{count(c)}</span></Link>
-      {!fixed && (wide ? <button type="button" className="grip" aria-label={`Move ${c}: drag, or press the up and down arrows`}
-          onKeyDown={e => { const by = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0; if (by) { e.preventDefault(); move(i, by); } }}>⠿</button>
-        : <><IconButton icon="up" label={`Move ${c} up`} className="quiet" disabled={!i} onClick={() => move(i, -1)} /><IconButton icon="down" label={`Move ${c} down`} className="quiet" disabled={i === shown.length - 1} onClick={() => move(i, 1)} /></>)}
-    </li>;
-  })}</ul>;
 }
 
 function Effects({ data, cat, q, refetch }: { data: CategoryData; cat: string; q: string; refetch: () => Promise<unknown> }) {

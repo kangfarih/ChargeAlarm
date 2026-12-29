@@ -136,19 +136,26 @@ fun EffectsScreen(store: Store, choosing: AlertKind?, onDetail: (Boolean) -> Uni
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Catalog.refresh(context) } }
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Likes.refresh(context) } }
 
-    val installed = Effects.all
+    // One that is no longer a default or published goes from here, unless an alert uses it or someone downloaded it.
+    val inUse = AlertKind.entries.map { settings[it].effect?.shader }
+    val installed = Effects.all.filter { effect ->
+        val defaults = Catalog.defaults ?: return@filter true
+        effect.shader in defaults || effect.shader in Catalog.online || effect.shader in inUse ||
+            (effect.source != null && !effect.auto && builtInEffects.none { it.shader == effect.shader })
+    }
     val items = published.filter { entry -> installed.none { it.shader == entry.id } }.map { EffectItem(it.id, Catalog.categoriesFor(it.id, it.category), entry = it) } +
         installed.map { EffectItem(it.shader, Catalog.categoriesFor(it.shader, it.category), effect = it) }
     // The chips follow the admin's order; a category only this phone knows comes after.
     val present = items.flatMap { it.categories }.distinct()
     val chips = Catalog.categoryOrder.filter { it in present } + present.filter { it !in Catalog.categoryOrder }
     // Kept while this tab is open, so nothing moves away under the finger after a like or a download.
-    val order = remember(filter, shuffle, items.map { it.id to it.categories }.toSet(), Likes.counts.isEmpty()) {
+    val order = remember(filter, shuffle, items.map { it.id to it.categories }.toSet(), Likes.counts.isEmpty(), Catalog.defaults) {
         when (filter) {
             FOR_YOU -> recommended(items, settings, Likes.mine, Likes.counts)
             POPULAR -> items.sortedByDescending { Likes.counts[it.id] ?: 0 }
             RANDOM -> items.sortedBy { it.id }.shuffled(kotlin.random.Random(shuffle))
-            ALL -> items
+            // The defaults first, in the Studio's order.
+            ALL -> Catalog.defaults.orEmpty().let { first -> items.sortedBy { item -> first.indexOf(item.id).let { if (it < 0) first.size else it } } }
             else -> items.filter { filter in it.categories }
         }.map { it.id }
     }

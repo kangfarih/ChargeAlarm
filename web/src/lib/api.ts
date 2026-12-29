@@ -31,7 +31,9 @@ export interface Me { githubId: string; username: string; blocked: boolean; term
 
 export interface Listed {
   id: string; title: string; category: string; categories: string[]; version: number; thumb: string;
-  author: string | null; guest: boolean; published_at: string | null; built_in: boolean; likes: number;
+  author: string | null; guest: boolean; published_at: string | null; likes: number;
+  /** built_in: exactly as the apps ship it. in_app: one of the app's own effects, also when it has an update online. */
+  built_in: boolean; in_app: boolean;
 }
 export interface Page { items: Listed[]; total: number; next: number | null }
 

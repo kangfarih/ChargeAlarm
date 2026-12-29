@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 type Button = [value: string, text: string, main?: boolean];
-interface Asked { title: string; body: ReactNode; buttons: Button[]; resolve: (value: string) => void }
+interface Asked { key: number; title: string; body: ReactNode; buttons: Button[]; resolve: (value: string) => void }
 
 const AskContext = createContext<(title: string, body?: ReactNode, ...buttons: Button[]) => Promise<string>>(async () => '');
 
@@ -9,18 +10,19 @@ const AskContext = createContext<(title: string, body?: ReactNode, ...buttons: B
 export const useAsk = () => useContext(AskContext);
 
 export function DialogProvider({ children }: { children: ReactNode }) {
-  const [asked, setAsked] = useState<Asked[]>([]);
+  const [asked, setAsked] = useState<Asked[]>([]), count = useRef(0);
   const ask = useCallback((title: string, body: ReactNode = null, ...buttons: Button[]) =>
-    new Promise<string>(resolve => setAsked(a => [...a, { title, body, buttons, resolve }])), []);
+    new Promise<string>(resolve => setAsked(a => [...a, { key: count.current++, title, body, buttons, resolve }])), []);
   return (
     <AskContext.Provider value={ask}>
       {children}
-      {asked.map((a, i) => <AskDialog key={i} {...a} onDone={value => { a.resolve(value); setAsked(all => all.filter(x => x !== a)); }} />)}
+      {/* Each question has its own key: one asked right after another closed must open a dialog of its own. */}
+      {asked.map(({ key, ...a }) => <AskDialog key={key} {...a} onDone={value => { a.resolve(value); setAsked(all => all.filter(x => x.key !== key)); }} />)}
     </AskContext.Provider>
   );
 }
 
-function AskDialog({ title, body, buttons, onDone }: Asked & { onDone: (value: string) => void }) {
+function AskDialog({ title, body, buttons, onDone }: Omit<Asked, 'key'> & { onDone: (value: string) => void }) {
   return (
     <Modal className="small-dialog" onClose={onDone} label={title}>
       {close => (
@@ -54,5 +56,6 @@ export function Modal({ children, onClose, className = '', label, light = false 
     const d = ref.current!, r = d.getBoundingClientRect();
     if (e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) d.close('');
   };
-  return <dialog ref={ref} className={className} aria-label={label} onClick={light ? outside : undefined}>{children(v => ref.current?.close(v ?? ''))}</dialog>;
+  // At the end of the page, so that it takes no styles from the part that opened it.
+  return createPortal(<dialog ref={ref} className={className} aria-label={label} onClick={light ? outside : undefined}>{children(v => ref.current?.close(v ?? ''))}</dialog>, document.body);
 }

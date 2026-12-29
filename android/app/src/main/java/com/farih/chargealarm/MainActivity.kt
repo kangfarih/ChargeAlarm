@@ -62,8 +62,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        // Finds new and updated effects. The Effects tab shows them; the user decides what to download.
-        lifecycleScope.launch(Dispatchers.IO) { Catalog.refresh(applicationContext) }
+        // Finds new and updated effects. The default ones come by themselves; the user decides about the others.
+        lifecycleScope.launch(Dispatchers.IO) {
+            Catalog.refresh(applicationContext)
+            Catalog.fetchDefaults(applicationContext)
+        }
         lifecycleScope.launch(Dispatchers.IO) { Likes.refresh(applicationContext) }
     }
 

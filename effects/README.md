@@ -49,14 +49,21 @@ The Android app downloads published effects without a new release. (The Mac app 
 Publishing happens in the [online Studio](https://battery-alarm-effects-studio.vercel.app/studio): people sign in and
 submit, the admin approves. Its database is the only record of what is published; see [web/README.md](../web/README.md).
 
+## Default effects
+
+The admin picks the default effects in the Studio, under Admin > Library > Defaults. The Android app downloads the ones
+a phone does not have, and newer versions of them, the next time it is opened online, and shows them in that order under
+All. Other effects wait for a press on Download or Update. The effects built into the app are the safety copy for a
+phone without a connection, so bring them up to date before a release, as below.
+
 ## The database is the main copy
 
 The Studio's database holds every effect: what is published online, and the effects built into the apps (table
 `builtins`, filled once from this folder by `web/import.mjs`). The site reads the built-in effects from there, and
 `effects/fx/` is the backup that the apps are built from.
 
-To change a built-in effect, open it in the Studio as the admin and publish it. Phones with today's app get it as an
-update right away. Before the next app release, bring it into the repo:
+To change a built-in effect, open it in the Studio as the admin and publish it. Phones get it by themselves when it is
+a default effect, and with a press on Update otherwise. Before the next app release, bring it into the repo:
 
     node tools/effects/pull.mjs            # copies newer effects, rebuilds the app code
     git diff                               # look over what came in, then commit it

@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.sync.Mutex
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -36,6 +37,9 @@ class CatalogEntry(val json: JSONObject) {
         (0 until list.length()).map { list.getJSONObject(it).getString("file") }
     }
 
+    /** Code that lets this phone set the effect's controls counts as newer than the same version without. */
+    fun newerThan(have: ScreenEffect) = version > have.version || (version == have.version && engine > have.engine)
+
     /** Throws when a control is one this app cannot set. */
     fun controls() = json.optJSONArray("params")?.let { a -> (0 until a.length()).map { EffectControl.read(a.getJSONObject(it)) } }
         .orEmpty().also { json.optJSONObject("detail")?.let(DetailLevels::read) }
@@ -47,6 +51,7 @@ class CatalogEntry(val json: JSONObject) {
  */
 object Catalog {
     private const val LIMIT = 1_000_000
+    private const val MOST_DEFAULTS = 30
 
     // Only the owner's Studio holds the matching private key, so a changed list is refused.
     private const val PUBLIC_KEY =
@@ -67,26 +72,62 @@ object Catalog {
     var categoriesOf by mutableStateOf<Map<String, List<String>>>(emptyMap())
         private set
 
+    /** The effects every phone gets by itself, in the Studio's order. Null when the list does not name any. */
+    var defaults by mutableStateOf<List<String>?>(null)
+        private set
+
+    /** Every effect that is published, also one this app has or cannot use. */
+    var online by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    /** The defaults are being fetched right now. */
+    private var fetching by mutableStateOf(false)
+    private val fetchOnce = Mutex()
+
     /** The categories an effect is in: from the list when it names them, otherwise the one it came with. */
     fun categoriesFor(id: String, fallback: String): List<String> = categoriesOf[id]?.takeIf { it.isNotEmpty() } ?: listOf(fallback)
 
-    private class Opened(val seq: Int, val entries: List<CatalogEntry>, val order: List<String>, val categories: Map<String, List<String>>)
+    private class Opened(
+        val seq: Int, val entries: List<CatalogEntry>, val order: List<String>, val categories: Map<String, List<String>>,
+        val defaults: List<String>?, val online: Set<String>,
+    )
 
     private fun use(list: Opened) {
         published = list.entries
         categoryOrder = list.order
         categoriesOf = list.categories
+        defaults = list.defaults
+        online = list.online
     }
 
-    /** Newer versions of effects on this phone. Nothing is downloaded until the user asks for it. */
+    /** Newer versions of effects on this phone, for the user to download. Those of the defaults come by themselves. */
     val updates: List<CatalogEntry>
         get() {
             val have = Effects.all.associateBy { it.shader }
-            // Code that lets this phone set the effect's controls counts as newer than the same version without.
-            return published.filter { entry ->
-                have[entry.id]?.let { entry.version > it.version || (entry.version == it.version && entry.engine > it.engine) } == true
-            }
+            // The app is getting the defaults itself. One that did not work shows here afterwards, to try again.
+            val coming = if (fetching) defaults.orEmpty() else emptyList()
+            return published.filter { entry -> entry.id !in coming && have[entry.id]?.let(entry::newerThan) == true }
         }
+
+    /** Gets the default effects that are missing here or newer online. One that fails is tried again at the next start. */
+    fun fetchDefaults(context: Context) {
+        if (!fetchOnce.tryLock()) return
+        try {
+            fetching = true
+            for (id in defaults.orEmpty()) {
+                val entry = published.firstOrNull { it.id == id } ?: continue
+                val have = Effects.all.firstOrNull { it.shader == id }
+                if (have != null && !entry.newerThan(have)) continue
+                if (ringing(context)) return
+                install(context, entry, byItself = true)
+            }
+        } finally {
+            fetching = false
+            fetchOnce.unlock()
+        }
+    }
+
+    private fun ringing(context: Context) = Store(context).runtime.active != null
 
     /** Looks for new and updated effects. Without a connection, the list from last time stays. */
     @Synchronized
@@ -145,7 +186,9 @@ object Catalog {
             val id = e.optString("id"); val all = names(e.optJSONArray("categories"))
             if (id.isNotEmpty() && all.isNotEmpty() && order.isNotEmpty()) categories[id] = all
         }
-        return Opened(o.getInt("seq"), entries, order, categories)
+        val online = (0 until list.length()).mapNotNull { list.optJSONObject(it)?.optString("id") }.toSet()
+        val defaults = names(o.optJSONArray("defaults")).filter(ID::matches).distinct().take(MOST_DEFAULTS).takeIf { it.isNotEmpty() }
+        return Opened(o.getInt("seq"), entries, order, categories, defaults, online)
     }
 
     /** The picture for an effect that is not on the phone yet. */
@@ -157,23 +200,31 @@ object Catalog {
         file
     }.getOrNull()
 
-    /** Downloads an effect and keeps it, so it also works offline. Null when that did not work. */
+    /** Downloads an effect and keeps it, so it also works offline. Null when that did not work. [byItself]: nobody asked for it. */
     @Synchronized
-    fun install(context: Context, entry: CatalogEntry): ScreenEffect? = runCatching {
+    fun install(context: Context, entry: CatalogEntry, byItself: Boolean = false): ScreenEffect? = runCatching {
         val folder = Effects.folder(context).apply { mkdirs() }
         val next = File(folder, ".next").apply { deleteRecursively(); mkdirs() }
         File(next, "effect.glsl").writeBytes(checked(entry.glsl, entry.glslSha256))
         File(next, "thumb.jpg").writeBytes(checked(entry.thumb, entry.thumbSha256))
         File(next, "entry.json").writeText(entry.json.toString())
-        // Move the old one aside first, so a failure here does not lose it.
         val target = File(folder, entry.id)
+        // An effect someone downloaded stays theirs when the app updates it.
+        if (if (target.exists()) File(target, Effects.AUTO).exists() else byItself) File(next, Effects.AUTO).createNewFile()
+        // An alarm that is on screen keeps the effect it has.
+        if (byItself) check(!ringing(context)) { "an alarm is ringing" }
+        // Move the old one aside first, so a failure here does not lose it.
         val old = File(folder, ".old").apply { deleteRecursively() }
         if (target.exists()) check(target.renameTo(old)) { "could not replace the effect" }
         if (!next.renameTo(target)) {
             old.renameTo(target)
             error("could not save the effect")
         }
-        old.deleteRecursively()
+        // Kept for a phone where the new one does not run. Only the last one.
+        if (old.exists()) {
+            File(old, Effects.PREVIOUS).deleteRecursively()
+            old.renameTo(File(target, Effects.PREVIOUS))
+        }
         Effects.reload(context)
         Effects.all.first { it.shader == entry.id }
     }.onFailure { Log.w("ChargeAlarm", "Effect ${entry.id} not downloaded: $it") }.getOrNull()

@@ -108,6 +108,8 @@ class ScreenEffect(
     val detail: DetailLevels? = null,
     /** Which kind of code it is: [Effects.ENGINE] has its controls fixed, [Effects.LIVE_ENGINE] lets the app set them. */
     val engine: Int = Effects.LIVE_ENGINE,
+    /** The app got it by itself, as one of the default effects. */
+    val auto: Boolean = false,
 ) {
     override fun equals(other: Any?) = other is ScreenEffect && other.key == key
     override fun hashCode() = key.hashCode()
@@ -125,6 +127,9 @@ object Effects {
     /** The same shared code, with the effect's own controls left for the app to set while it plays. */
     const val LIVE_ENGINE = 2
     val engines = setOf(ENGINE, LIVE_ENGINE)
+    /** In the folder of a download: the version before it, and the mark of one the app got by itself. */
+    const val PREVIOUS = "previous"
+    const val AUTO = "auto"
     private var loaded = false
     // Compose redraws the lists when a download changes this.
     // Effects are equal by key, so a new version of one would otherwise look like no change at all.
@@ -138,6 +143,7 @@ object Effects {
 
     @Synchronized
     fun reload(context: Context) {
+        repair(folder(context))
         val assets = context.assets.list("").orEmpty().toSet()
         downloaded = folder(context).listFiles().orEmpty()
             .filter { it.isDirectory && !it.name.startsWith(".") }
@@ -147,6 +153,17 @@ object Effects {
             .filter { assets.containsAll(it.textures) }
         loaded = true
     }
+
+    /** Puts back an effect whose replacing stopped halfway, for example because the phone switched off. */
+    private fun repair(folder: File) {
+        val old = File(folder, ".old")
+        val id = runCatching { JSONObject(File(old, "entry.json").readText()).getString("id") }.getOrNull() ?: return
+        val home = File(folder, id)
+        if (!home.exists()) old.renameTo(home)
+    }
+
+    /** The version an update replaced, for when the new one does not run on this phone. */
+    fun before(effect: ScreenEffect): ScreenEffect? = effect.source?.resolveSibling(PREVIOUS)?.let(::read)
 
     private fun read(dir: File): ScreenEffect? = runCatching {
         val o = JSONObject(File(dir, "entry.json").readText())
@@ -164,7 +181,7 @@ object Effects {
                 (0 until a.length()).map { EffectControl.read(a.getJSONObject(it)) }
             }.orEmpty() else emptyList(),
             detail = if (engine == LIVE_ENGINE) o.optJSONObject("detail")?.let(DetailLevels::read) else null,
-            engine = engine,
+            engine = engine, auto = File(dir, AUTO).exists(),
         )
     }.getOrNull()
 

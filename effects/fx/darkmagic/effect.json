@@ -2,6 +2,7 @@
   "id": "darkmagic",
   "title": "Dark magic",
   "category": "Magic",
+  "version": 2,
   "androidName": "DARK_MAGIC",
   "swiftCase": "darkMagic",
   "textures": [],

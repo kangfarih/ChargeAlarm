@@ -95,6 +95,8 @@ async function mustBeFree(client, person, id) {
   if (rows.some(r => (r.owner === null ? !person.admin : r.owner !== person.githubId))) throw new Refused(409, 'That name is already used. Please pick another.');
 }
 
+/** The ids of the person's own published effects, for the site to offer a remix of them. */
+export const mine = async person => (await query('select id from versions where listed and owner = $1 order by id', [person.githubId])).map(r => r.id);
 export const drafts = person => query(
   `select d.id, d.manifest, d.glsl, d.revision, coalesce(d.saved_by is not null and d.saved_by <> d.owner, false) as by_admin,
      (select version from versions v where v.id = d.id and listed) as published,

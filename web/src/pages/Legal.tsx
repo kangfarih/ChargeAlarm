@@ -17,7 +17,7 @@ export function Terms() {
         <li>Every effect is reviewed before it is published. It can be turned down or taken down later, and an account that breaks these terms can be blocked.</li>
         <li>If someone publishes an effect and it is later taken down, people who installed it keep it.</li>
       </ul>
-      <p>To report an effect, open it under <Link to="/">Discover</Link> and press Report.</p>
+      <p>To report an effect, open it under <Link to="/">Discover</Link> and press Report. On a phone, it is under More.</p>
     </main>
   );
 }

@@ -3,13 +3,14 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Card, Chips, counted, Frame, Menu, useFilters, useTyped } from '../components/Browse';
 import { Failed, Likes, Loading } from '../components/bits';
-import { Modal, useAsk } from '../components/Dialog';
+import { Modal } from '../components/Dialog';
+import { EffectActions } from '../components/EffectActions';
 import { EffectScreen } from '../components/EffectScreen';
 import { IconButton } from '../components/Icon';
-import { APP, useSearchBar } from '../components/Shell';
+import { useSearchBar } from '../components/Shell';
 import { api, SORTS, type Listed, type Page, type Sort } from '../lib/api';
-import { meQuery, signInHref, useCategories } from '../lib/queries';
-import { useGuest } from '../lib/useGuest';
+import { useCategories } from '../lib/queries';
+import { takeRemix } from '../lib/remix';
 import { useWide } from '../lib/useWide';
 
 const PAGE = 24;
@@ -70,6 +71,8 @@ export function Discover() {
     : <div className="screen placeholder" />) : null;
 
   const stopSearch = () => { setTyped(''); if (q) change({ q: '' }); closeSearch(); };
+  // A sign-in for a remix that was given up must not open the editor later.
+  useEffect(() => { takeRemix(); }, []);
   // Back, or a link, can bring words to search for.
   useEffect(() => { if (q) openSearch(); }, [q, openSearch]);
   const sorting = <Menu plain label="Sort" value={sort} options={SORTS} onPick={v => change({ sort: v })} />;
@@ -133,17 +136,13 @@ const Stage = ({ effect, idle, onFull }: { effect: Listed; idle: boolean; onFull
 
 /** What an effect is called, who made it, and what can be done with it. */
 function Details({ effect, children }: { effect: Listed; children?: ReactNode }) {
-  const report = useReport();
   return (
     <div className="info">
       <div>
         <h2>{effect.title}</h2>
         <p className="made soft small">{effect.author ? <span>by {effect.author}{effect.guest && <span className="tag">Guest</span>}</span> : effect.built_in ? <span>Comes with the app</span> : null}{effect.likes > 0 && <Likes n={effect.likes} />}</p>
       </div>
-      <div className="row">
-        <a className="button main big" href={APP}>Get the app</a>
-        {!effect.built_in && <button type="button" className="quiet" onClick={() => report(effect)}>Report</button>}
-      </div>
+      <EffectActions key={effect.id} effect={effect} />
       {children}
     </div>
   );
@@ -193,24 +192,6 @@ function PhoneView({ effect, items, more, onOpen, onClose }: { effect: Listed; i
       </>}
     </Modal>
   );
-}
-
-function useReport() {
-  const ask = useAsk(), client = useQueryClient(), guest = useGuest();
-  return async (effect: Listed) => {
-    const me = await client.fetchQuery(meQuery).catch(() => null);
-    if (!me) {
-      const how = await ask('Sign in to report', <p>Reports come from an account, so the admin can tell them apart. A guest account is fine.</p>, ['guest', 'Continue as guest'], ['github', 'Sign in with GitHub', true]);
-      if (how === 'github') window.location.href = signInHref(window.location.pathname);
-      if (how !== 'guest' || !(await guest())) return;
-    }
-    const reason = { current: '' };
-    const yes = await ask(`Report ${effect.title}`, <label className="field">What is wrong with it?<textarea rows={4} maxLength={1000} required onChange={e => { reason.current = e.target.value; }} /></label>, ['send', 'Send report', true]);
-    if (!yes) return;
-    let answer = 'Thank you. The admin will look at it.';
-    try { await api('POST', '/api/reports', { id: effect.id, reason: reason.current }); } catch (e) { answer = (e as Error).message; }
-    await ask(answer);
-  };
 }
 
 const Skeletons = () => (

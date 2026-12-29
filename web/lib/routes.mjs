@@ -73,6 +73,7 @@ route('GET', '/api/me', 'anyone', ({ person }) => json(person));
 
 route('POST', '/api/terms', 'person', ({ person }) => done(store.acceptTerms(person)));
 route('DELETE', '/api/me', 'person', async ({ person }) => { await store.forget(person); await emptyCache(); return auth.signOut(); }, { blockedToo: true });
+route('GET', '/api/mine', 'person', async ({ person }) => json(await store.mine(person)));
 route('GET', '/api/drafts', 'person', async ({ person }) => json(await store.drafts(person)));
 route('PUT', `/api/drafts/${NAME}`, 'person', async ({ person, params: [id], body }) => json(await store.saveDraft(person, id, body)));
 route('GET', `/api/drafts/${NAME}/history`, 'person', async ({ person, params: [id] }) => json(await store.history(person, id)));

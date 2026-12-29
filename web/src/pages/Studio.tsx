@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { migrateEffect } from '../../shared/params.mjs';
 import { checkManifest, checkOnline, heavyCode, idFromTitle } from '../../shared/rules.mjs';
 import { Card, Chips, counted, Frame, matches, Menu, PageHead, Tools, useFilters, useTyped } from '../components/Browse';
@@ -10,7 +10,8 @@ import { useAsk } from '../components/Dialog';
 import { api, type BuiltIn, type Library, type Manifest, type Me } from '../lib/api';
 import { dropLeaveGuard, useLeaveGuard } from '../lib/leave';
 import { pictureOf } from '../lib/thumbs';
-import { signInHref, useCategories, useLibrary, useMe } from '../lib/queries';
+import { mineQuery, signInHref, useCategories, useLibrary, useMe } from '../lib/queries';
+import { rememberRemix, takeRemix } from '../lib/remix';
 import { useGuest } from '../lib/useGuest';
 import { useWide } from '../lib/useWide';
 
@@ -34,7 +35,7 @@ export default function Studio() {
 }
 
 function Welcome() {
-  const guest = useGuest();
+  const guest = useGuest(), from = useSearchParams()[0].get('from');
   const [busy, setBusy] = useState(false);
   return (
     <main className="welcome-page">
@@ -49,7 +50,7 @@ function Welcome() {
         <section className="panel">
           <h2>Sign in with GitHub</h2>
           <p className="soft small">Keep your effects on any device, with your GitHub name next to the ones that are published.</p>
-          <a className="button" href={signInHref('/studio')}>Sign in with GitHub</a>
+          <a className="button" href={signInHref('/studio')} onClick={() => { if (from) rememberRemix(from); }}>Sign in with GitHub</a>
         </section>
       </div>
     </main>
@@ -81,7 +82,8 @@ function Loader({ me }: { me: Me }) {
  * text and the focus where they are while someone types, the way an editor should.
  */
 function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me; library: Library; first: Draft[]; pictures?: { id: string; entry: { thumb: string } }[]; reloadDrafts: () => Promise<Draft[]> }) {
-  const ask = useAsk();
+  const ask = useAsk(), client = useQueryClient();
+  const [params, setParams] = useSearchParams();
   const [, render] = useReducer((n: number) => n + 1, 0);
   const original = (e: BuiltIn): Draft => ({ ...draftFrom(e, e.manifest.id, e.manifest.title), untouched: true });
   const mine = useRef<Draft[] | null>(null);
@@ -213,16 +215,17 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
     return true;
   }
 
-  async function create(start = '') {
+  /** Asks for a name and opens a new effect: from scratch, from [start], one of the app's effects, or as a remix of [copy]. */
+  async function create(start = '', copy?: BuiltIn) {
     const name = { current: '' }, from = { current: start };
-    const yes = await ask('New effect', <>
+    const yes = await ask(copy ? `Remix ${copy.manifest.title}` : 'New effect', <>
       <label className="field">Name<input maxLength={40} placeholder="Northern lights" autoFocus onChange={e => { name.current = e.target.value; }} /></label>
-      <label className="field">Start from<select defaultValue={start} onChange={e => { from.current = e.target.value; }}>
+      {!copy && <label className="field">Start from<select defaultValue={start} onChange={e => { from.current = e.target.value; }}>
         <option value="">A simple glow</option>{library.builtIn.map(e => <option key={e.manifest.id} value={e.manifest.id}>{e.manifest.title}</option>)}
-      </select></label>
+      </select></label>}
     </>, ['yes', 'Build', true]);
     if (!yes) return;
-    const base = library.builtIn.find(e => e.manifest.id === from.current), title = name.current.trim(), id = idFromTitle(title);
+    const base = copy ?? library.builtIn.find(e => e.manifest.id === from.current), title = name.current.trim(), id = idFromTitle(title);
     const no = !id ? 'The name needs at least one letter.' : mine.current!.some(d => d.id === id) ? 'You already have an effect with that name.'
       : !me.admin && library.builtIn.some(e => e.manifest.id === id) ? 'That name is used by an effect in the app. Please pick another.' : '';
     if (no) { await ask(no); return; }
@@ -242,6 +245,27 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     if (!(await pick(d))) mine.current = mine.current!.filter(x => x !== d); else edit();
     render();
   }
+
+  /** Opens a copy of one of the app's effects, or of the person's own published one. */
+  async function remix(id: string) {
+    let copy = library.builtIn.find(e => e.manifest.id === id);
+    if (!copy) {
+      try {
+        if (!(await client.fetchQuery(mineQuery(me.githubId))).includes(id)) { await ask('This effect cannot be remixed', <p>You can remix the app’s own effects and your own.</p>); return; }
+        const own = await api<BuiltIn>('GET', `/api/effects/${id}/source`), moved = migrateEffect(own.manifest, own.glsl);
+        copy = { manifest: moved.manifest, glsl: moved.glsl };
+      } catch (e) { await ask('This effect could not be opened', <p>{(e as Error).message}</p>); return; }
+    }
+    await create('', copy);
+  }
+  const asked = useRef(false);
+  useEffect(() => {
+    const waiting = takeRemix(), id = params.get('from') ?? waiting;
+    if (!id || asked.current) return;
+    asked.current = true;
+    setParams(p => { const n = new URLSearchParams(p); n.delete('from'); return n; }, { replace: true });
+    remix(id);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const changed = () => render();
   const s = cur?.submission, waits = s?.status === 'submitted', state = cur ? about(cur) : '';

@@ -49,7 +49,7 @@ button.icon-button { flex: none; width: var(--control); height: var(--control); 
 @media (max-width: 899px) {
   #top { position: static; min-height: 64px; }
   /* A sheet from the bottom, within reach of the thumb. */
-  dialog.menu-panel, dialog.sheet { box-sizing: border-box; width: 100%; max-width: 560px; margin: auto auto 0; padding: 28px 24px max(28px, env(safe-area-inset-bottom)); border-radius: 28px 28px 0 0; }
+  dialog.menu-panel, dialog.small-dialog.sheet { box-sizing: border-box; width: 100%; max-width: 560px; margin: auto auto 0; padding: 28px 24px max(28px, env(safe-area-inset-bottom)); border-radius: 28px 28px 0 0; }
   body { padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
   #tabs { position: fixed; inset: auto 0 0; z-index: 10; display: flex; justify-content: space-around; padding: 8px 24px calc(12px + env(safe-area-inset-bottom)); background: var(--room); border-top: 1px solid var(--line); }
   #tabs a { display: grid; justify-items: center; align-content: center; gap: 2px; min-width: 72px; min-height: 48px; font-size: 12px; line-height: 1.3; text-decoration: none; color: var(--soft); }
@@ -175,7 +175,7 @@ body:has(dialog.stage[open]) { overflow: hidden; }
 .full .info { position: absolute; inset: auto 0 0; gap: 16px; padding: 96px 0 max(16px, env(safe-area-inset-bottom)); margin: 0; pointer-events: none; background: linear-gradient(transparent, var(--room) 62%); }
 .full .info > :not(.strip) { padding: 0 20px; } .full .info :is(button, a, ul) { pointer-events: auto; }
 .full h2 { font-size: 26px; }
-.full .row { flex-wrap: nowrap; } .full .row > .big { flex: 1; }
+.stage.full .info .actions { gap: 8px; } .stage.full .actions > .big { flex: 1; padding: 4px 12px; }
 .stage .close { position: absolute; z-index: 1; top: max(14px, env(safe-area-inset-top)); left: 14px; }
 .strip { position: relative; list-style: none; display: flex; gap: 10px; margin: 0; padding: 5px 20px; overflow-x: auto; scrollbar-width: none; }
 .strip button { display: block; padding: 0; background: none; border-radius: 12px; }
@@ -316,6 +316,8 @@ button.glass, button.glass:hover:not(:disabled) { background: var(--glass); }
 .search-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; } .search-bar .search { flex: 1; }
 @media (max-width: 899px) { main.discover { padding-top: 0; } .search-bar { min-height: 64px; margin: 0; } .sorted { margin-bottom: 12px; } }
 .stage .info .row { gap: 12px; }
+/* One line in the preview's column: the words sit close, with room to press around each. */
+.stage .info .actions { flex-wrap: nowrap; gap: 4px; } .stage .actions > * { flex: none; white-space: nowrap; } .stage .actions .big { padding: 4px 20px; } .stage .actions .quiet { padding: 4px 12px; }
 
 /* Create, before signing in. */
 .welcome-page { max-width: 880px; }

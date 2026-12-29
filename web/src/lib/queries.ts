@@ -16,6 +16,13 @@ export const queryClient = new QueryClient({
 export const meQuery = queryOptions({ queryKey: ['me'], queryFn: () => api<Me | null>('GET', '/api/me'), staleTime: 60_000 });
 export const useMe = () => useQuery(meQuery);
 
+/** The ids of your own published effects. Asked for apart from the public list, which is the same for everyone. */
+export const mineQuery = (githubId: string) => queryOptions({ queryKey: ['mine', githubId], queryFn: () => api<string[]>('GET', '/api/mine') });
+export function useMine(): string[] {
+  const me = useMe().data;
+  return useQuery({ ...mineQuery(me?.githubId ?? ''), enabled: !!me && !me.blocked }).data ?? [];
+}
+
 /** The shared shader code and the app's own effects. It only changes with a deploy. */
 export const libraryQuery = queryOptions({ queryKey: ['library'], queryFn: () => api<Library>('GET', '/library.json'), staleTime: Infinity, gcTime: Infinity });
 export const useLibrary = () => useQuery(libraryQuery);

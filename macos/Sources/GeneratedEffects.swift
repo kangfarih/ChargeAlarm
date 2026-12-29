@@ -761,7 +761,7 @@ enum GeneratedShaders {
     #undef DETAIL
     #define DETAIL 2
 
-    // ---- Sorcerer magic: a burning mandala, drawn by two white-hot points that throw sparks like a welder. ----
+    // ---- Sorcerer magic: a burning mandala, throwing welding sparks from all along its outer line. ----
     // Everything adds up to one number, the heat. The last step turns heat into red, orange, yellow and white.
 
     // The heat of a line at distance d: a hot thread w wide, and a soft glow around it.
@@ -789,25 +789,25 @@ enum GeneratedShaders {
         return sqrt(best);
     }
 
-    // The whole figure, about 0.47 in radius.
-    float sorcerermagic_figure(float2 c, float t) {
+    // The whole figure, about 0.47 in radius. calm is the same place with less shiver, so the small wheels stay round.
+    float sorcerermagic_figure(float2 c, float2 calm, float t) {
         float r = length(c), ang = atan2(c.y, c.x);
         // Two big squares, and the ring the hot points run on.
         float m = 1.1 * sorcerermagic_line(sorcerermagic_square(c, 0.475, t * 0.1), 0.0032);
         m += 0.75 * sorcerermagic_line(sorcerermagic_square(c, 0.455, 0.785 - t * 0.13), 0.0026);
         m += 0.7 * sorcerermagic_line(r - 0.425, 0.0028);
-        // Seven small wheels on a ring, each with a net of its own, tipping over as they go round.
+        // Seven small wheels on a ring, each with a net of its own.
         m += 0.8 * sorcerermagic_line(r - 0.315, 0.0028);
-        float slice = 6.2831853 / 7.0, along = (ang - t * 0.16) / slice, id = floor(along);
+        float slice = 6.2831853 / 7.0, along = (atan2(calm.y, calm.x) - t * 0.16) / slice, id = floor(along);
         float mid = (fract(along) - 0.5) * slice;
-        float2 q = float2(r * cos(mid) - 0.315, r * sin(mid));
+        float2 q = length(calm) * float2(cos(mid), sin(mid)) - float2(0.315, 0.0);
         q = sorcerermagic_turn(q, 0.9 * id + t * 0.3);
-        q.x /= 0.82 + 0.18 * cos(t * 0.9 + id * 2.1);
         float rq = length(q);
         if (rq < 0.13) {
-            float wheel = 1.1 * sorcerermagic_line(rq - 0.078, 0.0024) + 0.8 * sorcerermagic_line(rq - 0.038, 0.002);
-            wheel += 0.65 * sorcerermagic_line(sorcerermagic_star(q, 9.0, 3.0, 0.078, t * 0.5), 0.0014);
-            wheel += 0.65 * sorcerermagic_line(sorcerermagic_star(q, 5.0, 2.0, 0.038, -t * 0.8), 0.0014);
+            float wheel = 1.3 * sorcerermagic_line(rq - 0.08, 0.0025) + 0.7 * sorcerermagic_line(rq - 0.068, 0.0014)
+                        + 1.2 * sorcerermagic_line(rq - 0.036, 0.0024) + 0.5 * exp(-sq(rq / 0.03));
+            wheel += 0.65 * sorcerermagic_line(sorcerermagic_star(q, 9.0, 3.0, 0.068, t * 0.5), 0.0014);
+            wheel += 0.65 * sorcerermagic_line(sorcerermagic_star(q, 5.0, 2.0, 0.036, -t * 0.8), 0.0014);
             m += wheel * smoothstep(0.13, 0.09, rq);
         }
         // The heart: rings, a nine-pointed star, and a band of signs.
@@ -828,21 +828,24 @@ enum GeneratedShaders {
     // Where the first hot point is at time t. The second one is always across from it.
     float sorcerermagic_where(float t) { return -1.57 + 2.3 * t; }
 
-    // The jet of sparks at a hot point: streaks in slices around it, most of them near the direction way.
-    // q is the place seen from the hot point.
-    float sorcerermagic_jet(float2 q, float2 way, float t, float many, float seed, float amount) {
-        float far = length(q);
-        q.y -= 0.55 * far * far;   // they fall as they fly
-        float ang = atan2(dot(q, float2(-way.y, way.x)), dot(q, way)), x = ang / 6.2831853 * many, id = floor(x);
+    // Sparks thrown off the whole outer line, in slices around the middle, the same number everywhere.
+    // bend is how much they swirl along with the turning ring.
+    float sorcerermagic_shed(float2 c, float t, float many, float seed, float amount, float bend) {
+        float far = max(length(c) - 0.375, 0.0);
+        c.y -= 0.5 * far * far;   // they fall as they fly
+        float r = length(c);
+        far = r - 0.375;
+        if (far < 0.0) return 0.0;
+        float x = (atan2(c.y, c.x) - bend * far / (0.5 + far)) / 6.2831853 * many, id = glmod(floor(x), many);
         float2 h = hash2(float2(id, seed));
         // They start fast and slow down, so steps get shorter further out. e is 1 at the head and falls towards the tail.
-        float ph = (far + 1.1 * far * far) * (2.4 + 1.6 * h.x) - t * (4.2 + 3.0 * h.y) + h.x * 23.0, e = fract(ph);
+        float ph = (far + 0.9 * far * far) * (2.2 + 1.8 * h.x) - t * (1.5 + 1.7 * h.y) + h.x * 23.0, e = fract(ph);
         float2 k = hash2(float2(id + 0.5, glmod(floor(ph), 83.0) + seed));
-        float fan = id / many * 6.2831853;
-        float on = step(1.0 - amount * (0.7 * exp(-sq(fan / 0.38)) + 0.035), k.x);
-        float d = (fract(x) - 0.3 - 0.4 * k.y) * 6.2831853 * far / many, size = 0.0013 + 0.0016 * h.y * k.y;
-        float body = sq(smoothstep(0.75 - 0.5 * k.y, 1.0, e)) * smoothstep(1.0, 0.98, e);
-        return on * body * exp(-far * (3.0 + 5.0 * h.x)) * (7.0 * exp(-sq(d / size)) + 0.5 * exp(-abs(d) / 0.007)) * smoothstep(0.0, 0.02, far);
+        float d = (fract(x) - 0.25 - 0.5 * k.y) * 6.2831853 * r / many, lot = hash(float2(id + seed, glmod(floor(ph), 71.0)));
+        float size = 0.001 + 0.002 * lot * lot * lot;   // many small specks, a few big ones
+        float body = sq(smoothstep(0.92 - 0.55 * lot * lot, 1.0, e)) * smoothstep(1.0, 0.985, e);
+        return step(1.0 - 0.5 * amount, k.x) * (0.25 + 1.1 * lot * lot) * body * exp(-far * (1.6 + 5.0 * h.y)) * smoothstep(0.0, 0.015, far)
+            * (7.0 * exp(-sq(d / size)) + 0.45 * exp(-abs(d) / 0.007));
     }
 
     // Sparks falling far behind and close by, in columns.
@@ -861,41 +864,42 @@ enum GeneratedShaders {
         float2 uv = float2(mainImageCoord.x, float3(u.size, 1.0).y - mainImageCoord.y) / float3(u.size, 1.0).xy;   // 0,0 is the top left
         float t = (u.time * p_sorcerermagic_speed), fit = min(float3(u.size, 1.0).x, float3(u.size, 1.0).y);
         float2 c = (uv - 0.5) * float3(u.size, 1.0).xy / fit;
+        float size0 = 0.88;   // a little room at the sides for the sparks
         float r = length(c), grow = smoothstep(0.0, 1.5, t);
 
         // The lines burn: they shiver, and flare up and die down along their length.
         float2 shiver = float2(vnoise(c * 26.0 + float2(0.0, t * 3.0)), vnoise(c * 26.0 + float2(41.0, t * 3.4))) - 0.5;
         shiver = 0.6 * shiver + 0.7 * (float2(vnoise(c * 80.0 + float2(7.0, t * 7.0)), vnoise(c * 80.0 + float2(90.0, t * 8.0))) - 0.5);
-        float2 b = c + shiver * 0.009 * p_sorcerermagic_burn;
+        float2 b = c / size0 + shiver * 0.008 * p_sorcerermagic_burn, calm = c / size0 + shiver * 0.0022 * p_sorcerermagic_burn;
         float flare = 0.45 + 1.3 * sq(vnoise(c * 9.0 + float2(-t * 1.3, t * 1.9)));
         flare = mix(1.0, flare, sat(p_sorcerermagic_burn));
 
-        // The two hot points draw the figure on the way round, and leave the lines behind them glowing brighter.
+        // Two hot points draw the figure on the way round. Then they fade, and the whole of it burns alike.
         float head = sorcerermagic_where(t);
         float behind = fract((head - atan2(c.y, c.x)) / 3.1415927) * 3.1415927;
         float drawn = smoothstep(0.0, 0.06, 2.3 * t - behind);
-        float fresh = exp(-behind * 1.5);
-        float heat = sorcerermagic_figure(b, t * p_sorcerermagic_turn) * drawn * flare * (0.9 + 1.7 * fresh);
+        float done = smoothstep(1.4, 2.6, t), fresh = mix(exp(-behind * 1.5), 0.36, done);
+        float heat = sorcerermagic_figure(b, calm, t * p_sorcerermagic_turn) * drawn * flare * (0.9 + 1.7 * fresh);
 
         // Flames licking up off the ring.
-        if (p_sorcerermagic_burn > 0.0 && abs(r - 0.46) < 0.14) {
+        if (p_sorcerermagic_burn > 0.0 && abs(r - 0.42) < 0.14) {
             float lick = fbm(c * float2(12.0, 9.0) + float2(0.4 * sin(t * 0.7), t * 2.2));
-            heat += p_sorcerermagic_burn * 0.6 * drawn * (0.4 + fresh) * (exp(-abs(r - 0.44) / 0.035) - 0.02) * sq(smoothstep(0.42, 0.85, lick));
+            heat += p_sorcerermagic_burn * 0.6 * drawn * (0.4 + fresh) * (exp(-abs(r - 0.39) / 0.035) - 0.02) * sq(smoothstep(0.42, 0.85, lick));
         }
-        float2 hot = 0.425 * float2(cos(head), sin(head));
+        float2 hot = 0.425 * size0 * float2(cos(head), sin(head));
         float dh = min(length(c - hot), length(c + hot));
-        heat += grow * (6.0 * exp(-sq(dh / 0.011)) + 1.3 * exp(-dh / 0.028) + 0.22 * exp(-dh / 0.11));
+        heat += grow * (1.0 - done) * (6.0 * exp(-sq(dh / 0.011)) + 1.3 * exp(-dh / 0.028) + 0.22 * exp(-dh / 0.11));
 
-        // Welding sparks. First the dense jet at each hot point, seen from the point, which moves along the ring.
+        // Welding sparks, off every part of the outer line that is drawn.
         float sparks = 0.0;
-        float2 out0 = float2(cos(head), sin(head)), way = normalize(out0 * 0.62 + float2(out0.y, -out0.x));
         if (p_sorcerermagic_sparks > 0.0) {
-            sparks += sorcerermagic_jet(c - hot, way, t, 120.0, 1.0, p_sorcerermagic_sparks) + sorcerermagic_jet(c + hot, -way, t, 120.0, 2.0, p_sorcerermagic_sparks);
-            sparks += sorcerermagic_jet(c - hot, way, t * 1.2, 77.0, 3.0, p_sorcerermagic_sparks) + sorcerermagic_jet(c + hot, -way, t * 1.2, 77.0, 4.0, p_sorcerermagic_sparks);
-            if (DETAIL > 0) sparks += sorcerermagic_jet(c - hot, way, t * 0.8, 170.0, 5.0, p_sorcerermagic_sparks) + sorcerermagic_jet(c + hot, -way, t * 0.8, 170.0, 6.0, p_sorcerermagic_sparks);
+            sparks += sorcerermagic_shed(c, t, 150.0, 1.0, p_sorcerermagic_sparks, 0.5) + sorcerermagic_shed(c, t * 1.25, 97.0, 2.0, p_sorcerermagic_sparks, 0.9);
+            if (DETAIL > 0) sparks += sorcerermagic_shed(c, t * 0.8, 211.0, 3.0, p_sorcerermagic_sparks, 0.3);
+            if (DETAIL > 1) sparks += sorcerermagic_shed(c, t * 1.6, 61.0, 4.0, p_sorcerermagic_sparks, 1.3);
+            sparks *= drawn;
         }
         // Then the ones that fly far. Each slows down in the air, falls, and cools from white to red.
-        // One round draws two, one for each hot point.
+        // One round draws two, on opposite sides.
         for (int i = 0; i < 13; i++) {
             if (DETAIL < 2 && i >= 9) break;
             if (DETAIL < 1 && i >= 5) break;
@@ -903,8 +907,8 @@ enum GeneratedShaders {
             float h = fract(fi * 0.618034 + 0.31), last = 0.6 + 1.1 * h;
             float turn = t / last + fract(fi * 0.754878), age = fract(turn) * last;
             float4 k = fract(float4(0.7549, 0.5698, 0.8192, 0.6711) * (fi + 1.0) + float4(0.6180, 0.4142, 0.7321, 0.2361) * glmod(floor(turn), 89.0));
-            if (t < age || h > p_sorcerermagic_sparks * 0.72 + 0.02) continue;
-            float a = sorcerermagic_where(t - age), left = 1.0 - age / last;
+            if (t < age || h >= p_sorcerermagic_sparks * 0.74) continue;
+            float a = 6.2831853 * fract(k.w * 7.0 + fi * 0.618034), left = 1.0 - age / last;
             float2 out1 = float2(cos(a), sin(a)), back = float2(out1.y, -out1.x);
             // Backwards along the ring and out, in a narrow fan with a few strays.
             float wide = k.w < 0.75 ? 0.6 : 2.4, slow = 1.0 / (1.0 + 1.3 * age);
@@ -914,10 +918,10 @@ enum GeneratedShaders {
             float2 v2 = -(out1 * 0.72 + back * 0.68 + (k.z - 0.5) * wide * (out1 - back)) * push;
             float hold = 0.035 + 0.05 * k.z, glint = left * (0.55 + 0.45 * abs(2.0 * fract(t * (5.0 + 8.0 * k.x) + h) - 1.0));
             // A streak along the way it flies: bright at the head, thin at the tail.
-            float2 to = c - 0.425 * out1 - v1 * age * slow - fall, tail = (v1 * slow * slow + dip) * hold;
+            float2 to = c - 0.375 * out1 - v1 * age * slow - fall, tail = (v1 * slow * slow + dip) * hold;
             float f = sat(-dot(to, tail) / (dot(tail, tail) + 1e-6)); float2 gap = to + tail * f; float d = dot(gap, gap);
             sparks += glint * ((1.0 - 0.85 * f) * 5.0 * sq(size / (size + 0.45 * d)) + 0.25 * (1.0 - f) * sq(0.00016 / (0.00016 + d)));
-            to = c + 0.425 * out1 - v2 * age * slow - fall; tail = (v2 * slow * slow + dip) * hold;
+            to = c + 0.375 * out1 - v2 * age * slow - fall; tail = (v2 * slow * slow + dip) * hold;
             f = sat(-dot(to, tail) / (dot(tail, tail) + 1e-6)); gap = to + tail * f; d = dot(gap, gap);
             sparks += glint * ((1.0 - 0.85 * f) * 5.0 * sq(size / (size + 0.45 * d)) + 0.25 * (1.0 - f) * sq(0.00016 / (0.00016 + d)));
         }
@@ -934,7 +938,7 @@ enum GeneratedShaders {
         blur *= 0.14 * grow * p_sorcerermagic_sparks * smoothstep(0.25, 0.7, r);
 
         // Warm light in the air around it all.
-        float air = grow * p_sorcerermagic_glow * (0.13 * exp(-sq(r / 0.42)) + 0.05 * exp(-r * 1.6)) * (0.8 + 0.35 * vnoise(c * 3.0 + float2(0.0, t * 0.4)));
+        float air = grow * p_sorcerermagic_glow * (0.17 * exp(-sq(r / 0.4)) + 0.06 * exp(-r * 1.6)) * (0.8 + 0.35 * vnoise(c * 3.0 + float2(0.0, t * 0.4)));
         heat = heat * (0.85 + 0.35 * u.strength) + sparks + blur + air;
         float3 fire = 1.0 - exp(-heat * float3(3.1, 0.86, 0.2) * mix(1.0, p_sorcerermagic_glow, 0.5));
 

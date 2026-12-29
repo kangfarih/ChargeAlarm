@@ -200,3 +200,14 @@ web/node_modules/.bin/tsc -p web && node web/build.mjs
   - When the owner next publishes something: other effects' pictures still answer `HIT`.
 
   Tell the owner the numbers, also if the target is missed. Not tested by then: a real phone.
+
+## Changed while building
+
+- **Task 6 was left out.** On the packed site, with the processor slowed 6 times and 30 drafts, the ten pictures in view
+  were drawn 1.6 s after the list on a first visit and 0.43 s after it on a reload: the browser already keeps the compiled
+  effects. Remembering the pictures could save at most that 0.43 s, which is not worth a store that has to be cleared.
+- The account button is not on screen while an effect is edited, so an account cannot be deleted with unsaved text open.
+  Leaving the editor saves first, as before.
+- Detail levels with long names did not fit the preview settings at 320 px. Three or more choices now take a second line.
+- On the local packed site at 10 Mbit/s with 40 ms delay, the first row of pictures was complete after 1.4 s at 1280 px
+  and 0.9 s at 375 px, with one request for the list. The live site is still to be measured (Task 7, Step 5).

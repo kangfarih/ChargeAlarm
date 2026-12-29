@@ -2,6 +2,7 @@
   "id": "sorcerermagic",
   "title": "Sorcerer magic",
   "category": "Magic",
+  "version": 2,
   "androidName": "SORCERER_MAGIC",
   "swiftCase": "sorcererMagic",
   "textures": [],

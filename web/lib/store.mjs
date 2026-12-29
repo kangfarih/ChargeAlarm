@@ -290,7 +290,7 @@ async function saveList(client, seq, retired) {
   const withCats = e => { const all = cats.of(e.id, e.category); return { ...e, category: all[0], categories: all }; };
   const entries = rows.flatMap(r => (r.entry2 ? [r.entry, r.entry2] : [r.entry])).map(withCats);
   const builtInCategories = Object.fromEntries((await builtIns()).map(b => [b.manifest.id, cats.of(b.manifest.id, b.manifest.category)]));
-  const { text, signature } = signList({ seq, entries, retired, categories: cats.order, builtInCategories }, process.env.EFFECTS_SIGNING_KEY);
+  const { text, signature } = signList({ seq, entries, retired, categories: cats.order, builtInCategories, defaults: await defaults(client) }, process.env.EFFECTS_SIGNING_KEY);
   await client.query('update list set seq = $1, text = $2, signature = $3, retired = $4', [seq, text, signature, JSON.stringify(retired)]);
 }
 
@@ -358,6 +358,8 @@ export const unpublish = id => tx(async client => {
   const list = await lockList(client);
   const { rows } = await client.query('update versions set listed = false where id = $1 and listed returning version', [id]);
   if (!rows.length) throw new Refused(404, 'That effect is not published.');
+  // The app's own effects stay a default: phones have them anyway.
+  await client.query('delete from defaults where id = $1 and not exists (select 1 from builtins b where b.id = $1)', [id]);
   await saveList(client, list.seq + 1, { ...list.retired, [id]: rows[0].version });
   await client.query('update reports set open = false where id = $1', [id]);
 });
@@ -565,6 +567,33 @@ export const setEffectCategories = (id, names) => tx(async client => {
   await lockList(client);
   await client.query('delete from effect_categories where id = $1', [id]);
   for (const n of known) await client.query('insert into effect_categories (id, category) values ($1, $2) on conflict do nothing', [id, n]);
+  await resign(client);
+});
+
+// ---------------------------------------------------------------- default effects
+
+/** New alerts start with these, so every phone has to have them. */
+const ALWAYS = ['water', 'danger'], MOST_DEFAULTS = 30;
+
+/** The effects every phone gets by itself, in the app's order. One that is no longer to be had is left out. */
+export async function defaults(client) {
+  const text = `select id from defaults d where exists (select 1 from versions v where v.id = d.id and v.listed)
+    or exists (select 1 from builtins b where b.id = d.id) order by position, id`;
+  return (client ? (await client.query(text)).rows : await query(text)).map(r => r.id);
+}
+export const adminDefaults = async () => ({ ids: await defaults(), always: ALWAYS, most: MOST_DEFAULTS });
+
+/** [from] is the list the admin's page started with, so a change made in another window is not lost. */
+export const setDefaults = (ids, from) => tx(async client => {
+  if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string') || new Set(ids).size !== ids.length) throw new Refused(400, 'That is not a list of effects.');
+  if (ids.length > MOST_DEFAULTS) throw new Refused(409, `At most ${MOST_DEFAULTS} effects can be defaults.`);
+  if (ALWAYS.some(id => !ids.includes(id))) throw new Refused(409, 'Water filling and Danger siren stay defaults: new alerts start with them.');
+  await lockList(client);
+  if (JSON.stringify(await defaults(client)) !== JSON.stringify(from)) throw new Refused(409, 'The list changed meanwhile. Refresh and try again.');
+  const { rows: known } = await client.query('select id from versions where listed and id = any($1) union select id from builtins where id = any($1)', [ids]);
+  if (known.length !== ids.length) throw new Refused(409, 'One of those effects is no longer published. Refresh and try again.');
+  await client.query('delete from defaults');
+  await client.query('insert into defaults (id, position) select id, n from unnest($1::text[]) with ordinality as t(id, n)', [ids]);
   await resign(client);
 });
 

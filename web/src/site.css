@@ -416,7 +416,7 @@ main.start h2 { font-size: 22px; text-align: center; }
 /* ---------------------------------------------------------------- Admin */
 
 .admin-tabs { display: flex; gap: 22px; } .admin-tabs a { display: inline-flex; align-items: center; min-height: var(--control); color: var(--soft); text-decoration: none; }
-.admin-tabs a:hover { color: var(--ink); } .admin-tabs a[aria-current] { color: var(--ink); font-weight: 600; } .admin-tabs.sub { gap: 18px; font-size: 14px; }
+.admin-tabs a:hover { color: var(--ink); } .admin-tabs a[aria-current] { color: var(--ink); font-weight: 600; } .admin-tabs.sub { gap: 0 12px; flex-wrap: wrap; font-size: 14px; }
 .queue { min-width: 0; } .queue .tools { margin: 8px 0; } .queue .tools .search { flex-basis: 100%; } .queue .state { padding: 16px 0; }
 .nothing { margin: 16px 0; }
 .said { margin: 0 0 12px; } .said:empty { display: none; }
@@ -444,15 +444,15 @@ main.start h2 { font-size: 22px; text-align: center; }
 .not-in .card :is(img, .blank) { opacity: .6; }
 .people { max-width: 560px; } .people li { gap: 16px; padding: 12px 0; } .people li > span { min-width: 0; overflow-wrap: anywhere; }
 @media (min-width: 900px) {
-  main.admin { grid-template-columns: 250px clamp(200px, 23vw, 300px) minmax(0, 1fr); gap: clamp(28px, 3.6vw, 56px); padding-top: 14px; padding-bottom: 0; }
-  main.admin.two { grid-template-columns: 250px minmax(0, 1fr); }
+  main.admin { grid-template-columns: 300px clamp(200px, 23vw, 300px) minmax(0, 1fr); gap: clamp(28px, 3.6vw, 56px); padding-top: 14px; padding-bottom: 0; }
+  main.admin.two { grid-template-columns: 300px minmax(0, 1fr); }
   main.admin > .queue { position: sticky; top: 74px; max-height: calc(100vh - 82px); overflow-y: auto; scrollbar-width: thin; padding: 0 10px 16px; margin-left: -10px; }
   main.frame.admin > .stage > .screen:not(.big) { width: min(100%, calc((100dvh - 120px) * .4615)); height: auto; min-height: 0; }
   /* Without a preview, what is open takes its place too. */
   main.admin > .queue + .side { grid-column: 2 / -1; } main.admin > .side { padding-top: 6px; padding-bottom: 24px; }
   .admin .decide { max-width: 560px; }
 }
-@media (min-width: 900px) and (max-width: 1099px) { main.admin { grid-template-columns: 200px 200px minmax(0, 1fr); gap: 28px; } main.admin.two { grid-template-columns: 200px minmax(0, 1fr); } .admin-tabs { gap: 14px; } .admin-tabs.sub { gap: 10px; } }
+@media (min-width: 900px) and (max-width: 1099px) { main.admin { grid-template-columns: 200px 200px minmax(0, 1fr); gap: 28px; } main.admin.two { grid-template-columns: 200px minmax(0, 1fr); } .admin-tabs { gap: 14px; } .admin-tabs.sub { gap: 0 10px; } }
 @media (max-width: 899px) {
   main.admin { padding-top: 0; }
   main.admin.building { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }

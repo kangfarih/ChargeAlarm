@@ -127,3 +127,8 @@ insert into effect_categories (id, category)
   select b.id, coalesce(c.name, 'Other') from builtins b left join categories c on c.name = b.manifest->>'category'
   where not exists (select 1 from effect_categories e where e.id = b.id)
   on conflict do nothing;
+-- The effects every phone gets by itself, in the order the app lists them. web/import.mjs starts it with the built-in ones.
+create table if not exists defaults (
+  id       text primary key,
+  position int not null
+);

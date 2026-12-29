@@ -37,6 +37,8 @@ try {
         [manifest.id, order.indexOf(manifest.id), JSON.stringify(manifest), glsl, fs.existsSync(picture) ? fs.readFileSync(picture) : null]);
       added += rowCount;
     }
+    // The first time only, so an effect the admin took off the list does not come back.
+    await client.query('insert into defaults (id, position) select id, position from builtins where not exists (select 1 from defaults)');
     const builtIns = (added ? ` Moved ${added} built-in effects in.` : '') + moved;
     if ((await client.query('select 1 from list')).rows.length) return `Tables are ready.${builtIns} A list is already there, so nothing else was moved.`;
     // The signature covers the exact bytes, so the list goes in as it is.

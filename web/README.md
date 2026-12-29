@@ -100,6 +100,13 @@ for review, and all guests together 30 waiting. When a guest signs in with GitHu
 to the GitHub account, unless the guest was blocked. Everything else, terms and review included, is the same as for
 GitHub accounts.
 
+## Default effects
+
+The table `defaults` holds the effects every phone gets by itself, in order; the page is Admin > Library > Defaults. The
+signed list names them in `defaults`, which older apps ignore. `web/import.mjs` fills the table once with the built-in
+effects, and the live list has no `defaults` until the next change that signs it: publishing, sorting, or a change on
+that page. Without them the app downloads nothing by itself.
+
 ## Searching
 
 `GET /api/effects?q=&category=&sort=popular|newest|name&limit=24&offset=0` lists the app's own effects and the published

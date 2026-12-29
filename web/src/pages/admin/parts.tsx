@@ -17,7 +17,7 @@ export function Message() {
 }
 
 const GROUPS = [['/admin', 'Review'], ['/admin/library', 'Library'], ['/admin/people', 'People']] as const;
-const LIBRARY = [['/admin/library/published', 'Published'], ['/admin/library/drafts', 'Drafts'], ['/admin/library/categories', 'Categories']] as const;
+const LIBRARY = [['/admin/library/published', 'Published'], ['/admin/library/drafts', 'Drafts'], ['/admin/library/categories', 'Categories'], ['/admin/library/defaults', 'Defaults']] as const;
 
 function Tabs() {
   const { pathname } = useLocation(), within = (to: string) => pathname === to || pathname.startsWith(to + '/');

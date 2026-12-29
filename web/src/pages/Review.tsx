@@ -7,6 +7,7 @@ import { NameField, standard, useWorkbench, type WorkDraft } from '../components
 import { api, type Library, type Manifest } from '../lib/api';
 import { animate, type Loop } from '../lib/animate';
 import { light } from '../lib/glow';
+import { mayLeave, useLeaveGuard } from '../lib/leave';
 import { createPlayer, type Player } from '../lib/player.js';
 import { pictureOf } from '../lib/thumbs';
 import { migrateEffect, readControls } from '../../shared/params.mjs';
@@ -83,9 +84,7 @@ function Queue({ myId }: { myId: string }) {
     return true;
   };
   useEffect(() => { light(null); }, [tab]);
-  const failed = all.find(q => q.isError);
-  if (all.some(q => q.isPending)) return <main><Loading>Loading the review queue…</Loading></main>;
-  if (failed) return <main><Failed error={failed.error} retry={refresh}>The review queue could not be loaded.</Failed></main>;
+  // The editor and the review page come before the loading and failed screens: a refresh that fails must not close them.
   if (editing && 'draft' in editing) {
     const d = editing.draft;
     return <AdminEditor title={d.manifest.title} lead={<>by {d.username || `account ${d.github_id}`}{d.guest && <span className="tag">Guest</span>} · saved draft</>}
@@ -111,7 +110,10 @@ function Queue({ myId }: { myId: string }) {
         return 'Saved. It is still waiting for review, now with your code, and their draft has it too. Go back to play it and approve it.';
       }} />;
   }
-  if (open) return <Check s={open} picture={thumbOf(live.data!, open.id)} onClose={() => setOpen(null)} block={block} onEdit={() => { setOpen(null); setEditing({ sub: open }); }} done={async (text, bad) => { setOpen(null); say(text, bad); await refresh(); }} />;
+  if (open) return <Check s={open} picture={thumbOf(live.data ?? [], open.id)} onClose={() => setOpen(null)} block={block} onEdit={() => { setOpen(null); setEditing({ sub: open }); }} done={async (text, bad) => { setOpen(null); say(text, bad); await refresh(); }} />;
+  const failed = all.find(q => q.isError);
+  if (all.some(q => q.isPending)) return <main><Loading>Loading the review queue…</Loading></main>;
+  if (failed) return <main><Failed error={failed.error} retry={refresh}>The review queue could not be loaded.</Failed></main>;
 
   const who = MAKERS.some(([m]) => m === f.maker) ? f.maker : '';
   const maker = (guest: boolean) => !who || (who === 'guest') === guest;
@@ -469,11 +471,7 @@ function AdminEditor({ title, lead, draft, history, back, onSave, onClose }: {
   const [, render] = useReducer((n: number) => n + 1, 0);
   const [note, setNote] = useState<[string, boolean]>(['', false]), [busy, setBusy] = useState(false);
   const dirty = () => text() !== saved.current;
-  useEffect(() => {
-    const warn = (e: BeforeUnloadEvent) => { if (dirty()) e.preventDefault(); };
-    addEventListener('beforeunload', warn);
-    return () => removeEventListener('beforeunload', warn);
-  });
+  useLeaveGuard(dirty, () => 'Your changes to the code are not saved yet.');
   useEffect(() => { scrollTo({ top: 0 }); }, []);
   if (library.isPending) return <main><Loading>Opening the editor…</Loading></main>;
   if (library.isError) return <main><Failed error={library.error} retry={() => library.refetch()}>The editor could not open.</Failed></main>;
@@ -484,7 +482,7 @@ function AdminEditor({ title, lead, draft, history, back, onSave, onClose }: {
       try { const sent = text(); setNote([await onSave(work), false]); saved.current = sent; } catch (e) { setNote([(e as Error).message, true]); }
       setBusy(false);
     }}
-    leave={async () => { if (!dirty() || await ask('Leave without saving?', <p>Your changes to the code are not saved yet.</p>, ['yes', 'Leave', true])) onClose(); }} />;
+    leave={async () => { if (await mayLeave(ask)) onClose(); }} />;
 }
 
 /** The editor itself, once the shared shader code is loaded. */

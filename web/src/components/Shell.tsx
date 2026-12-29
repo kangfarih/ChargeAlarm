@@ -4,6 +4,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate, useRouteError } from '
 import { api } from '../lib/api';
 import { looksStale, reloadForNewVersion } from '../lib/fresh';
 import { light } from '../lib/glow';
+import { dropLeaveGuard, mayLeave } from '../lib/leave';
 import { signInHref, useMe } from '../lib/queries';
 import { Loading } from './bits';
 import { useAsk } from './Dialog';
@@ -34,7 +35,13 @@ export function Shell() {
 function Header() {
   const me = useMe(), client = useQueryClient(), navigate = useNavigate(), { pathname } = useLocation(), ask = useAsk();
   const signOut = async () => {
-    if (me.data?.guest && !(await ask('Leave the guest account?', <p>A guest account lives only in this browser. Once you leave, you cannot come back to it, and its drafts are out of reach. Sign in with GitHub first to keep them.</p>, ['yes', 'Leave anyway', true]))) return; await api('POST', '/api/auth/signout').catch(() => {}); client.clear(); navigate('/'); };
+    if (!(await mayLeave(ask))) return;
+    if (me.data?.guest && !(await ask('Leave the guest account?', <p>A guest account lives only in this browser. Once you leave, you cannot come back to it, and its drafts are out of reach. Sign in with GitHub first to keep them.</p>, ['yes', 'Leave anyway', true]))) return;
+    dropLeaveGuard();
+    await api('POST', '/api/auth/signout').catch(() => {});
+    client.clear();
+    navigate('/');
+  };
   return (
     <header id="top">
       <Link className="brand" to="/"><img src="/icon.svg" alt="" width={36} height={36} /><span>Battery Alarm <span>Effects Studio</span></span></Link>

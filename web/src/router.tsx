@@ -1,5 +1,6 @@
 import { lazy } from 'react';
 import { createBrowserRouter } from 'react-router';
+import { DialogProvider } from './components/Dialog';
 import { Shell, RouteFailed } from './components/Shell';
 import { Discover } from './pages/Discover';
 
@@ -12,7 +13,8 @@ const Privacy = lazy(() => import('./pages/Legal').then(m => ({ default: m.Priva
 const NotFound = lazy(() => import('./pages/Legal').then(m => ({ default: m.NotFound })));
 
 export const router = createBrowserRouter([{
-  element: <Shell />,
+  // Dialogs are inside the router, so a dialog can hold a link.
+  element: <DialogProvider><Shell /></DialogProvider>,
   errorElement: <RouteFailed />,
   children: [
     { index: true, element: <Discover /> },

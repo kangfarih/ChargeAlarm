@@ -72,11 +72,16 @@ export function usePicture(ref: RefObject<HTMLElement | null>, img: string | und
   return img || drawn;
 }
 
+/** The soft colour of a card whose picture is not there yet. */
+export const tinted = (tint: number[] | undefined) => (tint ? { backgroundImage: `radial-gradient(circle at 50% 45%, ${glowColor(tint, .55)}, transparent 70%)` } : undefined);
+
 /** One effect in a grid: its picture, its name, and a line under it. Without a picture it shows its first letter. */
-export function Card({ img, draw, drawn: key, tint, title, aside, sub, badge, mark, current, pressed, busy, onClick, onHover }: {
+export function Card({ img, draw, drawn: key, tint, title, aside, sub, badge, mark, current, pressed, busy, eager, onClick, onHover }: {
   /** For a card that is switched on and off: whether it is on, and the sign on its picture. */
   pressed?: boolean; mark?: ReactNode;
   img?: string; tint?: number[]; title: string; aside?: ReactNode; sub?: ReactNode; badge?: { text: string; tone: string }; current?: boolean; onClick: () => void; onHover?: () => void;
+  /** In the first row: its picture is asked for before the others, seen or not. */
+  eager?: boolean;
   /** Saving: shows a spinner and takes no second press. */
   busy?: boolean;
   /** Draws a picture when the card has none, once the card comes into view. */
@@ -88,7 +93,7 @@ export function Card({ img, draw, drawn: key, tint, title, aside, sub, badge, ma
   return (
     <button ref={ref} type="button" className="card" aria-current={current ? 'true' : undefined} aria-pressed={pressed} aria-busy={busy || undefined} onClick={() => { if (!busy) onClick(); }} onMouseEnter={onHover}>
       <span className="picture">
-        {shown ? <img src={shown} alt="" loading="lazy" /> : <span className="blank" aria-hidden="true" style={tint ? { backgroundImage: `radial-gradient(circle at 50% 45%, ${glowColor(tint, .55)}, transparent 70%)` } : undefined}>{title.trim().charAt(0).toUpperCase() || '?'}</span>}
+        {shown ? <img src={shown} alt="" loading={eager ? 'eager' : 'lazy'} fetchPriority={eager ? 'high' : 'auto'} style={tinted(tint)} /> : <span className="blank" aria-hidden="true" style={tinted(tint)}>{title.trim().charAt(0).toUpperCase() || '?'}</span>}
         {badge && <span className={'badge ' + badge.tone}>{badge.text}</span>}
         {!busy && mark}
       </span>

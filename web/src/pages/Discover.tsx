@@ -13,6 +13,8 @@ import { useCategories } from '../lib/queries';
 import { useSwipe } from '../lib/useSwipe';
 import { useWide } from '../lib/useWide';
 
+// vercel.json asks for the first page of the list before this code has loaded, by the very same address (its Link header
+// for "/"). Change the two together, or the list is asked for twice.
 const PAGE = 24;
 const FROM_LIST = { fromList: true };
 
@@ -101,9 +103,9 @@ export function Discover() {
         : list.isError && !items.length ? <Failed error={list.error} retry={() => list.refetch()}>The effects could not be loaded.</Failed>
         : !items.length ? <Empty q={q} category={category} reset={() => change({ q: '', category: '' })} />
         : <ul className={'grid' + (list.isPlaceholderData ? ' dimmed' : '')}>
-            {items.map(e => (
+            {items.map((e, i) => (
               <li key={e.id}>
-                <Card img={e.thumb} title={e.title} aside={e.likes > 0 && <Likes n={e.likes} />} current={chosen?.id === e.id} onClick={() => open(e)}
+                <Card img={e.thumb} tint={e.glow} eager={i < (wide ? 5 : 4)} title={e.title} aside={e.likes > 0 && <Likes n={e.likes} />} current={chosen?.id === e.id} onClick={() => open(e)}
                   onHover={() => !e.built_in && client.prefetchQuery({ queryKey: ['source', e.id, e.version], queryFn: () => api('GET', `/api/effects/${e.id}/source`), staleTime: 60_000 })} />
               </li>
             ))}

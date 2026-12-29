@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { glowColor, Tools, usePicture } from '../../components/Browse';
+import { tinted, Tools, usePicture } from '../../components/Browse';
 import { Failed, Loading } from '../../components/bits';
 import { Modal } from '../../components/Dialog';
 import { IconButton } from '../../components/Icon';
@@ -53,7 +53,7 @@ export function Row({ to, title, sub, img, draw, drawn = '', tint, current }: { 
   const wide = useWide(), ref = useRef<HTMLAnchorElement>(null), shown = usePicture(ref, img, draw, title + drawn);
   // Beside the list one takes the place of the other, so Back leaves in one step.
   return <li><Link ref={ref} className="pick" to={to} replace={wide} state={wide ? null : { fromList: true }} aria-current={current ? 'true' : undefined}>
-    {shown ? <img src={shown} alt="" loading="lazy" /> : <span className="blank" aria-hidden="true" style={tint ? { backgroundImage: `radial-gradient(circle at 50% 45%, ${glowColor(tint, .55)}, transparent 70%)` } : undefined}>{title.trim().charAt(0).toUpperCase() || '?'}</span>}
+    {shown ? <img src={shown} alt="" loading="lazy" /> : <span className="blank" aria-hidden="true" style={tinted(tint)}>{title.trim().charAt(0).toUpperCase() || '?'}</span>}
     <span><strong>{title}</strong><span className="soft small">{sub}</span></span>
   </Link></li>;
 }

@@ -570,7 +570,7 @@ export const setEffectCategories = (id, names) => tx(async client => {
 
 // ---------------------------------------------------------------- searching
 
-const builtInRows = async () => JSON.stringify((await builtIns()).map(e => ({ id: e.manifest.id, title: e.manifest.title, category: e.manifest.category, version: e.manifest.version ?? 1 })));
+const builtInRows = async () => JSON.stringify((await builtIns()).map(e => ({ id: e.manifest.id, title: e.manifest.title, category: e.manifest.category, version: e.manifest.version ?? 1, glow: e.manifest.glow })));
 const ORDER = {
   popular: 'likes desc, lower(e.title), e.id',
   newest: 'e.published_at desc nulls last, lower(e.title), e.id',
@@ -589,16 +589,16 @@ export async function search({ q = '', category = '', sort = 'popular', limit = 
   if (!Number.isInteger(limit) || limit < 1 || limit > 48 || !Number.isInteger(offset) || offset < 0 || offset > 10_000) throw new Refused(400, 'That page does not exist.');
   const words = q.trim(), like = words ? '%' + words.replace(/[\\%_]/g, c => '\\' + c) + '%' : '';
   const rows = await query(
-    `with b as (select * from json_to_recordset($1::json) as x(id text, title text, category text, version int)),
+    `with b as (select * from json_to_recordset($1::json) as x(id text, title text, category text, version int, glow jsonb)),
      o as (select v.id, v.manifest->>'title' as title, v.manifest->>'category' as category, v.version, '/' || (v.entry->>'thumb') as thumb,
-             nullif(p.username, '') as author, coalesce(p.guest, false) as guest, v.published_at, false as built_in, exists (select 1 from b where b.id = v.id) as in_app
+             nullif(p.username, '') as author, coalesce(p.guest, false) as guest, v.published_at, false as built_in, exists (select 1 from b where b.id = v.id) as in_app, (v.manifest->'glow')::jsonb as glow
            from versions v left join people p on p.github_id = v.owner where v.listed),
      e as (select * from o union all
-           select b.id, b.title, b.category, b.version, '/app/' || b.id || '.jpg', null, false, null::timestamptz, true, true
+           select b.id, b.title, b.category, b.version, '/app/' || b.id || '.jpg', null, false, null::timestamptz, true, true, b.glow
            from b where not exists (select 1 from o where o.id = b.id)),
      l as (select id, count(*)::int as n from likes group by id),
      c as (select x.id, array_agg(x.category order by k.position, k.name) as categories from effect_categories x join categories k on k.name = x.category group by x.id)
-     select e.id, e.title, coalesce(c.categories[1], e.category) as category, coalesce(c.categories, array[e.category]) as categories, e.version, e.thumb, e.author, e.guest, e.published_at, e.built_in, e.in_app, coalesce(l.n, 0) as likes,
+     select e.id, e.title, coalesce(c.categories[1], e.category) as category, coalesce(c.categories, array[e.category]) as categories, e.version, e.thumb, e.author, e.guest, e.published_at, e.built_in, e.in_app, e.glow, coalesce(l.n, 0) as likes,
        count(*) over ()::int as total
      from e left join l using (id) left join c using (id)
      where ($2 = '' or e.title ilike $2 or e.author ilike $2 or e.id ilike $2)

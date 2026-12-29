@@ -34,6 +34,8 @@ export interface Listed {
   author: string | null; guest: boolean; published_at: string | null; likes: number;
   /** built_in: exactly as the apps ship it. in_app: one of the app's own effects, also when it has an update online. */
   built_in: boolean; in_app: boolean;
+  /** The effect's main colour, three numbers from 0 to 1. Shown until its picture arrives. */
+  glow?: number[];
 }
 export interface Page { items: Listed[]; total: number; next: number | null }
 

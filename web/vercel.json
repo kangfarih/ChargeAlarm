@@ -73,6 +73,29 @@
       ]
     },
     {
+      "source": "/",
+      "missing": [
+        {
+          "type": "query",
+          "key": "q"
+        },
+        {
+          "type": "query",
+          "key": "category"
+        },
+        {
+          "type": "query",
+          "key": "sort"
+        }
+      ],
+      "headers": [
+        {
+          "key": "Link",
+          "value": "</api/effects?sort=popular&limit=24&offset=0>; rel=preload; as=fetch; crossorigin"
+        }
+      ]
+    },
+    {
       "source": "/(app|textures)/(.*)",
       "headers": [
         {

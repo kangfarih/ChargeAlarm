@@ -1,66 +1,84 @@
-import { useQueryClient } from '@tanstack/react-query';
-import { Component, Suspense, useEffect, type ReactNode } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate, useRouteError } from 'react-router';
-import { api } from '../lib/api';
+import { Component, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate, useOutletContext, useRouteError } from 'react-router';
 import { looksStale, reloadForNewVersion } from '../lib/fresh';
-import { light } from '../lib/glow';
-import { dropLeaveGuard, mayLeave } from '../lib/leave';
-import { signInHref, useMe } from '../lib/queries';
+import { useMe } from '../lib/queries';
+import { useWide } from '../lib/useWide';
+import { AccountMenu } from './AccountMenu';
 import { Loading } from './bits';
-import { useAsk } from './Dialog';
+import { Icon, IconButton } from './Icon';
 
 const APP = 'https://play.google.com/store/apps/details?id=com.farih.chargealarm';
 export { APP };
+
+/** What Discover shares with the top bar: whether its search is open. */
+export interface SearchContext { searching: boolean; openSearch: () => void; closeSearch: () => void }
+export const useSearchBar = () => useOutletContext<SearchContext>();
 
 export function Shell() {
   const { pathname, hash } = useLocation();
   const navigate = useNavigate();
   // Links from before the site was one app point at /#effect.
   useEffect(() => { if (pathname === '/' && /^#[a-z][a-z0-9]*$/.test(hash)) navigate('/effects/' + hash.slice(1), { replace: true }); }, [pathname, hash, navigate]);
-  useEffect(() => { light(null); }, [pathname]);
-  const wide = pathname === '/studio';
+  const discover = pathname === '/' || pathname.startsWith('/effects/');
+
+  const [searching, setSearching] = useState(false);
+  const searchButton = useRef<HTMLButtonElement>(null), refocus = useRef(false);
+  const openSearch = useCallback(() => setSearching(true), []);
+  const closeSearch = useCallback(() => { refocus.current = true; setSearching(false); }, []);
+  useEffect(() => { if (!discover) setSearching(false); }, [discover]);
+  // The icon may be out of the page while search is open, so the focus goes back once it is there again.
+  useEffect(() => { if (!searching && refocus.current) { refocus.current = false; searchButton.current?.focus(); } }, [searching]);
+  const context = useMemo<SearchContext>(() => ({ searching, openSearch, closeSearch }), [searching, openSearch, closeSearch]);
+
   return (
     <>
-      <Header />
-      <Boundary key={pathname}>
+      <Header discover={discover} searching={searching} openSearch={openSearch} searchButton={searchButton} />
+      {/* Discover stays as it is while effects are opened in it; any other page starts afresh. */}
+      <Boundary key={discover ? 'discover' : pathname}>
         <Suspense fallback={<main><Loading /></main>}>
-          <Outlet />
+          <Outlet context={context} />
         </Suspense>
       </Boundary>
-      {!wide && <Footer />}
+      {pathname !== '/studio' && <Footer />}
+      <BottomBar discover={discover} />
     </>
   );
 }
 
-function Header() {
-  const me = useMe(), client = useQueryClient(), navigate = useNavigate(), { pathname } = useLocation(), ask = useAsk();
-  const signOut = async () => {
-    if (!(await mayLeave(ask))) return;
-    if (me.data?.guest && !(await ask('Leave the guest account?', <p>A guest account lives only in this browser. Once you leave, you cannot come back to it, and its drafts are out of reach. Sign in with GitHub first to keep them.</p>, ['yes', 'Leave anyway', true]))) return;
-    dropLeaveGuard();
-    await api('POST', '/api/auth/signout').catch(() => {});
-    client.clear();
-    navigate('/');
-  };
+const here = (on: boolean) => (on ? 'page' as const : undefined);
+
+function Header({ discover, searching, openSearch, searchButton }: { discover: boolean; searching: boolean; openSearch: () => void; searchButton: RefObject<HTMLButtonElement | null> }) {
+  const me = useMe(), wide = useWide();
+  // On a phone the search field takes the whole bar; Discover draws it.
+  if (!wide && discover && searching) return null;
   return (
     <header id="top">
-      <Link className="brand" to="/"><img src="/icon.svg" alt="" width={36} height={36} /><span>Battery Alarm <span>Effects Studio</span></span></Link>
-      <nav aria-label="Pages">
-        <NavLink to="/" end>Discover</NavLink>
+      {!wide && discover ? <h1>Discover</h1>
+        : <Link className="brand" to="/" aria-label="Battery Alarm Effects Studio"><img src="/icon.svg" alt="" width={28} height={28} />{!wide && <span>Effects Studio</span>}</Link>}
+      {wide && <nav aria-label="Pages">
+        <Link to="/" aria-current={here(discover)}>Discover</Link>
         <NavLink to="/studio">Build</NavLink>
         <NavLink to="/guide">Guide</NavLink>
         {me.data?.admin && <NavLink to="/admin">Admin</NavLink>}
-      </nav>
+      </nav>}
       <div className="account">
-        {me.isPending ? <span className="skeleton-text" aria-hidden="true" />
-          : me.data ? <>
-              <span className="soft small">{me.data.username}{me.data.guest && <span className="tag">Guest</span>}</span>
-              {me.data.guest && <a className="button quiet small" href={signInHref(pathname)}>Sign in with GitHub</a>}
-              <button type="button" className="small" onClick={signOut}>{me.data.guest ? 'Leave' : 'Sign out'}</button>
-            </>
-          : <a className="button" href={signInHref(pathname)} aria-label="Sign in with GitHub">Sign in</a>}
+        {discover && !searching && <IconButton ref={searchButton} icon="search" label="Search effects" className="quiet" onClick={openSearch} />}
+        <AccountMenu />
       </div>
     </header>
+  );
+}
+
+/** The main pages, under the thumb. The styles show it on a phone only, and hide it while an effect is being edited or checked. */
+function BottomBar({ discover }: { discover: boolean }) {
+  const me = useMe(), wide = useWide();
+  if (wide) return null;
+  return (
+    <nav id="tabs" aria-label="Pages">
+      <Link to="/" aria-current={here(discover)}><Icon name="discover" size={22} />Discover</Link>
+      <NavLink to="/studio"><Icon name="build" size={22} />Build</NavLink>
+      {me.data?.admin && <NavLink to="/admin"><Icon name="admin" size={22} />Admin</NavLink>}
+    </nav>
   );
 }
 

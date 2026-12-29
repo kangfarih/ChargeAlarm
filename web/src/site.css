@@ -1,5 +1,4 @@
 /* The page is a quiet, near-black room: the effects bring the colour. Mint is for good news and sliders only. */
-@property --glow { syntax: '<color>'; inherits: true; initial-value: transparent; }
 :root {
   color-scheme: dark;
   --room: #0b0f0e; --panel: #151b19; --raised: #1f2725; --line: #26302d; --edge: #6f7b77;
@@ -8,12 +7,11 @@
   --gap: clamp(20px, 3.2vw, 40px);
   /* One set of heights: buttons and tabs, the main button on an effect or a review, and fields. */
   --control: 36px; --main: 40px; --field: 36px; --title: 28px;
-  transition: --glow .6s;
 }
 /* A finger needs more room than a mouse. */
 @media (max-width: 899px), (pointer: coarse) { :root { --control: 44px; --main: 48px; --field: 44px; } }
 @media (max-width: 899px) { :root { --title: 26px; } }
-html { scroll-padding-top: 76px; }
+html { scroll-padding: 76px 0 80px; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 #root { display: contents; }
@@ -27,15 +25,39 @@ p { margin: 0 0 12px; max-width: 65ch; }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 
-/* The menu stays in view while the page scrolls under it. */
-#top { position: sticky; top: 0; z-index: 10; background: var(--room); display: flex; align-items: center; gap: 12px 28px; padding: 12px var(--gap); min-height: 60px; }
-#top .brand { display: flex; align-items: center; gap: 12px; font-weight: 700; line-height: 1.2; text-decoration: none; color: var(--ink); }
-#top .brand img { border-radius: 10px; display: block; }
-#top nav { display: flex; gap: 20px; flex: 1; }
-#top nav a { display: inline-flex; align-items: center; min-height: var(--control); text-decoration: none; color: var(--soft); }
-#top nav a:hover { color: var(--ink); }
-#top nav a[aria-current] { color: var(--ink); font-weight: 600; }
-#top .account { display: flex; align-items: center; gap: 12px; }
+/* The menu stays in view while the page scrolls under it. On a phone it scrolls away, and the bottom bar stays. */
+#top { position: sticky; top: 0; z-index: 10; box-sizing: border-box; background: var(--room); display: flex; align-items: center; gap: 28px; padding: 8px var(--gap); min-height: 60px; }
+#top h1 { margin: 0; flex: 1; }
+#top .brand { display: flex; align-items: center; gap: 10px; min-height: var(--control); font-weight: 700; text-decoration: none; color: var(--ink); }
+#top .brand img { border-radius: 8px; display: block; }
+#top > nav { display: flex; gap: 28px; }
+#top > nav a { display: inline-flex; align-items: center; min-height: var(--control); text-decoration: none; color: var(--soft); }
+#top > nav a:hover { color: var(--ink); }
+#top > nav a[aria-current] { color: var(--ink); font-weight: 600; }
+#top .account { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.icon { flex: none; display: block; }
+button.icon-button { flex: none; width: var(--control); height: var(--control); padding: 0; justify-content: center; }
+.avatar { flex: none; box-sizing: border-box; width: var(--control); height: var(--control); padding: 0; border-radius: 50%; justify-content: center; }
+.avatar.skeleton-text { width: var(--control); height: var(--control); border-radius: 50%; }
+#tabs { display: none; }
+.menu-panel nav { display: grid; }
+.menu-panel nav a, .menu-panel .item { display: flex; align-items: center; width: 100%; min-height: var(--control); padding: 0; background: none; border-radius: 6px; text-decoration: none; font-weight: 400; text-align: left; justify-content: flex-start; }
+.menu-panel nav a:hover, .menu-panel .item:hover:not(:disabled) { background: none; text-decoration: underline; }
+.menu-panel .who { display: grid; margin: 0 0 14px; overflow-wrap: anywhere; } .menu-panel > .button { display: flex; justify-content: center; margin-bottom: 10px; }
+.menu-panel hr { margin: 8px 0; border: 0; border-top: 1px solid var(--line); }
+@media (min-width: 900px) { dialog.menu-panel { box-sizing: border-box; width: 280px; margin: 0; inset: 56px var(--gap) auto auto; padding: 20px; border-radius: 20px; } dialog.menu-panel::backdrop { background: transparent; } }
+@media (max-width: 899px) {
+  #top { position: static; min-height: 64px; }
+  /* A sheet from the bottom, within reach of the thumb. */
+  dialog.menu-panel, dialog.sheet { box-sizing: border-box; width: 100%; max-width: 560px; margin: auto auto 0; padding: 28px 24px max(28px, env(safe-area-inset-bottom)); border-radius: 28px 28px 0 0; }
+  body { padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
+  #tabs { position: fixed; inset: auto 0 0; z-index: 10; display: flex; justify-content: space-around; padding: 8px 24px calc(12px + env(safe-area-inset-bottom)); background: var(--room); border-top: 1px solid var(--line); }
+  #tabs a { display: grid; justify-items: center; align-content: center; gap: 2px; min-width: 72px; min-height: 48px; font-size: 12px; line-height: 1.3; text-decoration: none; color: var(--soft); }
+  #tabs a[aria-current] { color: var(--ink); font-weight: 600; }
+  /* Editing and checking need the whole screen; each has its own way back. */
+  body:has(main.editing), body:has(main.checking) { padding-bottom: 0; }
+  body:has(main.editing) #tabs, body:has(main.checking) #tabs { display: none; }
+}
 main { width: 100%; max-width: 960px; margin: 0 auto; padding: 24px var(--gap) 64px; flex: 1; }
 main.text { max-width: 760px; } main.text h2 { margin-top: 28px; } main.text li { margin-bottom: 8px; }
 /* The shader guide: code, tables and inline names from docs/shader-format.md. */
@@ -80,7 +102,7 @@ label.field > input, label.field > select, label.field > textarea { width: 100%;
 .choice button { white-space: nowrap; background: none; color: var(--soft); padding: 4px 14px; }
 .choice button[aria-pressed=true] { background: var(--raised); color: var(--ink); }
 
-/* The phone. Its light falls on the page. */
+/* The phone. */
 .screen { position: relative; display: block; aspect-ratio: 360 / 780; border-radius: 32px; overflow: hidden; background: #000; color: #fff; }
 .screen img, .screen canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .face { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; text-shadow: 0 1px 8px rgb(0 0 0 / .7); pointer-events: none; }
@@ -204,16 +226,10 @@ button.link:hover:not(:disabled) { background: none; color: var(--ink); text-dec
 .checking h2 { margin-top: 8px; }
 
 @media (max-width: 700px) {
-  /* Only the links stay: the name and account above them scroll away, to leave room for the page. */
-  html { scroll-padding-top: 68px; }
-  #top { flex-wrap: wrap; padding: 12px var(--gap) 6px; gap: 4px 20px; top: -60px; }
-  #top .brand, #top .account { height: 44px; }
-  #top .brand { flex: 1; } #top .brand > span > span { display: block; } #top nav { order: 3; flex: 1 0 100%; }
   main { padding-top: 16px; }
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 14px; }
   .reject { grid-template-columns: minmax(0, 1fr); } .reject button { justify-self: start; }
 }
-@media (prefers-reduced-motion: reduce) { :root { transition: none; } }
 
 /* ---------------------------------------------------------------- the app shell */
 

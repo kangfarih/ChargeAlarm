@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 
 type Button = [value: string, text: string, main?: boolean];
 interface Asked { title: string; body: ReactNode; buttons: Button[]; resolve: (value: string) => void }
@@ -37,8 +37,8 @@ function AskDialog({ title, body, buttons, onDone }: Asked & { onDone: (value: s
   );
 }
 
-/** A native dialog: it keeps the focus inside, and Escape closes it. */
-export function Modal({ children, onClose, className = '', label }: { children: (close: (value?: string) => void) => ReactNode; onClose: (value: string) => void; className?: string; label?: string }) {
+/** A native dialog: it keeps the focus inside, and Escape closes it. A [light] one, like a menu, also closes by a press outside it. */
+export function Modal({ children, onClose, className = '', label, light = false }: { children: (close: (value?: string) => void) => ReactNode; onClose: (value: string) => void; className?: string; label?: string; light?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const done = useRef(onClose);
   done.current = onClose;
@@ -50,5 +50,9 @@ export function Modal({ children, onClose, className = '', label }: { children: 
     d.addEventListener('close', closed);
     return () => { d.removeEventListener('close', closed); if (d.open) d.close(); };
   }, []);
-  return <dialog ref={ref} className={className} aria-label={label}>{children(v => ref.current?.close(v ?? ''))}</dialog>;
+  const outside = (e: MouseEvent<HTMLDialogElement>) => {
+    const d = ref.current!, r = d.getBoundingClientRect();
+    if (e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) d.close('');
+  };
+  return <dialog ref={ref} className={className} aria-label={label} onClick={light ? outside : undefined}>{children(v => ref.current?.close(v ?? ''))}</dialog>;
 }

@@ -7,7 +7,6 @@ import { Modal, useAsk } from '../components/Dialog';
 import { EffectScreen } from '../components/EffectScreen';
 import { APP } from '../components/Shell';
 import { api, SORTS, type Listed, type Page, type Sort } from '../lib/api';
-import { light } from '../lib/glow';
 import { meQuery, signInHref, useCategories } from '../lib/queries';
 import { useGuest } from '../lib/useGuest';
 import { useWide } from '../lib/useWide';
@@ -54,7 +53,6 @@ export function Discover() {
   const fromList = items.find(e => e.id === id);
   const single = useQuery({ queryKey: ['effect', id], queryFn: () => api<Listed>('GET', '/api/effects/' + id), enabled: !!id && !fromList && !list.isPending });
   const chosen = id ? (fromList ?? single.data) : wide ? items[0] : undefined;
-  useEffect(() => { if (!chosen) light(null); }, [chosen]);
 
   const search = params.toString() ? '?' + params : '';
   const open = (e: Listed) => navigate(`/effects/${e.id}${search}`, { replace: wide && !!id });

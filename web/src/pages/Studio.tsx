@@ -8,7 +8,6 @@ import { Failed, Loading } from '../components/bits';
 import { NameField, standard, useWorkbench } from '../components/Workbench';
 import { useAsk } from '../components/Dialog';
 import { api, type BuiltIn, type Library, type Manifest, type Me } from '../lib/api';
-import { light } from '../lib/glow';
 import { dropLeaveGuard, useLeaveGuard } from '../lib/leave';
 import { pictureOf } from '../lib/thumbs';
 import { signInHref, useCategories, useLibrary, useMe } from '../lib/queries';
@@ -194,7 +193,7 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
       if (d.revision) await api('DELETE', '/api/drafts/' + d.id);
       const base = me.admin && library.builtIn.find(e => e.manifest.id === d.id);
       mine.current = mine.current!.flatMap(x => (x !== d ? [x] : base ? [original(base)] : []));
-      saved.current = ''; bench.open(null); light(null); setCur(null); setEditing(false);
+      saved.current = ''; bench.open(null); setCur(null); setEditing(false);
     });
   };
 
@@ -210,7 +209,7 @@ function Editor({ me, library, first, pictures: online, reloadDrafts }: { me: Me
     if (moved.changed) { d.manifest = moved.manifest; d.glsl = moved.glsl; }
     d.glsl = standard(d.id, d.glsl);
     saved.current = d.revision || d.untouched ? text(d) : '';
-    setCur(d); say(''); bench.open(d); light(d.manifest.glow);
+    setCur(d); say(''); bench.open(d);
     return true;
   }
 

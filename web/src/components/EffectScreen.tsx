@@ -2,7 +2,6 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { api, type Listed, type Manifest } from '../lib/api';
 import { animate, type Loop } from '../lib/animate';
-import { light } from '../lib/glow';
 import { createPlayer } from '../lib/player.js';
 import { useLibrary } from '../lib/queries';
 
@@ -38,7 +37,7 @@ export function EffectScreen({ effect, onTitle }: { effect: Listed; onTitle?: (m
           : await client.fetchQuery({ queryKey: ['source', effect.id, effect.version], queryFn: () => api<{ manifest: Manifest; glsl: string }>('GET', `/api/effects/${effect.id}/source`), staleTime: 60_000 });
         if (ended) return;
         if (!source) return still('This effect is no longer available.');
-        light(source.manifest.glow); onTitle?.(source.manifest);
+        onTitle?.(source.manifest);
         const made = createPlayer(canvas, library.data);
         if (!made || !made.load(source.manifest, source.glsl).ok) { made?.destroy(); return still('This browser can only show a picture of it.'); }
         player.current = made;

@@ -59,6 +59,17 @@ its real security headers, the way Vercel does. `npx tsc -p web` checks the type
   once to get the new build. Files in `assets/` keep for a year, because their names change with their content;
   `index.html` is checked every time.
 
+## The Admin pages
+
+Only the admin can open them. `src/pages/Admin.tsx` reads the address, and each list has a file in `src/pages/admin/`.
+
+- `/admin` is what waits: effects, then reports. One of them is `/admin/review/<number>` or `/admin/reports/<number>`.
+- `/admin/library/published`, `/admin/library/drafts` and `/admin/library/categories` are the library, and
+  `/admin/people` is who is blocked. An open one adds its id, for a draft `/<person>/<id>`, for a category its name.
+- `/edit` after a waiting effect or a draft opens its code. Old links with `?tab=` still go to the right page.
+- An effect that waits, a draft or a reported effect plays only after a press on Play, because a bad one can freeze the
+  browser. Approving sends what the admin saw along, and the server refuses (409, `changed`) when it is no longer that.
+
 ## Making an effect
 
 - `/studio` is the list of someone's effects, `/studio/<id>` the editor of one, and `/start` picks what a new one starts

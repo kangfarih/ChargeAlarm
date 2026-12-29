@@ -267,3 +267,12 @@ web/node_modules/.bin/tsc -p web && node web/build.mjs
 - [ ] **Step 4:** Parts 1 to 3 still hold: Build plays, saves and publishes as before (its bench got a new option), Discover's preview plays by itself, and a guest can be blocked and unblocked.
 - [ ] **Step 5:** Compare with the mockups at 1280 × 860 and 390 × 844, and list the differences for the owner. Read `git diff main` once from start to end.
 - [ ] **Step 6:** Stop the server, `dropdb studio_admin_tmp`, and check `git status` is clean. Hand over with what was not tested: a real phone. Ask before pushing.
+
+## Changed while building
+
+- Tasks 2 to 6 went in as one commit: the old page could not be taken apart in steps without building throwaway halves.
+- What was just decided stays on screen until the next one opens. Otherwise "no longer waiting" showed for a moment.
+- The admin's editor has the same top bar as Build at every width. With a title above the code, a phone showed no code.
+- Deleting a category also moved every effect without a row in `effect_categories` to Other. It now moves only the effects
+  that were in that category alone. This fault was older than this plan.
+- The lists are also read again when the window gets the focus back, not only when its tab does.

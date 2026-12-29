@@ -19,7 +19,7 @@ export function Shell() {
   const navigate = useNavigate();
   // Links from before the site was one app point at /#effect.
   useEffect(() => { if (pathname === '/' && /^#[a-z][a-z0-9]*$/.test(hash)) navigate('/effects/' + hash.slice(1), { replace: true }); }, [pathname, hash, navigate]);
-  const discover = pathname === '/' || pathname.startsWith('/effects/'), studio = /^\/studio(\/|$)/.test(pathname);
+  const discover = pathname === '/' || pathname.startsWith('/effects/'), studio = /^\/studio(\/|$)/.test(pathname), admin = /^\/admin(\/|$)/.test(pathname);
 
   const [searching, setSearching] = useState(false);
   const searchButton = useRef<HTMLButtonElement>(null), refocus = useRef(false);
@@ -33,13 +33,13 @@ export function Shell() {
   return (
     <>
       <Header discover={discover} searching={searching} openSearch={openSearch} searchButton={searchButton} />
-      {/* Discover and Build stay as they are while effects are opened in them; any other page starts afresh. */}
-      <Boundary key={discover ? 'discover' : studio ? 'studio' : pathname}>
+      {/* Discover, Build and Admin stay as they are while effects are opened in them; any other page starts afresh. */}
+      <Boundary key={discover ? 'discover' : studio ? 'studio' : admin ? 'admin' : pathname}>
         <Suspense fallback={<main><Loading /></main>}>
           <Outlet context={context} />
         </Suspense>
       </Boundary>
-      {!studio && pathname !== '/start' && <Footer />}
+      {!studio && !admin && pathname !== '/start' && <Footer />}
       <BottomBar discover={discover} />
     </>
   );
@@ -55,6 +55,7 @@ function Header({ discover, searching, openSearch, searchButton }: { discover: b
   return (
     <header id="top">
       {!wide && discover ? <h1>Discover</h1> : !wide && pathname === '/studio' && me.data && !me.data.blocked ? <h1>Your effects</h1>
+        : !wide && /^\/admin(\/|$)/.test(pathname) && me.data?.admin ? <h1>Admin</h1>
         : <Link className="brand" to="/" aria-label="Battery Alarm Effects Studio"><img src="/icon.svg" alt="" width={28} height={28} />{!wide && <span>Effects Studio</span>}</Link>}
       {wide && <nav aria-label="Pages">
         <Link to="/" aria-current={here(discover)}>Discover</Link>

@@ -4,13 +4,14 @@ import { api, type Listed, type Manifest } from '../lib/api';
 import { animate, type Loop } from '../lib/animate';
 import { createPlayer } from '../lib/player.js';
 import { useLibrary } from '../lib/queries';
-import { IconButton } from './Icon';
+import { Icon, IconButton } from './Icon';
 
 /**
  * Plays one effect on a phone screen. Until it runs, and wherever it cannot, the effect's picture shows instead,
  * so there is never an empty box. [idle] shows only the picture, while the same effect plays somewhere larger.
+ * [wait] runs nothing before Play is pressed.
  */
-export function EffectScreen({ effect, idle = false, onFull }: { effect: Listed; idle?: boolean; onFull?: () => void }) {
+export function EffectScreen({ effect, idle = false, wait = false, onFull }: { effect: Pick<Listed, 'id' | 'version' | 'built_in' | 'thumb'>; idle?: boolean; wait?: boolean; onFull?: () => void }) {
   const library = useLibrary(), client = useQueryClient();
   const host = useRef<HTMLDivElement>(null);
   const [running, setRunning] = useState(false);
@@ -18,10 +19,12 @@ export function EffectScreen({ effect, idle = false, onFull }: { effect: Listed;
   const loop = useRef<Loop | null>(null);
   const player = useRef<ReturnType<typeof createPlayer>>(null);
   const [playing, setPlaying] = useState(true);
+  // The effect Play was pressed for, so the next one waits again.
+  const [pressed, setPressed] = useState(''), waits = wait && pressed !== effect.id;
 
   useEffect(() => {
     setRunning(false); setNote('');
-    if (!library.data || idle) return;
+    if (!library.data || idle || waits) return;
     let ended = false;
     // A new canvas each time: a canvas keeps the graphics context it was first given, even after it is lost.
     const canvas = document.createElement('canvas');
@@ -43,19 +46,21 @@ export function EffectScreen({ effect, idle = false, onFull }: { effect: Listed;
         loop.current = animate(made, canvas);
         canvas.hidden = false;
         loop.current.onlost = () => still('It was too heavy for this device and stopped.');
+        if (wait) loop.current.playing = true;
         setPlaying(loop.current.playing);
         setRunning(true);
       } catch (e) { still((e as Error).message); }
     })();
     return () => { ended = true; loop.current?.stop(); player.current?.destroy(); loop.current = null; player.current = null; canvas.remove(); };
-  }, [client, effect.id, effect.version, effect.built_in, idle, library.data]);
+  }, [client, effect.id, effect.version, effect.built_in, idle, waits, library.data]);
 
   return (
     <>
       <div className="screen">
         <img src={effect.thumb} alt="" draggable={false} />
         <div ref={host} className="layer" />
-        {library.isPending && !running && <span className="screen-wait" aria-hidden="true" />}
+        {waits && <div className="empty-screen poster"><button type="button" className="glass big" onClick={() => setPressed(effect.id)}><Icon name="play" />Play</button></div>}
+        {library.isPending && !running && !waits && <span className="screen-wait" aria-hidden="true" />}
         <div className="screen-controls">
           {running && <IconButton className="glass" icon={playing ? 'pause' : 'play'} label={playing ? 'Pause' : 'Play'} onClick={() => { if (loop.current) { loop.current.playing = !loop.current.playing; setPlaying(loop.current.playing); } }} />}
           {onFull && <IconButton className="glass" icon="full" label="Full screen" onClick={onFull} />}

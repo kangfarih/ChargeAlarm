@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react';
+
 // Which effects stopped the preview. An effect is marked before it plays and unmarked once it has played for a moment, so
 // one that froze the page, or the whole browser, is still marked the next time and does not freeze it again by itself.
 const key = (id: string) => 'trying:' + id;
@@ -28,6 +30,20 @@ export function markStopped(id: string) { trying.delete(id); write(id, true); }
 export function stoppedLastTime(id: string): boolean {
   try { return !trying.has(id) && localStorage.getItem(key(id)) !== null; } catch { return false; }
 }
+
+/**
+ * Code that has played well during this visit. On the Admin page nothing of someone else's runs before Play is pressed;
+ * once it has, the same code may start by itself and have its picture drawn.
+ */
+const played = new Set<string>(), listeners = new Set<() => void>();
+export function markPlayed(glsl: string) {
+  if (played.has(glsl)) return;
+  played.add(glsl);
+  for (const f of listeners) f();
+}
+export const hasPlayed = (glsl: string) => played.has(glsl);
+/** Redraws the caller when more code has played. */
+export const usePlayed = () => useSyncExternalStore(f => { listeners.add(f); return () => { listeners.delete(f); }; }, () => played.size);
 
 // Leaving says nothing about the effect that plays, unless the page was stuck just before. In a tab that is not in view
 // the browser itself slows everything down.

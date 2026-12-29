@@ -51,8 +51,8 @@ const theme = EditorView.theme({
  * [value] is read when the editor is made: give the editor a new key to start it over with other text.
  * [words] are the effect's own names (its controls), offered first.
  */
-export function CodeEditor({ value, errors, words, helpers, onChange }: {
-  value: string; errors: CodeError[]; words: string[]; helpers: Completion[]; onChange: (text: string) => void;
+export function CodeEditor({ value, errors, words, helpers, onChange, readOnly = false }: {
+  value: string; errors: CodeError[]; words: string[]; helpers: Completion[]; onChange: (text: string) => void; readOnly?: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null), view = useRef<EditorView | null>(null);
   const latest = useRef({ onChange, words, helpers });
@@ -83,7 +83,9 @@ export function CodeEditor({ value, errors, words, helpers, onChange }: {
           StreamLanguage.define(shader), syntaxHighlighting(look), theme, EditorState.tabSize.of(4),
           autocompletion({ override: [complete] }),
           keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...completionKeymap, indentWithTab]),
-          EditorView.contentAttributes.of({ 'aria-label': 'Shader code', spellcheck: 'false' }),
+          // Read-only, it can still be reached, scrolled and copied from.
+          EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly),
+          EditorView.contentAttributes.of({ 'aria-label': 'Shader code', spellcheck: 'false', ...(readOnly ? { tabindex: '0', 'aria-readonly': 'true' } : {}) }),
           EditorView.updateListener.of(u => { if (u.docChanged) latest.current.onChange(u.state.doc.toString()); }),
         ],
       }),

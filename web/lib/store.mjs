@@ -48,8 +48,11 @@ export const builtInPicture = async id => (await query('select picture from buil
 /** What a guest may do, kept lower than for a GitHub account because a guest costs nothing to make. */
 export const GUEST = { drafts: 10, waiting: 2, queue: 30 };
 
-/** Keeps only the fields an effect has, and refuses anything that would not build. */
-export function clean(id, manifest, glsl) {
+/**
+ * Keeps only the fields an effect has, and refuses anything that would not build. [unfinished] is for a draft, whose
+ * code may be half typed: it is checked in full when it is submitted or published.
+ */
+export function clean(id, manifest, glsl, { unfinished = false } = {}) {
   const m = manifest;
   if (!m || typeof m !== 'object' || typeof glsl !== 'string') throw new Refused(400, 'The effect is incomplete.');
   const list = x => (Array.isArray(x) ? x : []);
@@ -70,9 +73,9 @@ export function clean(id, manifest, glsl) {
   // A copy of the declared controls, for whoever reads the manifest (search, the list the app gets later).
   if (declared.declared) result.params = resolveControls(result, glsl).params;
   try {
-    checkManifest({ ...result, version: 1 }, glsl, library.textureFiles);
+    checkManifest({ ...result, version: 1 }, glsl, library.textureFiles, { unfinished });
     checkOnline(result, glsl);
-    effectGlsl(result, glsl);   // fails on brackets that do not match
+    if (!unfinished) effectGlsl(result, glsl);   // fails on brackets that do not match
   } catch (e) { throw new Refused(400, e.message); }
   return result;
 }
@@ -220,7 +223,7 @@ export const keepDraft = (person, id) => tx(async client => keepOld(client, pers
  */
 export async function saveDraft(person, id, { manifest, glsl, revision, keep = true }) {
   if (!ID.test(id)) throw new Refused(400, 'The name needs at least one letter.');
-  const m = clean(id, manifest, glsl);
+  const m = clean(id, manifest, glsl, { unfinished: true });
   return tx(async client => {
     await client.query('select 1 from people where github_id = $1 for update', [person.githubId]);
     await mustBeFree(client, person, id);

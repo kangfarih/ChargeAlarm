@@ -20,7 +20,7 @@ export function EffectActions({ effect }: { effect: Listed }) {
     <>
       <div className="row actions">
         <button type="button" className="main big" onClick={() => setOpen('use')}>Use in the app</button>
-        {remix && <Link className={wide ? 'button quiet' : 'button'} to={'/studio?from=' + effect.id}>Remix</Link>}
+        {remix && <Link className={wide ? 'button quiet' : 'button'} to={'/start?from=' + effect.id}>Remix</Link>}
         {wide ? <button type="button" className="quiet" onClick={share}>{copied ? 'Copied' : 'Share'}</button>
           : <IconButton icon={copied ? 'admin' : 'share'} label={copied ? 'Link copied' : 'Share'} onClick={share} />}
         {others && (wide ? <button type="button" className="quiet" onClick={() => report(effect)}>Report</button>

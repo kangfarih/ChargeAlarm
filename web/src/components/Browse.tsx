@@ -4,11 +4,13 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 
 /** The phone on the left, the page on the right. On a narrow screen the phone folds away unless the page asks for it. */
-export function Frame({ stage, stageLabel, keepStage = false, className = '', children }: { stage: ReactNode; stageLabel: string; keepStage?: boolean; className?: string; children: ReactNode }) {
+/** [head] is a row over both, for a page that has its own top bar. */
+export function Frame({ head, stage, stageLabel, keepStage = false, className = '', busy = false, children }: { head?: ReactNode; stage: ReactNode; stageLabel: string; keepStage?: boolean; className?: string; busy?: boolean; children: ReactNode }) {
   return (
     <main id="main" className={'frame ' + className + (keepStage ? ' keep-stage' : '')}>
+      {head ? <div className="head">{head}</div> : null}
       <section className="stage" aria-label={stageLabel}>{stage}</section>
-      <section className="side">{children}</section>
+      <section className="side" inert={busy}>{children}</section>
     </main>
   );
 }
@@ -67,12 +69,14 @@ export function Chips<T extends string>({ label, options, value, onPick }: { lab
 export const glowColor = (c: number[], alpha = 1) => `rgb(${c.slice(0, 3).map(v => Math.round(Math.min(1, Math.max(0, v)) * 255)).join(' ')} / ${alpha})`;
 
 /** One effect in a grid: its picture, its name, and a line under it. Without a picture it shows its first letter. */
-export function Card({ img, draw, tint, title, aside, sub, badge, current, busy, onClick, onHover }: {
+export function Card({ img, draw, drawn: key, tint, title, aside, sub, badge, current, busy, onClick, onHover }: {
   img?: string; tint?: number[]; title: string; aside?: ReactNode; sub?: ReactNode; badge?: { text: string; tone: string }; current?: boolean; onClick: () => void; onHover?: () => void;
   /** Saving: shows a spinner and takes no second press. */
   busy?: boolean;
   /** Draws a picture when the card has none, once the card comes into view. */
   draw?: () => Promise<string | null>;
+  /** What the drawn picture was made from: a new one is drawn when this changes. */
+  drawn?: string | number | null;
 }) {
   const ref = useRef<HTMLButtonElement>(null), [drawn, setDrawn] = useState<string | null>(null);
   const latest = useRef(draw);
@@ -87,7 +91,7 @@ export function Card({ img, draw, tint, title, aside, sub, badge, current, busy,
     }, { rootMargin: '200px' });
     watch.observe(ref.current);
     return () => { gone = true; watch.disconnect(); };
-  }, [img, !!draw, title]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [img, !!draw, title, key]); // eslint-disable-line react-hooks/exhaustive-deps
   const shown = img || drawn;
   return (
     <button ref={ref} type="button" className="card" aria-current={current ? 'true' : undefined} aria-busy={busy || undefined} onClick={() => { if (!busy) onClick(); }} onMouseEnter={onHover}>

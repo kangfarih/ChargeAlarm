@@ -1,5 +1,5 @@
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Card, Chips, counted, Frame, Menu, useFilters, useTyped } from '../components/Browse';
 import { Failed, Likes, Loading } from '../components/bits';
@@ -10,7 +10,7 @@ import { IconButton } from '../components/Icon';
 import { useSearchBar } from '../components/Shell';
 import { api, SORTS, type Listed, type Page, type Sort } from '../lib/api';
 import { useCategories } from '../lib/queries';
-import { takeRemix } from '../lib/remix';
+import { useSwipe } from '../lib/useSwipe';
 import { useWide } from '../lib/useWide';
 
 const PAGE = 24;
@@ -71,8 +71,6 @@ export function Discover() {
     : <div className="screen placeholder" />) : null;
 
   const stopSearch = () => { setTyped(''); if (q) change({ q: '' }); closeSearch(); };
-  // A sign-in for a remix that was given up must not open the editor later.
-  useEffect(() => { takeRemix(); }, []);
   // Back, or a link, can bring words to search for.
   useEffect(() => { if (q) openSearch(); }, [q, openSearch]);
   const sorting = <Menu plain label="Sort" value={sort} options={SORTS} onPick={v => change({ sort: v })} />;
@@ -148,12 +146,9 @@ function Details({ effect, children }: { effect: Listed; children?: ReactNode })
   );
 }
 
-/** A sideways move at least this long, and clearly more sideways than up or down, is a swipe. */
-const SWIPE = 60, EDGE = 24;
-
 /** An effect over the whole phone, with the rest of the list as small pictures under it. It stays open while effects change. */
 function PhoneView({ effect, items, more, onOpen, onClose }: { effect: Listed; items: Listed[]; more: () => void; onOpen: (e: Listed) => void; onClose: () => void }) {
-  const strip = useRef<HTMLUListElement>(null), start = useRef<{ x: number; y: number } | null>(null);
+  const strip = useRef<HTMLUListElement>(null);
   // An effect from a link may be further down the list than what has loaded: it comes first, with the list after it.
   const at = items.findIndex(e => e.id === effect.id), all = at < 0 ? [effect, ...items] : items, now = Math.max(0, at);
 
@@ -163,22 +158,12 @@ function PhoneView({ effect, items, more, onOpen, onClose }: { effect: Listed; i
     if (now >= all.length - 4) more();
   }, [effect.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const swiped = (e: PointerEvent) => {
-    const from = start.current;
-    start.current = null;
-    if (!from) return;
-    const dx = e.clientX - from.x, dy = e.clientY - from.y;
-    if (Math.abs(dx) < SWIPE || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-    const next = all[now + (dx < 0 ? 1 : -1)];
-    if (next) onOpen(next);
-  };
+  const swipe = useSwipe(by => { const next = all[now + by]; if (next) onOpen(next); });
 
   return (
     <Modal className="stage full" label={effect.title} onClose={onClose}>
       {done => <>
-        {/* A move that starts at the edge of the screen is the phone's own Back. */}
-        <div className="swipe" onPointerDown={e => { start.current = e.isPrimary && e.clientX > EDGE && e.clientX < innerWidth - EDGE ? { x: e.clientX, y: e.clientY } : null; }}
-          onPointerUp={swiped} onPointerCancel={() => { start.current = null; }}>
+        <div className="swipe" {...swipe}>
           <EffectScreen effect={effect} />
         </div>
         <IconButton icon="close" label="Close" className="close glass" onClick={() => done()} />

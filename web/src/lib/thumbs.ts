@@ -2,6 +2,7 @@
 // one at a time on a canvas nobody sees, and kept for as long as the page is open.
 import type { Library } from './api';
 import { createPlayer, type Player } from './player.js';
+import { markFine, markTrying, stoppedLastTime } from './stopped';
 
 const made = new Map<string, Promise<string | null>>();
 let player: Player | null | undefined;
@@ -16,11 +17,15 @@ export function pictureOf(library: Library, manifest: { id: string }, glsl: stri
       await new Promise(r => setTimeout(r, 30));     // lets the page answer between pictures
       if (player === undefined) player = createPlayer(document.createElement('canvas'), library);
       if (!player || player.lost()) return null;
+      // One that stopped the preview would stop this too, and every picture after it.
+      if (stoppedLastTime(manifest.id)) return null;
       try {
         player.state.detail = null;
-        if (!player.load(manifest, glsl).ok) return null;
-        return 'data:image/jpeg;base64,' + (await player.picture());
-      } catch { return null; }
+        markTrying(manifest.id);
+        const picture = player.load(manifest, glsl).ok ? 'data:image/jpeg;base64,' + (await player.picture()) : null;
+        if (!player.lost()) markFine(manifest.id);
+        return picture;
+      } catch { if (!player.lost()) markFine(manifest.id); return null; }
     });
     queue = job.catch(() => null);
     made.set(key, job);

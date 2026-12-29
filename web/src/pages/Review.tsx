@@ -3,9 +3,10 @@ import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import { Card, Chips, counted, Frame, glowColor, matches, Menu, PageHead, Tools, useFilters, useTyped } from '../components/Browse';
 import { Choice, Failed, Loading } from '../components/bits';
 import { useAsk } from '../components/Dialog';
-import { NameField, standard, useWorkbench, type WorkDraft } from '../components/Workbench';
+import { NameField, useWorkbench, type WorkDraft } from '../components/Workbench';
 import { api, type Library, type Manifest } from '../lib/api';
 import { animate, type Loop } from '../lib/animate';
+import { standard } from '../lib/drafts';
 import { mayLeave, useLeaveGuard } from '../lib/leave';
 import { createPlayer, type Player } from '../lib/player.js';
 import { pictureOf } from '../lib/thumbs';
@@ -506,13 +507,13 @@ function AdminBench({ library, work, title, lead, history, back, busy, note, dir
   library: Library; work: WorkDraft; title: string; lead: ReactNode; history: string; back: string; busy: boolean; note: [string, boolean]; dirty: boolean; saved: string;
   changed: () => void; said: (t: string) => void; save: () => void; leave: () => void;
 }) {
-  const bench = useWorkbench(library, work);
+  const bench = useWorkbench(library, work, { historyTab: true });
   return (
     <Frame stage={bench.stage(true)} stageLabel="Preview" keepStage className="studio editing review">
       <PageHead back={{ label: back, onClick: leave }} title={title} field={<NameField draft={work} lockName onChange={changed} />} lead={<>{lead}{dirty ? ', with unsaved changes' : ''}</>}>
         <button type="button" className="main" disabled={!dirty || busy} aria-busy={busy || undefined} onClick={save}>{busy ? 'Saving' : 'Save changes'}</button>
       </PageHead>
-      {bench.panel(work, { history, changed, said, lockName: true, saved, note: <p className={'small message' + (note[1] ? ' bad' : '')} aria-live="polite">{note[0]}</p> })}
+      {bench.panel(work, { history, changed, said, saved, note: <p className={'small message' + (note[1] ? ' bad' : '')} aria-live="polite">{note[0]}</p> })}
     </Frame>
   );
 }

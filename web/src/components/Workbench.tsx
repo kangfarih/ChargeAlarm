@@ -4,12 +4,16 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { BUILTIN_PARAMS } from '../../shared/assemble.mjs';
 import { addControl, readControls, removeControl, setDefault, TYPES } from '../../shared/params.mjs';
-import { toMainImage } from '../../shared/mainimage.mjs';
+import { useLocation, useNavigate } from 'react-router';
+import { when } from '../lib/drafts';
 import { useCategories } from '../lib/queries';
+import { FINE_AFTER, markFine, markStopped, markTrying, stoppedLastTime } from '../lib/stopped';
 import { Chips } from './Browse';
 import { Choice, Face, Failed, Loading } from './bits';
+import { useWide } from '../lib/useWide';
 import { CodeEditor, helpersOf, type CodeError } from './CodeEditor';
-import { useAsk } from './Dialog';
+import { Modal, useAsk } from './Dialog';
+import { IconButton } from './Icon';
 import { api, type Library, type Manifest } from '../lib/api';
 import { animate, type Loop } from '../lib/animate';
 import { createPlayer, type Control, type ControlValue, type Player } from '../lib/player.js';
@@ -17,19 +21,15 @@ import { createPlayer, type Control, type ControlValue, type Player } from '../l
 /** What the editor works on. Pages change it in place, and redraw. */
 export interface WorkDraft { id: string; manifest: Manifest; glsl: string; revision: number | null; by_admin?: boolean }
 
-/** Older code, written as vec4 <id>(), in the standard mainImage form, which looks the same. Left as it is if it cannot be. */
-export function standard(id: string, glsl: string) {
-  try { return toMainImage(id, glsl); } catch { return glsl; }
-}
-
 // Controls are read from the code; the tab only tries values out and writes defaults back into it.
 const CODE = 0, PARAMS = 1, HISTORY = 3;
 
 /**
  * The preview and the tabs, for one draft at a time. [cur] is the draft on the phone, or null. Returns the pieces for
  * the page to place: the phone (stage), the tabs (panel), and build() to compile the draft after a change.
+ * [historyTab] is the admin's editor: History is a tab, and the category a field above the tabs.
  */
-export function useWorkbench(library: Library, cur: WorkDraft | null) {
+export function useWorkbench(library: Library, cur: WorkDraft | null, { historyTab = false }: { historyTab?: boolean } = {}) {
   const [part, setPart] = useState(CODE);
   const [low, setLow] = useState(0);
   const [live, setLive] = useState(1);
@@ -41,14 +41,21 @@ export function useWorkbench(library: Library, cur: WorkDraft | null) {
   const [fps, setFps] = useState(0);
   const helpers = useMemo(() => helpersOf(library.common, library.platform), [library]);
   const [playing, setPlaying] = useState(true);
-  const [lostPreview, setLost] = useState(false);
+  // The effect that stopped the preview, now or the last time it played: it waits for Play.
+  const [held, setHeld] = useState<'now' | 'before' | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [opened, setOpened] = useState(0);   // a new number starts the code editor over with the draft's text
+  const [settings, setSettings] = useState<React.CSSProperties | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const wide = useWide(), full = useFullScreen();
 
-  // The preview: one canvas and one player for as long as the page is open.
-  const host = useRef<HTMLDivElement>(null), other = useRef<HTMLCanvasElement>(null);
+  // The preview: one canvas and one player for as long as the page is open, and a new one after an effect stopped it.
+  const host = useRef<HTMLDivElement>(null), other = useRef<HTMLCanvasElement>(null), screen = useRef<HTMLDivElement>(null);
   const player = useRef<Player | null>(null), loop = useRef<Loop | null>(null);
+  const trial = useRef<{ id: string; since: number; frames: number } | null>(null), holding = useRef(false);
   const [noWebGL, setNoWebGL] = useState(false);
+  const settle = () => { if (trial.current) { markFine(trial.current.id); trial.current = null; } };
+  const hold = (how: 'now' | 'before' | null) => { holding.current = !!how; setHeld(how); };
   useEffect(() => {
     const canvas = document.createElement('canvas');
     host.current!.append(canvas);
@@ -57,97 +64,164 @@ export function useWorkbench(library: Library, cur: WorkDraft | null) {
     player.current = made;
     let frames = 0, since = 0;
     loop.current = animate(made, canvas, now => {
+      const t = trial.current;
+      if (t && ++t.frames > 3 && Date.now() - t.since > FINE_AFTER) settle();
       frames++;
       if (!since) since = now;
       else if (now - since > 1000) { setFps(Math.round(frames * 1000 / (now - since))); frames = 0; since = now; }
     });
-    loop.current.onlost = () => { setLost(true); setResult({ ok: false, text: 'The effect was too heavy and the preview stopped. Save your work, then reload the page.', errors: [] }); };
+    loop.current.onlost = () => {
+      if (latest.current) markStopped(latest.current.id);
+      trial.current = null;
+      hold('now'); setFps(0);
+      setResult({ ok: false, text: 'The effect was too heavy and the preview stopped. Make it lighter, then press Play.', errors: [] });
+    };
     setPlaying(loop.current.playing);
-    if (cur) build(cur);
-    return () => { clearTimeout(timer.current); loop.current?.stop(); made.destroy(); canvas.remove(); player.current = null; };
-  }, [library]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => { clearTimeout(timer.current); settle(); loop.current?.stop(); made.destroy(); canvas.remove(); player.current = null; };
+  }, [library, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+  const latest = useRef(cur);
+  latest.current = cur;
   // The picture behind the effect: on the alarm screen the effect bends it, over other apps it stands for the app.
   useEffect(() => {
     const c = other.current?.getContext('2d');
     if (c) { if (picture) cover(c, picture, 360, 780); else phone(c, 360, 780); }
     player.current?.useBackdrop(picture ? (b, w, h) => cover(b, picture, w, h) : null);
-  }, [picture]);
-  useEffect(() => { if (player.current) Object.assign(player.current.state, { live, kind: low, percent: low ? 20 : 80 }); }, [live, low, cur]);
+  }, [picture, attempt]);
+  useEffect(() => { if (player.current) Object.assign(player.current.state, { live, kind: low, percent: low ? 20 : 80, detail }); }, [live, low, cur, attempt, detail]);
 
-  /** Compiles the draft and shows what came of it under the tabs. False when it does not run. */
+  /** Compiles the draft and shows what came of it by the tabs. False when it does not run. */
   const build = (d = cur): boolean => {
-    if (!d || !player.current) return false;
+    if (!d || !player.current || holding.current) return false;
+    if (trial.current?.id !== d.id) { settle(); markTrying(d.id); }
+    trial.current = { id: d.id, since: Date.now(), frames: 0 };
     const r = player.current.load(d.manifest, d.glsl);
-    setResult({ ok: r.ok, errors: r.errors, text: r.ok ? 'It runs.' : r.errors.map(e => (e.line ? `Line ${e.line}: ` : '') + e.text).join('\n') });
+    if (!r.ok) settle();
+    setResult({ ok: r.ok, errors: r.errors, text: r.ok ? 'It runs' : r.errors.map(e => (e.line ? `Line ${e.line}: ` : '') + e.text).join('\n') });
     player.current.ready().catch(e => setResult(x => ({ ...x, ok: false, text: e.message })));
     return r.ok;
   };
   const tryDetail = (level: number | null) => { setDetail(level); if (player.current) player.current.state.detail = level; };
-  /** A draft was opened: start its preview from its own defaults. */
+  /** A draft was opened, or its text replaced: start its preview from its own defaults. */
   const open = (d: WorkDraft | null) => {
     if (player.current) for (const k of Object.keys(player.current.values)) delete player.current.values[k];
     clearTimeout(timer.current); tryDetail(null); setOpened(n => n + 1);
-    if (d) build(d); else player.current?.clear();
+    const before = !!d && stoppedLastTime(d.id);
+    hold(before ? 'before' : null);
+    if (before) setResult({ ok: false, text: 'This effect stopped the preview last time. Make it lighter, then press Play.', errors: [] });
+    if (d && !before) build(d); else { settle(); player.current?.clear(); }
   };
+  useEffect(() => { open(cur); }, [cur]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A new player, after Play or when the shared code arrived again, starts with the effect that is open.
+  const first = useRef(true);
+  useEffect(() => { if (first.current) { first.current = false; return; } build(); }, [attempt, library]); // eslint-disable-line react-hooks/exhaustive-deps
+  const play = () => { hold(null); setAttempt(n => n + 1); };
   /** Before Publish, Submit or Approve: compiled at the effect's own detail level, or an error to show. */
-  const mustRun = () => { clearTimeout(timer.current); tryDetail(null); if (!build()) throw new Error('Fix the shader first. The problem is shown under the code.'); };
+  const mustRun = () => {
+    clearTimeout(timer.current); tryDetail(null);
+    if (holding.current) throw new Error('This effect stopped the preview. Make it lighter, then press Play to try it.');
+    if (!build()) throw new Error('Fix the shader first. The problem is shown by the code.');
+  };
   const levels = cur ? readControls(cur.glsl).detail as { levels: string[]; default: number } | null : null;
+  const slow = result.ok && fps > 0 && fps < 45;
 
-  /** The phone, and under it the preview's settings while the draft is being edited. [extra] goes under the phone otherwise. */
+  const showSettings = () => {
+    const r = screen.current!.getBoundingClientRect();
+    setSettings(wide ? { inset: `auto auto ${Math.max(16, innerHeight - r.bottom)}px ${r.right + 16}px` } : {});
+  };
+
+  /** The phone. While the draft is being edited it has the preview's settings; otherwise [extra] goes under it. */
   const stage = (editing: boolean, extra?: ReactNode) => <>
-    <div className="screen">
-      <canvas ref={other} width={360} height={780} hidden={!!live} />
-      <div ref={host} className="layer" />
-      {!!live && cur && <Face dim={cur.manifest.dimCenter} low={low === 1} />}
-      {!cur && <div className="empty-screen soft small">Pick an effect to see it here.</div>}
+    <div ref={screen} className={'screen' + (full.on ? ' big' : '')}>
+      <div className="phone" onClick={!wide && editing && !full.on ? full.open : undefined}>
+        <canvas ref={other} width={360} height={780} hidden={!!live} />
+        <div ref={host} className="layer" />
+        {!!live && cur && !held && <Face dim={cur.manifest.dimCenter} low={low === 1} />}
+        {!cur && <div className="empty-screen soft small">Pick an effect to see it here.</div>}
+        {cur && held && <div className="empty-screen small">
+          <p>{held === 'now' ? 'This effect was too heavy and stopped.' : 'This effect stopped the preview last time.'}</p>
+          <button type="button" onClick={e => { e.stopPropagation(); play(); }}>Play</button>
+        </div>}
+      </div>
+      {full.on && <IconButton icon="close" label="Close full screen" className="glass close" onClick={full.close} />}
+      {cur && <div className="screen-controls">
+        {!held && <IconButton className="glass" icon={playing ? 'pause' : 'play'} label={playing ? 'Pause' : 'Play'} onClick={() => { if (loop.current) { loop.current.playing = !loop.current.playing; setPlaying(loop.current.playing); } }} />}
+        {editing && <IconButton className="glass" icon="settings" label="Preview settings" onClick={showSettings} />}
+        {!full.on && (!editing || !wide) && <IconButton className="glass" icon="full" label="Full screen" onClick={full.open} />}
+      </div>}
     </div>
     {noWebGL && <p className="bad small">The preview needs WebGL2, which this browser does not have.</p>}
     {!editing && extra}
-    {cur && editing && <div className="controls">
-      <Choice label="Alarm" options={[[0, 'Charged'], [1, 'Low battery']]} value={low} onPick={setLow} />
-      <Choice label="Where it plays" options={[[1, 'Alarm screen'], [0, 'Over other apps']]} value={live} onPick={setLive} />
-      {levels && <Choice label="Detail" options={levels.levels.map((l, i) => [i, l] as [number, string])} value={detail ?? levels.default} onPick={v => { tryDetail(v); build(); }} />}
-      <label className="button small">Background picture<input type="file" accept="image/*" className="hidden" onChange={async e => {
-        const f = e.target.files?.[0];
-        e.target.value = '';
-        if (!f) return;
-        try { setPicture(await createImageBitmap(f)); setPictureFailed(false); } catch { setPictureFailed(true); }
-      }} /></label>
-      {picture && <button type="button" className="quiet small" onClick={() => setPicture(null)}>Remove picture</button>}
-      <button type="button" onClick={() => { if (loop.current) { loop.current.playing = !loop.current.playing; setPlaying(loop.current.playing); } }}>{playing ? 'Pause' : 'Play'}</button>
+    {cur && editing && settings && <Modal light className="preview-settings sheet" label="Preview settings" style={settings} onClose={() => setSettings(null)}>{done => <>
+      <div className="field"><span className="small soft">Alert</span><Choice label="Alert" options={[[0, 'Charged'], [1, 'Low battery']]} value={low} onPick={setLow} /></div>
+      <div className="field"><span className="small soft">Where it plays</span><Choice label="Where it plays" options={[[1, 'Alarm screen'], [0, 'Over other apps']]} value={live} onPick={setLive} /></div>
+      {levels && <div className="field"><span className="small soft">Detail</span><Choice label="Detail" options={levels.levels.map((l, i) => [i, l] as [number, string])} value={detail ?? levels.default} onPick={v => { tryDetail(v); build(); }} /></div>}
+      <div className="between"><span>Background picture</span><span className="row">
+        {picture && <button type="button" className="quiet" onClick={() => setPicture(null)}>Remove</button>}
+        <label className="button">Choose<input type="file" accept="image/*" className="hidden" onChange={async e => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (!f) return;
+          try { setPicture(await createImageBitmap(f)); setPictureFailed(false); } catch { setPictureFailed(true); }
+        }} /></label></span></div>
       {pictureFailed && <p className="bad small">That picture could not be opened. Try a JPEG or PNG.</p>}
-      {result.ok && fps > 0 && <p className={'small speed ' + (fps < 45 ? 'bad' : 'soft')}>{fps} frames a second on this computer.{fps < 45 ? ' Phones are slower, so try a lower detail or fewer loops.' : ''}</p>}
-    </div>}
+      {result.ok && fps > 0 && <p className="small soft">{fps} frames a second on this {wide ? 'computer' : 'phone'}</p>}
+      {!wide && <button type="button" className="main big" onClick={() => done()}>Done</button>}
+    </>}</Modal>}
   </>;
 
   /**
    * The tabs for [d]. [history] is the address of its earlier saves, [changed] redraws the page after an edit, and
-   * [said] tells the page what happened when an earlier save was opened. [lockName] keeps the name as it is.
-   * [saved] is the code as last saved (null for a draft never saved), so the Controls tab can mark new defaults.
+   * [said] tells the page what happened when an earlier save was opened. [saved] is the code to compare the controls
+   * with, to mark new defaults: as last saved, or, when [autosaves], as it was when the editor opened.
    */
-  const panel = (d: WorkDraft, { history, changed, said, saved, note }: { history: string; changed: () => void; said: (text: string) => void; lockName?: boolean; saved?: string | null; note?: ReactNode }) => <>
-    <CategoryField key={'cat:' + d.id + ':' + opened} draft={d} onChange={changed} />
+  const panel = (d: WorkDraft, { history, changed, said, saved, note, readOnly = false, autosaves = false }: { history: string; changed: () => void; said: (text: string) => void; saved?: string | null; note?: ReactNode; readOnly?: boolean; autosaves?: boolean }) => <>
+    {historyTab && <CategoryField key={'cat:' + d.id + ':' + opened} draft={d} onChange={changed} />}
     {note}
-    <Chips label="What to edit" value={String(part)} onPick={v => setPart(Number(v))} options={[{ value: String(CODE), text: 'Code' }, { value: String(PARAMS), text: 'Controls' }, { value: String(HISTORY), text: 'History' }]} />
-    <pre className={'code out' + (result.ok ? ' soft' : ' bad')} aria-live="polite">{result.text}</pre>
-    {part === CODE && <CodeEditor key={d.id + ':' + opened} value={d.glsl} errors={result.errors} helpers={helpers} words={readControls(d.glsl).params.map(p => 'p_' + p.name)}
+    <div className="parts">
+      <Chips label="What to edit" value={String(part)} onPick={v => setPart(Number(v))} options={[{ value: String(CODE), text: 'Code' }, { value: String(PARAMS), text: 'Controls' }, ...(historyTab ? [{ value: String(HISTORY), text: 'History' }] : [])]} />
+      {result.ok && <span className="small soft runs" role="status">It runs</span>}
+    </div>
+    {!result.ok && <pre className="code out bad" aria-live="polite">{result.text}</pre>}
+    {slow && <p className="small bad">{fps} frames a second here. {wide ? 'Phones are slower, so try' : 'Try'} a lower detail or fewer loops.</p>}
+    {part === CODE && <CodeEditor key={d.id + ':' + opened + readOnly} readOnly={readOnly} value={d.glsl} errors={result.errors} helpers={helpers} words={readControls(d.glsl).params.map(p => 'p_' + p.name)}
       onChange={text => { d.glsl = text; clearTimeout(timer.current); timer.current = setTimeout(() => build(), 350); changed(); }} />}
-    {part === PARAMS && <div className="panel controls-panel"><Params key={d.id + ':' + opened} draft={d} player={player.current} saved={saved ?? null}
+    {part === PARAMS && <fieldset disabled={readOnly} className="panel controls-panel"><Params key={d.id + ':' + opened} draft={d} player={player.current} saved={saved ?? null} autosaves={autosaves}
       onChange={() => { build(); changed(); }}
       onEdit={() => {
         // The value shows at once; the shader takes the new default a moment later, then the tried value can go.
         changed(); clearTimeout(timer.current);
         timer.current = setTimeout(() => { if (player.current) for (const p of readControls(d.glsl).params) delete player.current.values[p.name]; build(d); }, 350);
       }} />
-      <Look key={'look:' + d.id + ':' + opened} draft={d} library={library} onChange={rebuild => { if (rebuild) build(); changed(); }} /></div>}
-    {part === HISTORY && <div className="panel"><History key={d.id + ':' + d.revision} draft={d} base={history} onOpen={old => {
-      d.manifest = { ...old.manifest, id: d.id, params: [] }; d.glsl = old.glsl;
-      setOpened(n => n + 1); build(d); changed(); setPart(CODE);
-      said(`Opened save ${old.revision}, from ${new Date(old.saved_at).toLocaleString()}. Save to keep it, or leave without saving to go back.`);
+      <Look key={'look:' + d.id + ':' + opened} draft={d} library={library} onChange={rebuild => { if (rebuild) build(); changed(); }} /></fieldset>}
+    {historyTab && part === HISTORY && <div className="panel"><History key={d.id + ':' + d.revision} draft={d} base={history} onOpen={old => {
+      replace(d, old); changed();
+      said(`Opened the version from ${when(old.saved_at)}. Save to keep it, or leave without saving to go back.`);
     }} /></div>}
   </>;
+  /** Puts an earlier save in the editor. */
+  const replace = (d: WorkDraft, old: Saved) => {
+    d.manifest = { ...old.manifest, id: d.id, params: [] }; d.glsl = old.glsl;
+    open(d); setPart(CODE);
+  };
 
-  return { player, build, open, mustRun, tryDetail, result, lostPreview, stage, panel };
+  return { player, build, open, replace, mustRun, tryDetail, result, held: !!held, stage, panel };
+}
+
+/** Full screen is a step in the browser's history, so Back closes it. Escape does too. */
+function useFullScreen() {
+  const navigate = useNavigate(), location = useLocation(), on = !!location.state?.full;
+  useEffect(() => {
+    if (!on) return;
+    // Everything behind it is out of reach until it closes.
+    const rest = [...document.querySelectorAll<HTMLElement>('#top, #tabs, main > .head, main > .side, footer')];
+    const from = document.activeElement as HTMLElement | null;
+    for (const e of rest) e.inert = true;
+    document.querySelector<HTMLElement>('.screen.big .close')?.focus();
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) navigate(-1); };
+    addEventListener('keydown', key);
+    return () => { for (const e of rest) e.inert = false; removeEventListener('keydown', key); from?.focus?.(); };
+  }, [on, navigate]);
+  return { on, open: () => navigate(location.pathname + location.search, { state: { ...location.state, full: true } }), close: () => navigate(-1) };
 }
 
 /**
@@ -247,7 +321,7 @@ const same = (a: ControlValue | undefined, b: ControlValue | undefined) => JSON.
  * Save keeps it, and the apps start from it. [saved] is the code as it was last saved, to mark what changed since.
  * Speed and Intensity are set by people in the app, so for those the tab only tries values out.
  */
-function Params({ draft, player, saved, onChange, onEdit }: { draft: WorkDraft; player: Player | null; saved: string | null; onChange: () => void; onEdit: () => void }) {
+function Params({ draft, player, saved, autosaves, onChange, onEdit }: { draft: WorkDraft; player: Player | null; saved: string | null; autosaves: boolean; onChange: () => void; onEdit: () => void }) {
   const ask = useAsk();
   const [, render] = useReducer((n: number) => n + 1, 0);
   const values = player?.values ?? {};
@@ -268,7 +342,7 @@ function Params({ draft, player, saved, onChange, onEdit }: { draft: WorkDraft; 
   return (
     <>
       {read.errors.map(e => <p key={e.line} className="bad small">Line {e.line}: {e.text}</p>)}
-      {saved !== null && changes > 0 && <p className="note small">{changes === 1 ? '1 control has' : `${changes} controls have`} a new default that is not saved yet.</p>}
+      {!autosaves && saved !== null && changes > 0 && <p className="note small">{changes === 1 ? '1 control has' : `${changes} controls have`} a new default that is not saved yet.</p>}
       {controls.map(p => {
         const own = read.params.some(x => x.name === p.name);
         const value = own ? (p.default as ControlValue) : values[p.name] ?? p.default;
@@ -281,39 +355,40 @@ function Params({ draft, player, saved, onChange, onEdit }: { draft: WorkDraft; 
         return (
           <div className={'param' + (changed ? ' changed' : '')} key={p.name}>
             <ControlInput p={p} value={value} set={set} />
-            {own ? <div className="edit soft">p_{p.name}{changed && <span className="tag">not saved</span>}
-              {changed && <button type="button" onClick={() => { delete values[p.name]; edit(setDefault(draft.glsl, p.name, was!)); }}>Back to the saved value</button>}
+            {own ? <div className="edit soft">p_{p.name}{changed && <span className="tag">{autosaves ? 'changed' : 'not saved'}</span>}
+              {changed && <button type="button" onClick={() => { delete values[p.name]; edit(setDefault(draft.glsl, p.name, was!)); }}>{autosaves ? 'Undo' : 'Back to the saved value'}</button>}
               <button type="button" onClick={() => { delete values[p.name]; edit(removeControl(draft.glsl, p.name)); }}>Remove</button></div>
               : <div className="edit soft">Set by people in the app. Here it only tries values out.</div>}
           </div>
         );
       })}
-      <p className="small soft">Declared at the top of the code, like <code>uniform float p_size; // @range(0.5, 2.0) @default(1.0)</code>. A value you set here becomes the control's default in the code, which Save keeps and the apps start from.</p>
+      <p className="small soft">Declared at the top of the code, like <code>uniform float p_size; // @range(0.5, 2.0) @default(1.0)</code>. A value you set here becomes the control's default in the code, and the apps start from it.</p>
       <button type="button" onClick={add}>Add a control</button>
     </>
   );
 }
 
-interface Saved { revision: number; saved_at: string; manifest: Manifest; glsl: string }
+export interface Saved { revision: number; saved_at: string; manifest: Manifest; glsl: string }
 
-/** Earlier saves of the draft, newest first. Opening one puts it in the editor; saving keeps it. */
-function History({ draft, base, onOpen }: { draft: WorkDraft; base: string; onOpen: (old: Saved) => void }) {
+/** Earlier versions of the draft, newest first. Opening one puts it in the editor. */
+export function History({ draft, base, onOpen }: { draft: WorkDraft; base: string; onOpen: (old: Saved) => void | Promise<void> }) {
   const ask = useAsk();
   const list = useQuery({
-    queryKey: ['history', base, draft.revision], enabled: !!draft.revision, gcTime: 0,
+    queryKey: ['history', base, draft.revision], enabled: !!draft.revision, gcTime: 0, staleTime: 0,
     queryFn: () => api<{ revision: number; saved_at: string; by_admin?: boolean }[]>('GET', `${base}/history`),
   });
-  if (!draft.revision) return <p className="soft small">Earlier saves show here once you have saved this effect twice.</p>;
-  if (list.isPending) return <Loading>Looking for earlier saves…</Loading>;
-  if (list.isError) return <Failed error={list.error} retry={() => list.refetch()}>The earlier saves could not be loaded.</Failed>;
-  if (!list.data.length) return <p className="soft small">No earlier saves yet. Each time you save, the version before it is kept here, the newest 30.</p>;
+  const none = <p className="soft small">No earlier versions yet.</p>;
+  if (!draft.revision) return none;
+  if (list.isPending) return <Loading>Looking for earlier versions…</Loading>;
+  if (list.isError) return <Failed error={list.error} retry={() => list.refetch()}>The earlier versions could not be loaded.</Failed>;
   return (
     <>
-      <p className="soft small">The version before each save, newest first. This is save {draft.revision}{draft.by_admin ? ', changed by the admin' : ''}.</p>
+      <p className="soft small">Opening one puts it in the editor. The newest 30 are kept.{draft.by_admin ? ' The version you have now was changed by the admin.' : ''}</p>
+      {!list.data.length && none}
       <ul className="history">{list.data.map(h => (
-        <li key={h.revision}><span>Save {h.revision} <span className="soft small">{new Date(h.saved_at).toLocaleString()}</span>{h.by_admin && <span className="tag">changed by the admin</span>}</span>
-          <button type="button" className="small" onClick={async () => {
-            try { onOpen(await api<Saved>('GET', `${base}/history/${h.revision}`)); } catch (e) { ask((e as Error).message); }
+        <li key={h.revision}><span className="when">{when(h.saved_at)}{h.by_admin && <span className="soft small">Changed by the admin</span>}</span>
+          <button type="button" aria-label={`Open the version from ${when(h.saved_at)}`} onClick={async () => {
+            try { await onOpen(await api<Saved>('GET', `${base}/history/${h.revision}`)); } catch (e) { ask((e as Error).message); }
           }}>Open</button></li>
       ))}</ul>
     </>

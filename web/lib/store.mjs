@@ -228,7 +228,8 @@ export async function saveDraft(person, id, { manifest, glsl, revision }) {
     if (id !== idFromTitle(m.title) && !(person.admin && await builtIn(id))) throw new Refused(400, 'The name does not fit this effect. Please make it again.');
     const { rows: [{ count }] } = await client.query('select count(*)::int from drafts where owner = $1', [person.githubId]);
     const most = person.guest ? GUEST.drafts : 50;
-    if (count >= most) throw new Refused(409, `You have ${most} effects, which is the most${person.guest ? ' for a guest' : ''}. Delete one first.`);
+    // A full account must not keep the admin from updating one of the app's own effects.
+    if (count >= most && !(person.admin && await builtIn(id))) throw new Refused(409, `You have ${most} effects, which is the most${person.guest ? ' for a guest' : ''}. Delete one first.`);
     const { rows } = await client.query(
       'insert into drafts (id, owner, manifest, glsl) values ($1, $2, $3, $4) on conflict do nothing returning revision', [id, person.githubId, JSON.stringify(m), glsl]);
     if (!rows.length) throw new Refused(409, 'That name is already used. Please pick another.');

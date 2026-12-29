@@ -499,8 +499,12 @@ enum GeneratedShaders {
     float runeDist(int rune, float2 g) {
         if (rune < 0) return min(length(g - float2(0.3, 0.35)), length(g - float2(0.3, 0.65))) - 0.04;
         float d = 1e3;
-        for (int i = RUNE_START[rune]; i < RUNE_START[rune + 1]; i++)
+        // No rune has more than 5 strokes. The Studio only takes loops with a fixed number of rounds.
+        for (int k = 0; k < 5; k++) {
+            int i = RUNE_START[rune] + k;
+            if (i >= RUNE_START[rune + 1]) break;
             d = min(d, segDist(g, RUNE_STROKES[i].xy, RUNE_STROKES[i].zw));
+        }
         return d;
     }
 

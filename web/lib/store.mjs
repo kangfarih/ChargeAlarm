@@ -187,12 +187,16 @@ export const savedVersion = (person, id, revision) => tx(async client => {
 /** The admin revises someone's draft. It stays theirs; the save is marked as the admin's, and theirs is kept in history. */
 export const saveAdminDraft = (admin, githubId, id, { manifest, glsl, revision }) => tx(async client => {
   const m = clean(id, manifest, glsl);
+  // Submitting locks the person too, so an effect cannot go into review between this look and the save.
+  await client.query('select 1 from people where github_id = $1 for update', [githubId]);
+  const { rows: held } = await client.query(`select 1 from submissions where id = $1 and owner = $2 and status = 'submitted'`, [id, githubId]);
+  if (held.length) throw new Refused(409, 'This effect is waiting for review now. Edit it from Review.', 'waiting');
   await keepOld(client, githubId, id, revision);
   const { rows } = await client.query(
     `update drafts set manifest = $1, glsl = $2, revision = revision + 1, updated_at = now(), saved_by = $6
      where owner = $3 and id = $4 and revision = $5 returning revision`,
     [JSON.stringify(m), glsl, githubId, id, revision, admin.githubId]);
-  if (!rows.length) throw new Refused(409, 'This draft changed or was deleted. Reload and try again.');
+  if (!rows.length) throw new Refused(409, 'The author changed or deleted this draft since you opened it. Copy your code, then open it again.', 'changed');
   return rows[0];
 });
 
@@ -251,6 +255,11 @@ export async function saveDraft(person, id, { manifest, glsl, revision, keep = t
     if (!rows.length) throw new Refused(409, 'That name is already used. Please pick another.');
     return rows[0];
   });
+}
+
+/** An author's draft can change while the admin looks at it, so the admin's page says which save it showed. */
+function mustBeSeen(draft, revision) {
+  if (revision !== undefined && draft.revision !== revision) throw new Refused(409, 'The author changed this draft since you opened it. Check it again.', 'changed');
 }
 
 const ownDraft = async (client, person, id) => {
@@ -327,14 +336,15 @@ export const publishDraft = (person, id, picture) => tx(async client => {
  * Only guests: authors signed in with GitHub submit their own. And only guests who have accepted the terms, which
  * give the permission to show and offer the effect.
  */
-export const publishTheirDraft = (githubId, id, picture) => tx(async client => {
+export const publishTheirDraft = (githubId, id, picture, revision) => tx(async client => {
   const { rows: [author] } = await client.query('select terms_at, blocked, coalesce(guest, false) as guest from people where github_id = $1', [githubId]);
   if (!author) throw new Refused(404, 'That account is gone.');
   if (!author.guest) throw new Refused(403, 'Only a guest\'s draft can be published from here. Authors who signed in with GitHub submit their own.');
   if (!author.terms_at) throw new Refused(409, 'They have not accepted the terms yet, so their draft cannot be published. They accept them when they first submit an effect.', 'terms');
   if (author.blocked) throw new Refused(409, 'That account is blocked.');
-  const { rows: [d] } = await client.query('select manifest, glsl from drafts where owner = $1 and id = $2 for update', [githubId, id]);
+  const { rows: [d] } = await client.query('select manifest, glsl, revision from drafts where owner = $1 and id = $2 for update', [githubId, id]);
   if (!d) throw new Refused(404, 'This draft was deleted.');
+  mustBeSeen(d, revision);
   if (await builtIn(id) && String(githubId) !== process.env.ADMIN_GITHUB_ID) throw new Refused(409, 'An effect in the app has this name, so this draft cannot be published under it.');
   const { rows: other } = await client.query('select 1 from versions where id = $1 and owner is distinct from $2 limit 1', [id, githubId]);
   if (other.length) throw new Refused(409, "Someone else's effect is published under this name, so this draft cannot be published under it.");
@@ -382,12 +392,13 @@ export const submit = (person, id) => tx(async client => {
  * The admin sends someone's saved draft into review for them, as if they pressed Submit, so it waits on Review
  * for approval. Unlike Submit, it does not need the author to have accepted the terms: the admin decides that.
  */
-export const submitTheirDraft = (githubId, id) => tx(async client => {
+export const submitTheirDraft = (githubId, id, revision) => tx(async client => {
   const { rows: [author] } = await client.query('select blocked from people where github_id = $1 for update', [githubId]);
   if (!author) throw new Refused(404, 'That account is gone.');
   if (author.blocked) throw new Refused(409, 'That account is blocked.');
-  const { rows: [d] } = await client.query('select manifest, glsl from drafts where owner = $1 and id = $2 for update', [githubId, id]);
+  const { rows: [d] } = await client.query('select manifest, glsl, revision from drafts where owner = $1 and id = $2 for update', [githubId, id]);
   if (!d) throw new Refused(404, 'This draft was deleted.');
+  mustBeSeen(d, revision);
   const m = clean(id, d.manifest, d.glsl);
   await mustCompile(m, d.glsl);
   const { rows: waiting } = await client.query(`select 1 from submissions where id = $1 and owner = $2 and status = 'submitted'`, [id, githubId]);
@@ -405,7 +416,8 @@ export async function withdraw(person, number) {
 export const queue = () => query(
   `select s.number, s.id, s.manifest, s.glsl, s.created_at, p.username, p.github_id, coalesce(p.guest, false) as guest,
      s.edited_by is not null as edited,
-     (select source from versions v where v.id = s.id and listed) as published_source
+     (select source from versions v where v.id = s.id and listed) as published_source,
+     (select v.manifest->>'title' from versions v where v.id = s.id and listed) as published_title
    from submissions s left join people p on p.github_id = s.owner where status = 'submitted' order by number`);
 
 const waiting = async (client, number) => {
@@ -414,8 +426,13 @@ const waiting = async (client, number) => {
   return rows[0];
 };
 
-export const approve = (number, picture) => tx(async client => {
+/** [seen] is the effect as the admin's page showed it, so what is published is what was checked. */
+export const approve = (number, picture, seen) => tx(async client => {
   const s = await waiting(client, number);
+  if (seen) {
+    const { rows } = await client.query('select 1 from submissions where number = $1 and glsl = $2 and manifest::jsonb = $3::jsonb', [number, String(seen.glsl), JSON.stringify(seen.manifest ?? null)]);
+    if (!rows.length) throw new Refused(409, 'This effect was changed since you opened it. Check it again.', 'changed');
+  }
   if (await builtIn(s.id) && s.owner !== process.env.ADMIN_GITHUB_ID) throw new Refused(409, 'An effect in the app now has this name. Reject it and ask for another name.');
   const result = await publishInto(client, { id: s.id, manifest: s.manifest, glsl: s.glsl, picture, owner: s.owner });
   await client.query(`update submissions set status = 'published' where number = $1`, [number]);

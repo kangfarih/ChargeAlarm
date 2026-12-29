@@ -64,11 +64,20 @@
       ]
     },
     {
-      "source": "/((?!assets/|api/|fx/|thumb/|catalog\\.).*)",
+      "source": "/((?!assets/|app/|textures/|api/|fx/|thumb/|catalog\\.).*)",
       "headers": [
         {
           "key": "Cache-Control",
           "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/(app|textures)/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=86400, stale-while-revalidate=604800"
         }
       ]
     },

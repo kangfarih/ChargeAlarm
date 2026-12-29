@@ -59,6 +59,17 @@ its real security headers, the way Vercel does. `npx tsc -p web` checks the type
   once to get the new build. Files in `assets/` keep for a year, because their names change with their content;
   `index.html` is checked every time.
 
+## What Vercel keeps in its cache
+
+Most visits are answered from Vercel's cache and never wake the database. The rules are in `lib/http.mjs`:
+
+- **What Discover lists** (`LISTED`): after a minute the next visitor still gets the old answer, for up to a day, while a
+  fresh one is fetched behind it. `/library.json` (`LIBRARY`) does the same after an hour.
+- **The pictures of published versions** (`picture`): kept until their effect is unpublished, and checked once a day.
+- **The signed list, the code the apps download and the rest** (`CACHED`): an hour, and never shown old after that.
+- Publishing, unpublishing and changing categories empty all of it at once, except the pictures of other effects.
+- The app's own pictures and textures (`/app/`, `/textures/`) are files, kept by the browser for a day (`vercel.json`).
+
 ## The Admin pages
 
 Only the admin can open them. `src/pages/Admin.tsx` reads the address, and each list has a file in `src/pages/admin/`.

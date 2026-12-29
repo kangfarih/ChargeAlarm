@@ -41,7 +41,7 @@ const theme = EditorView.theme({
   '.cm-scroller': { fontFamily: 'ui-monospace, Menlo, Consolas, monospace', fontSize: '13px', lineHeight: '1.55' },
   '.cm-content': { padding: '14px 0', caretColor: 'var(--mint)' },
   '.cm-gutters': { background: 'transparent', color: 'var(--soft)', border: 'none' },
-  '.cm-activeLine, .cm-activeLineGutter': { background: 'rgb(93 255 168 / .06)' },
+  '.cm-activeLine, .cm-activeLineGutter': { background: 'var(--wash)' },
   '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': { background: 'rgb(93 255 168 / .22) !important' },
   '.cm-tooltip': { background: 'var(--panel)', border: '1px solid var(--line)', color: 'var(--ink)' },
   '.cm-tooltip-autocomplete ul li[aria-selected]': { background: 'rgb(93 255 168 / .25)', color: 'var(--ink)' },

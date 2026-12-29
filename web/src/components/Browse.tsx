@@ -40,10 +40,11 @@ export function Tools({ label, placeholder, value, onChange, children }: { label
   );
 }
 
-export function Menu<T extends string>({ label, value, options, onPick }: { label: string; value: T; options: readonly (readonly [T, string])[]; onPick: (v: T) => void }) {
+/** [plain] shows only the value, as a word that opens a list; the label stays for screen readers. */
+export function Menu<T extends string>({ label, value, options, onPick, plain }: { plain?: boolean; label: string; value: T; options: readonly (readonly [T, string])[]; onPick: (v: T) => void }) {
   return (
-    <label className="menu">
-      <span className="soft small">{label}</span>
+    <label className={plain ? 'menu plain' : 'menu'}>
+      <span className={plain ? 'hidden' : 'soft small'}>{label}</span>
       <select value={value} onChange={e => onPick(e.target.value as T)}>{options.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>
     </label>
   );

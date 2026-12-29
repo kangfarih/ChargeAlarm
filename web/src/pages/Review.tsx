@@ -6,7 +6,6 @@ import { useAsk } from '../components/Dialog';
 import { NameField, standard, useWorkbench, type WorkDraft } from '../components/Workbench';
 import { api, type Library, type Manifest } from '../lib/api';
 import { animate, type Loop } from '../lib/animate';
-import { light } from '../lib/glow';
 import { mayLeave, useLeaveGuard } from '../lib/leave';
 import { createPlayer, type Player } from '../lib/player.js';
 import { pictureOf } from '../lib/thumbs';
@@ -89,7 +88,6 @@ function Queue({ myId }: { myId: string }) {
     await act(`${name} is blocked.`, () => api('POST', `/api/admin/people/${githubId}/block`, { blocked: true }), 'block:' + githubId);
     return true;
   };
-  useEffect(() => { light(null); }, [tab]);
   // The editor and the review page come before the loading and failed screens: a refresh that fails must not close them.
   if (editing && 'draft' in editing) {
     const d = editing.draft;

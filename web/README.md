@@ -71,6 +71,7 @@ GitHub accounts.
 
 `GET /api/effects?q=&category=&sort=popular|newest|name&limit=24&offset=0` lists the app's own effects and the published
 ones together, searched and sorted by the database, and answers `{ items, total, next }`. `GET /api/effects/<id>` is one.
+The list is the same for everyone, so which effects are yours is a separate answer: `GET /api/mine`, their ids.
 A debug build of the app uses it with `-PcatalogUrl=http://10.0.2.2:5180` (the emulator's address for your computer).
 The app refuses a list signed with a throwaway key, unless you temporarily put its public key in `Catalog.kt`.
 

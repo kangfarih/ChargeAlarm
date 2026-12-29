@@ -24,6 +24,31 @@ class Store(context: Context) {
         get() = prefs.getString("theme", null).let { name -> ThemeMode.entries.firstOrNull { it.name == name } } ?: ThemeMode.SYSTEM
         set(value) = prefs.edit().putString("theme", value.name).apply()
 
+    /** What was missing when the setup card on Home was folded, or null while it is open. */
+    var setupFolded: Set<String>?
+        get() = prefs.getStringSet("setupFolded", null)?.toSet()
+        set(value) = prefs.edit().putStringSet("setupFolded", value).apply()
+
+    var lockTest: LockTest
+        get() = prefs.getString("lockTest", null).let { name -> LockTest.entries.firstOrNull { it.name == name } } ?: LockTest.NEW
+        set(value) = prefs.edit().putString("lockTest", value.name).apply()
+
+    /** When the test on a locked phone rings, or 0 while none is waiting. */
+    var lockTestAt: Long
+        get() = prefs.getLong("lockTestAt", 0)
+        set(value) = prefs.edit().putLong("lockTestAt", value).apply()
+
+    fun endLockTest(result: LockTest) = prefs.edit().putString("lockTest", result.name).putLong("lockTestAt", 0).apply()
+
+    /** Decided the first time only: someone who has used the app before, with all allowed, is not asked to test it. */
+    fun startLockTest(context: Context, ready: Boolean): LockTest {
+        if (!prefs.contains("lockTest")) {
+            val app = context.packageManager.getPackageInfo(context.packageName, 0)
+            lockTest = if (ready && app.lastUpdateTime > app.firstInstallTime) LockTest.SKIPPED else LockTest.NEW
+        }
+        return lockTest
+    }
+
     var runtime: Runtime
         get() {
             val json = prefs.getString("runtime", null) ?: return Runtime()

@@ -52,6 +52,8 @@ class AlarmActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         shown = store.runtime.active ?: return finish()
+        // It opened on a phone that was locked or off, so alarms work there.
+        if (intent.getBooleanExtra(BY_ITSELF, false)) store.endLockTest(LockTest.PASSED)
         AlarmOverlay.screenShowing = true
         AlarmOverlay.hide()
     }
@@ -64,6 +66,11 @@ class AlarmActivity : ComponentActivity() {
     override fun onDestroy() {
         store.prefs.unregisterOnSharedPreferenceChangeListener(listener)
         super.onDestroy()
+    }
+
+    companion object {
+        /** Set when the phone opened the screen, not a tap on the notification. */
+        const val BY_ITSELF = "byItself"
     }
 
     @androidx.compose.runtime.Composable

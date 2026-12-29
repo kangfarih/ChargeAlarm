@@ -77,6 +77,11 @@ class Alarm(private val context: Context) {
             context, 10, Intent(context, AlarmActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        // The same screen, opened by the phone instead of a tap.
+        val byItself = PendingIntent.getActivity(
+            context, 14, Intent(context, AlarmActivity::class.java).putExtra(AlarmActivity.BY_ITSELF, true),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
         val builder = Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_battery)
             .setContentTitle(title)
@@ -90,7 +95,7 @@ class Alarm(private val context: Context) {
             .setDeleteIntent(MonitorService.pending(context, MonitorService.SNOOZE, 13))
             .addAction(action("Snooze $snoozeMinutes min", MonitorService.SNOOZE, 11))
             .addAction(action(kind.stopTitle, MonitorService.STOP, 12))
-        if (config.fullScreen) builder.setFullScreenIntent(screen, true)
+        if (config.fullScreen) builder.setFullScreenIntent(byItself, true)
         notifications.notify(ID, builder.build())
         if (config.fullScreen) config.playing?.let {
             AlarmOverlay.show(context, kind, percent, it, snoozeMinutes, config.speed, config.intensity, config.tuning)

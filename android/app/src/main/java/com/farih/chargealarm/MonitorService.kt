@@ -2,6 +2,7 @@ package com.farih.chargealarm
 
 import org.json.JSONObject
 import android.app.AlarmManager
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -13,7 +14,10 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -22,6 +26,11 @@ import androidx.core.content.ContextCompat
 class MonitorService : Service() {
     private lateinit var store: Store
     private lateinit var alarm: Alarm
+    private val handler = Handler(Looper.getMainLooper())
+    private val awake by lazy {
+        getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "chargealarm:test")
+            .apply { setReferenceCounted(false) }
+    }
     private var shown: String? = null
     // True until the saved alarm state has been dealt with after a (re)start.
     private var stale = true
@@ -83,6 +92,16 @@ class MonitorService : Service() {
                     startActivity(Intent(this, AlarmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
             }
+            TEST_LOCKED -> store.lockTestAt.let { at ->
+                val wait = at - System.currentTimeMillis()
+                if (at > 0 && wait > 0) {
+                    // A locked phone may sleep before the time is up.
+                    awake.acquire(wait + LockTest.OPENS_IN_MS + 2_000)
+                    handler.postDelayed({ if (store.lockTestAt == at) ringLocked() }, wait)
+                    // Left ringing, a test nobody sees would keep real alarms from starting.
+                    handler.postDelayed({ if (store.lockTestAt == at) missed() }, wait + LockTest.OPENS_IN_MS)
+                }
+            }
             REPEAT -> store.runtime.active?.let(::ring)
         }
         return START_STICKY
@@ -90,6 +109,7 @@ class MonitorService : Service() {
 
     override fun onDestroy() {
         unregisterReceiver(receiver)
+        handler.removeCallbacksAndMessages(null)
         alarm.stop()
         super.onDestroy()
     }
@@ -117,6 +137,25 @@ class MonitorService : Service() {
         alarm.start(active.kind, active.percent, config, settings.snoozeMinutes)
         cancel(REPEAT)
         if (config.repeatMinutes > 0) schedule(REPEAT, System.currentTimeMillis() + config.repeatMinutes * 60_000L)
+    }
+
+    /** The test on a locked phone. The alarm screen itself reports that it opened. */
+    private fun ringLocked() {
+        val settings = store.settings
+        val kind = LockTest.kind(settings)
+        val inUse = getSystemService(PowerManager::class.java).isInteractive &&
+            !getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        if (inUse || kind == null) return store.endLockTest(LockTest.IN_USE)
+        val active = Active(kind, isTest = true, percent = settings[kind].level)
+        store.runtime = store.runtime.copy(active = active)
+        ring(active)
+    }
+
+    private fun missed() {
+        store.endLockTest(LockTest.MISSED)
+        if (store.runtime.active?.isTest != true) return
+        store.runtime = AlertEngine.stop(store.runtime)
+        dismiss()
     }
 
     private fun dismiss() {
@@ -171,6 +210,7 @@ class MonitorService : Service() {
         const val STOP = "stop"
         const val TEST = "test"
         const val REPEAT = "repeat"
+        const val TEST_LOCKED = "testLocked"
         const val KIND = "kind"
         private const val EFFECT = "effect"
         private const val SPEED = "speed"
@@ -183,6 +223,12 @@ class MonitorService : Service() {
             val intent = Intent(context, MonitorService::class.java).setAction(action)
             if (kind != null) intent.putExtra(KIND, kind.name)
             context.startForegroundService(intent)
+        }
+
+        /** Rings in a few seconds, for a phone that is locked by then. */
+        fun testLocked(context: Context, store: Store) {
+            store.lockTestAt = System.currentTimeMillis() + LockTest.WAIT_MS
+            start(context, TEST_LOCKED)
         }
 
         /** Rings [kind] for real with an effect that is not saved, so it can be tried first. */

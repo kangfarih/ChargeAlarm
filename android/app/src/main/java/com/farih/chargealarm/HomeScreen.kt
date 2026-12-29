@@ -113,6 +113,7 @@ fun HomeScreen(
     }
 
     TabPage("Battery Alarm") {
+        SetupCard(store, settings, resumes)
         val status = when {
             battery == null -> "No battery found"
             settings.paused -> "Alerts paused"
@@ -149,7 +150,6 @@ fun HomeScreen(
                 }
             }
         }
-        Warnings(resumes)
         if (settings.paused) {
             Panel(MaterialTheme.colorScheme.secondaryContainer) {
                 Text("All alerts are paused, so nothing will ring.")
@@ -416,20 +416,6 @@ private fun AlertRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             TextButton(onClick = onEffect, Modifier.offset(x = (-12).dp)) { Text("Change effect", maxLines = 1, softWrap = false) }
-        }
-    }
-}
-
-/** Says what will not work, with a button to the system setting that fixes it. */
-@Composable
-private fun Warnings(resumes: Int) {
-    val context = LocalContext.current
-    // `resumes` changes when the app returns from system settings, which re-reads these.
-    val problems = remember(resumes) { phoneAccess(context).filter { !it.allowed && it.warning != null } }
-    for (problem in problems) {
-        Panel(MaterialTheme.colorScheme.secondaryContainer) {
-            Text(problem.warning.orEmpty(), style = MaterialTheme.typography.bodyMedium)
-            TextButton(onClick = { problem.open(context) }) { Text("Open settings") }
         }
     }
 }

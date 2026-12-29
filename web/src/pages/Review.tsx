@@ -278,6 +278,8 @@ function DraftPreview({ draft, mine, onEdit, onPublished }: { draft: Draft; mine
   // Only the effect shows here, as on a charged alert. The Build page keeps the alert's words and both alerts.
   const low = 0, [live, setLive] = useState(1);
   const [playing, setPlaying] = useState(true), [message, setMessage] = useState('');
+  // Publish needs the player for the picture. A ref alone would not redraw the button once the player is there.
+  const [ready, setReady] = useState(false);
   useEffect(() => {
     if (!host.current || !library.data) return;
     const canvas = document.createElement('canvas');
@@ -285,13 +287,14 @@ function DraftPreview({ draft, mine, onEdit, onPublished }: { draft: Draft; mine
     const made = createPlayer(canvas, library.data);
     if (!made) { setMessage('This browser has no WebGL2 preview.'); return; }
     player.current = made;
+    setReady(true);
     loop.current = animate(made, canvas);
     const result = made.load(draft.manifest, draft.glsl);
     setMessage(result.ok ? '' : result.errors.map(e => (e.line ? `Line ${e.line}: ` : '') + e.text).join('\n'));
     loop.current.playing = true;
     setPlaying(true);
     Object.assign(made.state, { live, kind: low, percent: low ? 20 : 80 });
-    return () => { loop.current?.stop(); made.destroy(); canvas.remove(); player.current = null; };
+    return () => { loop.current?.stop(); made.destroy(); canvas.remove(); player.current = null; setReady(false); };
   }, [draft, library.data]);
   useEffect(() => {
     if (player.current) Object.assign(player.current.state, { live, kind: low, percent: low ? 20 : 80 });
@@ -328,7 +331,7 @@ function DraftPreview({ draft, mine, onEdit, onPublished }: { draft: Draft; mine
           } catch (e) { setError((e as Error).message); }
           setBusy('');
         }}>Send to review</button>}
-        {(draft.guest || mine) && <button type="button" className="main" disabled={!!busy || !!message || !player.current} aria-busy={busy === 'publish' || undefined} onClick={async () => {
+        {(draft.guest || mine) && <button type="button" className="main" disabled={!!busy || !!message || !ready} aria-busy={busy === 'publish' || undefined} onClick={async () => {
           const name = draft.username || 'this guest';
           const yes = await ask(`Publish ${draft.manifest.title}?`, mine
             ? <p>It goes public under your name, on this site and in the app.</p>

@@ -150,7 +150,9 @@ main.frame { max-width: 1500px; }
   /* The panel stays in view, and scrolls on its own when it is taller than the window. */
   main.frame > .stage { position: sticky; top: 74px; max-height: calc(100vh - 82px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding-bottom: 16px; }
   main.frame > .stage > .screen { height: min(calc(100vh - 335px), 720px); min-height: 380px; margin: 0 auto; }
-  .filters { margin: 0; padding: 4px; }
+  main.discover { grid-template-columns: 286px minmax(0, 1fr); gap: 56px; padding-top: 14px; padding-bottom: 16px; }
+  main.discover > .stage > .screen { height: min(calc(100vh - 260px), 620px); }
+  .filters { margin: 0 -4px; padding: 4px; }
 }
 @media (max-width: 899px) {
   .filters { gap: 22px; }
@@ -161,11 +163,29 @@ main.frame { max-width: 1500px; }
   main.frame > .stage > .back { justify-self: start; }
 }
 
-/* On a phone the effect fills the screen, the way the alarm does. */
-dialog.stage.full { width: 100vw; height: 100dvh; max-width: none; max-height: none; border: 0; border-radius: 0; padding: 0; background: #000; overflow: hidden; }
-.full > .screen { position: absolute; inset: 0; aspect-ratio: auto; border-radius: 0; }
-.full .info { position: absolute; inset: auto 0 0; padding: 72px 20px max(20px, env(safe-area-inset-bottom)); margin: 0; background: linear-gradient(transparent, rgb(11 15 14 / .92) 45%); }
-.full .close { position: absolute; top: max(14px, env(safe-area-inset-top)); right: 14px; width: 48px; height: 48px; padding: 0; background: var(--glass); }
+/* On a phone the effect fills the screen, the way the alarm does, with its name, actions and the other effects over it. */
+dialog.stage.full, dialog.stage.show { width: 100vw; height: 100dvh; max-width: none; max-height: none; border-radius: 0; padding: 0; overflow: hidden; }
+dialog.stage.full { background: #000; }
+body:has(dialog.stage[open]) { overflow: hidden; }
+.swipe { position: absolute; inset: 0; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.swipe > .screen { height: 100%; aspect-ratio: auto; border-radius: 0; }
+.full .screen-controls { inset: max(14px, env(safe-area-inset-top)) 14px auto auto; }
+.full .screen-note { position: absolute; top: calc(68px + env(safe-area-inset-top)); left: 20px; right: 20px; }
+/* Swipes over the words and the fade reach the effect behind them; only what can be pressed or scrolled is in the way. */
+.full .info { position: absolute; inset: auto 0 0; gap: 16px; padding: 96px 0 max(16px, env(safe-area-inset-bottom)); margin: 0; pointer-events: none; background: linear-gradient(transparent, var(--room) 62%); }
+.full .info > :not(.strip) { padding: 0 20px; } .full .info :is(button, a, ul) { pointer-events: auto; }
+.full h2 { font-size: 26px; }
+.full .row { flex-wrap: nowrap; } .full .row > .big { flex: 1; }
+.stage .close { position: absolute; z-index: 1; top: max(14px, env(safe-area-inset-top)); left: 14px; }
+.strip { position: relative; list-style: none; display: flex; gap: 10px; margin: 0; padding: 5px 20px; overflow-x: auto; scrollbar-width: none; }
+.strip button { display: block; padding: 0; background: none; border-radius: 12px; }
+.strip img { display: block; width: 52px; height: 84px; object-fit: cover; border-radius: 12px; background: var(--panel); }
+.strip [aria-current] { outline: 2px solid var(--ink); outline-offset: 2px; }
+/* Full screen on a computer: the phone as large as fits, its name and actions beside it. */
+dialog.stage.show { background: var(--room); }
+dialog.stage.show[open] { display: grid; grid-template-columns: auto minmax(0, 320px); justify-content: center; align-items: center; gap: 56px; }
+.show > .screen { height: calc(100dvh - 80px); }
+.show .screen-note { position: absolute; bottom: 8px; left: 24px; margin: 0; }
 
 dialog { color: var(--ink); background: var(--panel); border: 0; border-radius: 24px; padding: 28px; width: min(860px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); }
 dialog::backdrop { background: rgb(0 0 0 / .65); }
@@ -277,14 +297,24 @@ button.small, .button.small { padding: 4px 14px; font-size: 14px; }
 .bar .button { flex: none; }
 .tools { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-bottom: 12px; }
 .tools .search { flex: 1 1 260px; }
-.tools .search input { width: 100%; padding-left: 42px; background: var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%23a0aba7' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-4-4'/%3E%3C/svg%3E") no-repeat 14px center; }
+:is(.tools, .search-bar) .search input { width: 100%; padding-left: 42px; background: var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%23a0aba7' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-4-4'/%3E%3C/svg%3E") no-repeat 14px center; }
 .tools .menu { display: flex; align-items: center; gap: 8px; }
 @media (max-width: 700px) { .tools .menu { flex: 1 1 140px; } .tools .menu select { flex: 1; min-width: 0; } }
 .count { min-height: 1.5em; margin: 8px 0 16px; }
 .grid.dimmed { opacity: .55; transition: opacity .2s; }
 .card .by { display: block; padding: 0; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .more { display: grid; justify-items: center; padding: 24px 0 8px; min-height: 24px; }
-.screen-controls { margin-top: 12px; }
+.screen-controls { position: absolute; inset: auto 0 16px; display: flex; justify-content: center; gap: 8px; }
+button.glass, button.glass:hover:not(:disabled) { background: var(--glass); }
+.screen-note { margin: 10px 0 0; }
+.made { display: flex; gap: 14px; margin: 4px 0 0; }
+/* The categories with the sort at the end of their row. */
+.sorted { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 20px; }
+.sorted > .filters { min-width: 0; } .sorted p { margin: 0; }
+.sorted.found { margin: -8px 0 12px; }
+.menu.plain { flex: none; } .menu.plain select { width: auto; field-sizing: content; padding-left: 0; padding-right: 28px; border: 0; background-color: transparent; background-position: right 4px center; }
+.search-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; } .search-bar .search { flex: 1; }
+@media (max-width: 899px) { main.discover { padding-top: 0; } .search-bar { min-height: 64px; margin: 0; } .sorted { margin-bottom: 12px; } }
 .stage .info .row { gap: 12px; }
 
 /* Create, before signing in. */

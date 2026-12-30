@@ -74,32 +74,43 @@ vec3 rain_still(vec2 p, float cell, float seed, float amount, float t, float px)
     return vec3(q, smoothstep(1.0, 1.0 - clamp(2.0 * px / (rad * cell), 0.03, 0.6), d));
 }
 
-// Drops that run down, each with a trail: x and y as above, z the drop, w how far the trail has wiped the fog away.
-vec4 rain_run(vec2 p, float cell, float seed, float amount, float t, float px) {
-    float x = p.x / cell + seed * 0.13, col = floor(x), high = 1.15;
+// Drops that run down, each leaving a wet trail. In [0]: x and y as above, z the drop or a bead left in the trail.
+// In [1]: x where across the trail the place is, -1 to 1, y how wet and wiped it is.
+mat3 rain_run(vec2 p, float cell, float seed, float amount, float t, float px) {
+    mat3 none = mat3(vec3(0.0), vec3(0.0), vec3(0.0));
+    float x = p.x / cell + seed * 0.13, col = floor(x), high = 1.7;
     vec2 h = hash2(vec2(col, seed));
-    // They stick, then slip.
-    float slide = t * (0.16 + 0.2 * h.x) + h.y * 9.0, y = p.y / high - slide - 0.09 * sin(slide * 21.0) - 0.035 * sin(slide * 47.0), row = floor(y);
+    // They creep, then slip, but never go back up: the waves are always slower than the fall itself.
+    float u = t * (0.08 + 0.10 * h.x) + h.y * 9.0, w = 13.0 + 6.0 * h.y;
+    float slide = u - 0.68 * sin(u * w) / w - 0.24 * sin(u * w * 2.3 + 1.0) / (w * 2.3);
+    float pace = 1.0 - 0.68 * cos(u * w) - 0.24 * cos(u * w * 2.3 + 1.0);
+    float y = p.y / high - slide, row = floor(y);
     vec2 k = hash2(vec2(col + 3.0, row + seed));
-    if (k.x > amount) return vec4(0.0);
-    // The way down is a crooked line that stays put on the glass.
-    float bend = 0.13 * sin(p.y * 8.0 + 30.0 * h.x) + 0.07 * sin(p.y * 19.0 + 50.0 * h.y);
-    float off = (fract(x) - 0.5 - (k.y - 0.5) * 0.24 - bend) * cell, back = (0.86 - fract(y)) * high;
+    if (k.x > amount) return none;
+    // The way down is a slightly crooked line that stays put on the glass, so the trail lies where the drop went.
+    float bend = 0.10 * sin(p.y * 5.0 + 30.0 * h.x) + 0.035 * sin(p.y * 13.0 + 50.0 * h.y);
+    float off = (fract(x) - 0.5 - (k.y - 0.5) * 0.3 - bend) * cell, back = (0.9 - fract(y)) * high;
     float rad = cell * (0.13 + 0.07 * k.y);
+    // The drop: round below, drawn out upwards, the more so the faster it runs.
     vec2 q = vec2(off, -back) / rad;
-    q.y = q.y > 0.0 ? q.y * 0.95 : q.y * 0.62;   // drawn out upwards
-    float narrow = q.y < 0.0 ? 1.0 - 0.3 * q.y : 1.0, d = length(vec2(q.x * narrow, q.y));
+    q.y = q.y > 0.0 ? q.y * 0.95 : q.y * (0.66 - 0.13 * pace);
+    float narrow = q.y < 0.0 ? 1.0 - 0.35 * q.y : 1.0, d = length(vec2(q.x * narrow, q.y));
     vec3 drop = vec3(q, smoothstep(1.0, 1.0 - clamp(2.0 * px / rad, 0.03, 0.6), d));
-    float wiped = smoothstep(0.0, rad, back) * smoothstep(0.85, 0.25, back), path = rad * (0.75 - 0.35 * sat(back));
-    float clear = wiped * smoothstep(path, path * 0.55, abs(off));
-    // Beads left behind in the trail.
-    float b = p.y * 46.0, n = floor(b);
+    // The trail: as wide as the drop just behind it, then narrower and uneven as it dries.
+    float age = sat(back / (0.85 * high)), path = rad * (0.92 - 0.5 * age) * (0.85 + 0.3 * vnoise(vec2(p.y * 22.0, col + seed)));
+    float wet = smoothstep(0.0, rad * 0.6, back) * smoothstep(1.0, 0.55, age);
+    vec2 trail = vec2(clamp(off / path, -1.0, 1.0), wet * smoothstep(path, path - max(rad * 0.22, px), abs(off)));
+    // Beads left behind in it, of all sizes, which shrink as they dry.
+    float b = p.y * 0.42 / rad, n = floor(b), step1 = rad / 0.42;
     vec2 m = hash2(vec2(n, col + seed * 7.0));
-    float bead = (0.12 + 0.36 * m.x * m.x) / 46.0 * smoothstep(0.95, 0.3, back) * step(rad * 1.5, back);
-    vec2 z = vec2(off - (m.y - 0.5) * path, (fract(b) - 0.5) / 46.0) / max(bead, 1e-4);
-    float on = smoothstep(1.0, 1.0 - clamp(2.0 * px / max(bead, 1e-4), 0.05, 0.9), length(z)) * step(0.0015, bead);
-    if (on > drop.z) drop = vec3(z, on);
-    return vec4(drop, max(clear, drop.z));
+    float bead = step1 * (0.1 + 0.34 * m.x * m.x) * smoothstep(1.0, 0.45, age) * smoothstep(rad * 1.4, rad * 3.0, back) * step(0.25, m.y);
+    if (bead > px) {
+        vec2 z = vec2(off - (fract(m.y * 7.0) - 0.5) * path * 0.9, (fract(b) - 0.5) * step1) / bead;
+        z.y *= 0.86;
+        float on = smoothstep(1.0, 1.0 - clamp(2.0 * px / bead, 0.05, 0.9), length(z));
+        if (on > drop.z) drop = vec3(z, on);
+    }
+    return mat3(drop, vec3(trail, 0.0), vec3(0.0));
 }
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
@@ -107,35 +118,42 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec2 p = vec2(fragCoord.x, iResolution.y - fragCoord.y) / fit;
     float tall = iResolution.y / fit, line = 0.66 * tall, run = t * (0.15 + 1.7 * p_fall);
 
-    vec3 drop = vec3(0.0);
-    float clear = 0.0;
-    vec3 one = rain_still(p, 0.034, 1.0, 0.5 * p_rain, t, px);
-    if (one.z > drop.z) drop = one;
-    if (DETAIL > 0) { one = rain_still(p + 0.013, 0.021, 2.0, 0.45 * p_rain, t, px); if (one.z > drop.z) drop = one; }
-    one = rain_still(p, 0.085, 3.0, 0.5 * p_rain, t, px);
-    if (one.z > drop.z) drop = one;
-    one = rain_still(p + 0.05, 0.15, 4.0, 0.3 * p_rain, t, px);
-    if (one.z > drop.z) drop = one;
-    vec4 way = rain_run(p, 0.125, 5.0, 0.42 * p_rain, run, px);
-    clear = way.w;
-    if (way.z > 0.0 && way.w > 0.0 && way.z >= drop.z * 0.5) drop = way.xyz;
-    way = rain_run(p + vec2(0.04, 0.3), 0.21, 6.0, 0.4 * p_rain, run * 1.2, px);
-    clear = max(clear, way.w);
-    if (way.z > 0.0 && way.z >= drop.z * 0.5) drop = way.xyz;
-    drop.z *= step(0.001, p_rain);
+    // The running drops first: they take the small ones in their way with them.
+    mat3 small = rain_run(p, 0.13, 5.0, 0.55 * p_rain, run, px), big = rain_run(p + vec2(0.04, 0.3), 0.22, 6.0, 0.5 * p_rain, run * 1.15, px);
+    vec3 drop = small[0], other = big[0];
+    vec2 trail = small[1].xy, way = big[1].xy;
+    if (way.y > trail.y) trail = way;
+    if (other.z > drop.z) drop = other;
+    float free = 1.0 - smoothstep(0.05, 0.5, trail.y);
+    if (free > 0.0 && drop.z < 1.0) {
+        vec3 one = rain_still(p, 0.034, 1.0, 0.42 * p_rain, t, px), more;
+        if (DETAIL > 0) { more = rain_still(p + 0.013, 0.021, 2.0, 0.3 * p_rain, t, px); if (more.z > one.z) one = more; }
+        more = rain_still(p, 0.085, 3.0, 0.45 * p_rain, t, px);
+        if (more.z > one.z) one = more;
+        more = rain_still(p + 0.05, 0.15, 4.0, 0.22 * p_rain, t, px);
+        if (more.z > one.z) one = more;
+        one.z *= free;
+        if (one.z > drop.z) drop = one;
+    }
+    float on = step(0.001, p_rain), clear = trail.y * on;
+    drop.z *= on;
 
     // Through the glass: far out of focus, and milky where the fog has not been wiped away.
-    vec3 col = rain_city(p, line, tall, 1.0, p_lights, t);
-    float mist = p_fog * (0.62 + 0.3 * fbm(p * 3.0)) * (1.0 - clear);
+    // A trail is a thin rod of water: the view through it is sharper, and squeezed sideways.
+    vec2 through = vec2(p.x - trail.x * trail.x * trail.x * 0.03 * p_refract * clear, p.y);
+    vec3 col = rain_city(through, line, tall, 1.0 - 0.45 * clear, p_lights, t);
+    float mist = p_fog * (0.62 + 0.3 * fbm(p * 3.0)) * (1.0 - 0.62 * clear);
     vec3 haze = mix(vec3(0.075, 0.085, 0.125), vec3(0.20, 0.12, 0.085) * (0.5 + 0.5 * p_lights), exp(-abs(p.y - line) * 2.2));
-    col = mix(col, col * 0.7 + haze * 0.8, sat(mist * 0.85));
+    col = mix(col, col * 0.7 + haze * 0.9, sat(mist * 0.85));
+    // Its edges catch the light, one side more than the other.
+    col += (haze * 1.5 + 0.03) * clear * (smoothstep(0.45, 0.95, -trail.x) + 0.45 * smoothstep(0.55, 0.95, trail.x));
 
     if (drop.z > 0.0) {
         // Through a drop: the whole city, small, sharp and upside down.
         float d2 = min(dot(drop.xy, drop.xy), 1.0), bulge = 0.35 + 0.65 * d2;
         vec2 look = vec2(p.x, mix(p.y, line, 0.75)) - drop.xy * bulge * vec2(0.42, 0.62) * p_refract;
         vec3 seen = rain_city(look, line, tall, 0.35, p_lights, t) * 1.25 + 0.02;
-        seen *= 1.0 - 0.8 * smoothstep(0.45, 1.0, d2) * (0.65 - 0.35 * drop.y);
+        seen *= 1.0 - 0.7 * smoothstep(0.5, 1.0, d2) * (0.65 - 0.35 * drop.y);
         // Light caught at the lower edge, and a small highlight near the top.
         seen += vec3(0.75, 0.62, 0.55) * 0.42 * smoothstep(0.35, 0.95, d2) * smoothstep(0.1, 0.95, drop.y);
         vec2 spot = drop.xy - vec2(-0.32, -0.42);

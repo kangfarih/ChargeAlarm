@@ -1,7 +1,8 @@
 {
   "id": "frozen",
   "title": "Frozen",
-  "category": "Weather",
+  "category": "Nature",
+  "version": 2,
   "androidName": "FROZEN",
   "swiftCase": "frozen",
   "textures": [

@@ -2,6 +2,7 @@
   "id": "lanternfestival",
   "title": "Lantern festival",
   "category": "Other",
+  "version": 2,
   "bundled": false,
   "textures": [],
   "dimCenter": true,

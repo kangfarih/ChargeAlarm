@@ -215,35 +215,219 @@ enum GeneratedShaders {
     // ======== Damaged (damaged) ========
     constant float p_damaged_speed = 1.0;
     constant float p_damaged_intensity = 1.0;
-    // uTex0 = cracks.
+    constant int p_damaged_ending = 1;
+    constant float p_damaged_cracks = 1.0;
+    constant float p_damaged_red = 1.0;
+    constant float p_damaged_hits = 1.0;
+    constant float p_damaged_chips = 0.7;
+
+    // Noise with straight pieces and sharp corners, the way glass breaks. -0.5 to 0.5.
+    float damaged_zig(float x, float seed) {
+        float i = floor(x);
+        return mix(hash(float2(i, seed)), hash(float2(i + 1.0, seed)), x - i) - 0.5;
+    }
+
+    // The glass around one impact. d: from the impact, reach: how far the cracks have run, px: one pixel,
+    // gone: 0 to 1 as the damage goes away again, one crack at a time.
+    // Gives x: bright edge, y: dark gap, z: a random number for the piece of glass, w: how broken it is here.
+    float4 damaged_glass(float2 d, float seed, float reach, float px, float gone) {
+        float r = length(d);
+        if (r > reach) return float4(0.0, 0.0, 0.5, 0.0);
+        float n = 15.0, turn = 6.28318 / n;
+        float a = (atan2(d.y, d.x) / 6.28318 + 0.5) * n;
+        float lo = -9.0, hi = 99.0, piece = 0.0, line = 0.0, gap = 0.0;
+        for (int j = 0; j < 4; j++) {
+            float i = floor(a) + float(j) - 1.0, w = glmod(i, n);
+            float at = i + 0.6 * (hash(float2(w, seed)) - 0.5) + 0.42 * damaged_zig(r * 16.0 + w * 5.0, seed + w)
+                     + 0.12 * damaged_zig(r * 55.0 + w * 9.0, seed + w + 30.0);
+            if (at <= a && at > lo) { lo = at; piece = w; }
+            if (at > a && at < hi) hi = at;
+            // Some cracks run far, others stop early or start further out.
+            float far = reach * (0.35 + 0.65 * sq(hash(float2(w, seed + 3.0))));
+            float from = hash(float2(w, seed + 6.0)) > 0.6 ? 0.09 : 0.0;
+            float on = step(r, far) * step(from, r) * smoothstep(0.0, 0.12, 0.12 + 0.88 * hash(float2(w, seed + 33.0)) - gone);
+            float thin = 1.0 - r / far;
+            float wide = px * (0.35 + 2.0 * thin * thin);
+            float off = (a - at) * turn * r;
+            float glint = 0.45 + 0.55 * vnoise(float2(r * 30.0, w + seed));
+            line = max(line, on * smoothstep(wide + px, wide, abs(off)) * glint * (0.35 + 0.65 * thin));
+            gap = max(gap, on * smoothstep(wide * 2.0 + px, wide, abs(off - wide * 1.6)) * (0.3 + 0.7 * thin));
+        }
+        // Straight cracks from one long crack to the next, closer together near the impact.
+        float mid = (lo + hi) * 0.5, half_ = (hi - lo) * 0.5 * turn;
+        float slant = 0.5 * (hash(float2(piece, seed + 12.0)) - 0.5);
+        float rr = r * cos((a - mid) * turn) / max(cos(half_), 0.3) * (1.0 + slant * (a - mid) * 0.7);
+        float shift = hash(float2(piece, seed + 15.0));
+        float k = log(max(rr, 0.004) / 0.018) / 0.5 + shift;
+        float ring = floor(k + 0.5);
+        float at2 = 0.018 * exp((ring - shift) * 0.5);
+        float have = step(0.25 + 2.1 * r / reach, hash(float2(piece + ring * 17.0, seed + 18.0)) * 1.3);
+        have *= smoothstep(0.0, 0.12, 0.12 + 0.88 * hash(float2(piece + ring * 5.0, seed + 35.0)) - gone);
+        float w2 = px * (0.3 + 1.1 * (1.0 - r / reach));
+        line = max(line, have * smoothstep(w2 + px, w2, abs(rr - at2)) * (0.35 + 0.5 * hash(float2(piece, ring))));
+        gap = max(gap, have * smoothstep(w2 * 2.0 + px, w2, abs(rr - at2 - w2 * 1.5)) * 0.6);
+        // Ground glass where it was hit, with a small dark hole.
+        float grit = hash(floor(d / (px * 2.0)) + seed);
+        float crush = smoothstep(0.05, 0.008, r + 0.018 * damaged_zig(a * 1.6, seed + 40.0));
+        crush *= 1.0 - gone;
+        line = max(line, crush * (0.25 + 0.75 * grit * grit));
+        float hole = smoothstep(0.013, 0.008, r + 0.02 * gone + 0.008 * damaged_zig(a * 1.3, seed + 44.0));
+        line *= 1.0 - hole;
+        gap = max(gap, hole);
+        float broken = sq(1.0 - r / reach) * (1.0 - gone);
+        return float4(line, gap, hash(float2(piece + floor(k) * 23.0, seed + 21.0)), broken);
+    }
+
+    // Where hit number n lands: all over the screen, never twice near the same place, and clear of the alarm's text.
+    float2 damaged_place(float n, float asp) {
+        float m = glmod(n, 157.0);
+        float2 at = float2(fract(0.62 + m * 0.7549 + 0.2 * hash(float2(m, 1.0))), fract(0.10 + m * 0.6180 + 0.12 * hash(float2(m, 2.0))));
+        if (at.y > 0.25 && at.y < 0.48) at.x = at.x < 0.5 ? 0.02 + 0.2 * at.x : 0.88 + 0.2 * (at.x - 0.5);
+        return float2((0.05 + 0.9 * at.x) * asp, 0.04 + 0.92 * at.y);
+    }
+
+    // The corners of the falling pieces, and how far q is inside one of their sides.
+    float2 damaged_corner(float2 c, float seed) { return c + 0.72 * (hash2(c + glmod(seed, 41.0) * 3.0) - 0.5); }
+    float damaged_side(float2 q, float2 a, float2 b) {
+        float2 ab = b - a, aq = q - a;
+        return (ab.x * aq.y - ab.y * aq.x) / length(ab);
+    }
+
     fragment float4 damaged(V in [[stage_in]], constant U& u [[buffer(0)]], texture2d<float> t0 [[texture(0)]], texture2d<float> s [[texture(2)]]) {
         constexpr sampler smp0(address::repeat, filter::linear);
      float2 mainImageCoord = float2(in.uv.x, 1.0 - in.uv.y) * u.size; float4 mainImageColor = float4(0.0, 0.0, 0.0, 1.0);
-        float2 uv = float2(mainImageCoord.x, float3(u.size, 1.0).y - mainImageCoord.y) / float3(u.size, 1.0).xy, aspect = float3(u.size, 1.0).xy / float3(u.size, 1.0).y;
-        float t = (u.time * p_damaged_speed);
-        float k = floor(t / 1.6), since = t - k * 1.6;
-        float ang = hash(float2(k, 3)) * 6.2831;
-        float2 from = 0.5 + float2(cos(ang), sin(ang)) * 0.6;
-        float hit = exp(-since * 3.0);
-        float dir = sat(1.0 - length((uv - from) * aspect) / 1.2);
-        float heart = pow(max(0.0, 0.5 - 0.5 * cos(t * 6.2831 * 1.1)), 3.0);
-        float e = edge(uv) + (fbm(uv * 5.0) - 0.5) * 0.3;
-        float vig = smoothstep(0.5, 1.05, e);
-        float3 blood = mix(float3(0.35, 0, 0), float3(0.85, 0.02, 0.02), vig);
-        float a = vig * (0.55 + 0.25 * heart) + dir * dir * hit * 0.7;
-        float c = 1.0 - t0.sample(smp0, uv * aspect * 0.9).r;
-        float crackMask = (1.0 - smoothstep(0.3, 0.75, length((uv - float2(0.12, 0.85)) * aspect)))
-                        + (1.0 - smoothstep(0.2, 0.6, length((uv - float2(0.9, 0.12)) * aspect)));
-        float crack = smoothstep(0.25, 0.7, c) * sat(crackMask) * sat((u.time * p_damaged_speed));
-        float3 col = mix(blood, float3(1), crack * 0.8);
-        float alpha = max(a, crack * 0.85) * u.strength;
-        if (u.live > 0.5) {
-            float daze = hit * 0.7 + vig * 0.4;
-            float2 off = float2(0.008, 0.003) * daze;
-            float3 base = mix(blurScr(s, u.size, uv, 10.0 * daze), scr(s, uv + off), 0.4 * hit);
-            mainImageColor = float4(mix(base, col, sat(alpha)), max(daze, sat(alpha))); return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_damaged_intensity);
+        float2 uv = float2(mainImageCoord.x, float3(u.size, 1.0).y - mainImageCoord.y) / float3(u.size, 1.0).xy;   // 0,0 is the top left
+        float asp = float3(u.size, 1.0).x / float3(u.size, 1.0).y, px = 1.0 / float3(u.size, 1.0).y;
+        px = max(px, 0.0006);
+        float t = (u.time * p_damaged_speed) + 0.35, gapTime = 1.5;
+        bool shatter = p_damaged_ending == 0;
+
+        // A hit lands every 1.5 seconds, each time somewhere else. Shatter: after four hits a fifth one brings all
+        // the glass down, and a clean screen starts again. Heal: the oldest damage goes away crack by crack.
+        float round_ = shatter ? floor(t / 8.4) : 0.0, now = t - round_ * 8.4;
+        float beat = shatter ? min(floor(now / gapTime), 4.0) : floor(now / gapTime), since = now - beat * gapTime;
+        float number = round_ * 5.0 + beat;
+        float big = shatter && beat > 3.5 ? 1.0 : 0.0;
+        float hit = exp(-since * 5.0) * min(p_damaged_hits, 1.5) * (1.0 + 0.8 * big);
+        float heart = pow(0.5 - 0.5 * cos((u.time * p_damaged_speed) * 6.9), 3.0);
+        float2 jolt = float2(sin(since * 71.0), cos(since * 59.0)) * 0.006 * hit;
+        float2 p = (uv + jolt) * float2(asp, 1.0), p0 = p;
+
+        // The glass coming down: find the piece that is over this pixel now, and where on the screen it came from.
+        float line = 0.0, gap = 0.0, shine = 0.0, flash = 0.0, glass = 1.0, drop_ = 0.0;
+        if (big > 0.5) {
+            float size = 0.105;
+            float2 g = p / size, home = floor(g), came = g;
+            float2 blow = damaged_place(number, asp) / size;
+            float seen = -1.0, rim = 9.0;
+            for (int i = 0; i < 15; i++) {
+                float fi = float(i);
+                float2 c = home + float2(glmod(fi, 3.0) - 1.0, floor(fi / 3.0) - 3.0);
+                for (int j = 0; j < 2; j++) {
+                    float h = hash(c + float2(float(j) * 37.0, round_));
+                    float2 mid = c + (j == 0 ? 0.36 : 0.64);
+                    float go = (since - 0.10 - 0.05 * length(mid - blow) - 0.40 * h) / 1.05;
+                    if (go > 1.0 || go <= seen) continue;
+                    float k = max(go, 0.0), turn = (h - 0.5) * 5.0 * k * k, shrink = 1.0 - 0.45 * k;
+                    float2 q = g - mid - float2((h - 0.5) * 0.9 * k, 3.1 * k * k);
+                    if (dot(q, q) > 1.9) continue;                 // it is nowhere near this pixel
+                    float2 a = damaged_corner(c, round_), b = damaged_corner(c + float2(1.0, 0.0), round_);
+                    float2 d = damaged_corner(c + float2(0.0, 1.0), round_), e = damaged_corner(c + float2(1.0, 1.0), round_);
+                    float2 u = j == 0 ? a : e, v = j == 0 ? b : d, w = j == 0 ? d : b;
+                    q = float2(q.x * cos(turn) + q.y * sin(turn), q.y * cos(turn) - q.x * sin(turn));
+                    q = q / float2(shrink * max(abs(cos(k * (1.5 + 3.0 * h))), 0.4), shrink) + mid;
+                    float side = min(min(damaged_side(q, u, v), damaged_side(q, v, w)), damaged_side(q, w, u));
+                    if (side < 0.0) continue;
+                    seen = go; rim = side; came = q; drop_ = k;
+                }
+            }
+            if (seen < -0.99) glass = 0.0;
+            else glass = smoothstep(1.0, 0.75, drop_);
+            p = came * size;
+            float struck = smoothstep(0.0, 0.08, since - 0.035 * length(g - blow));
+            line = smoothstep(0.022, 0.006, rim) * (0.10 + 0.25 * hash(floor(came * 3.0)) + 0.6 * smoothstep(0.0, 0.05, drop_)) * struck * step(-0.99, seen);
+            shine = struck * 0.9 * sq(hash(floor(came) + 3.0)) * step(0.001, drop_);
         }
-        mainImageColor = float4(col, alpha);
+
+        float2 bend = float2(0.0);
+        float3 chips = float3(0.0);
+        for (int i = 0; i < 4; i++) {
+            float n = shatter ? round_ * 5.0 + float(i) : beat - float(i);
+            float last = shatter ? now - float(i) * gapTime : since + float(i) * gapTime;
+            if (n < 0.0 || last < 0.0) continue;
+            float2 at = damaged_place(n, asp);
+            float gone = shatter ? 0.0 : smoothstep(3.4, 5.9, last);
+            if (gone > 0.999) continue;
+            float seed = glmod(n, 157.0) * 7.0 + 11.0;
+            float reach = (0.26 + 0.22 * hash(float2(seed, 2.0))) * p_damaged_cracks * (1.0 - exp(-last * 16.0));
+            float2 d = p - at;
+            float4 g = damaged_glass(d, seed, max(reach, 0.001), px, gone);
+            line = max(line, g.x * (0.8 + 1.2 * exp(-last * 4.0)));
+            gap = max(gap, g.y);
+            // Each piece sits at its own angle: it moves the picture and catches the light differently.
+            float2 lean = float2(g.z - 0.5, fract(g.z * 7.3) - 0.5);
+            bend += lean * 0.07 * g.w;
+            shine += g.w * sq(sat(0.5 + dot(lean, float2(sin((u.time * p_damaged_speed) * 0.7 + seed), cos((u.time * p_damaged_speed) * 0.5))) * 1.6)) * step(0.001, g.w);
+            flash += exp(-last * 7.0) * exp(-dot(d, d) * 26.0) * p_damaged_hits;
+            if (last < 1.4) {
+                for (int c = 0; c < 9; c++) {
+                    float fc = float(c) + glmod(n, 157.0) * 9.0;
+                    float2 h = hash2(float2(fc, 5.0)), v = float2(cos(h.x * 6.283), sin(h.x * 6.283) - 0.35) * (0.12 + 0.4 * h.y);
+                    float2 q = p0 - at - v * last - float2(0.0, 0.75 * last * last);
+                    float ang = fc + last * (6.0 + 12.0 * h.y), size = 0.008 + 0.016 * h.x * h.y;
+                    q = float2(q.x * cos(ang) - q.y * sin(ang), (q.x * sin(ang) + q.y * cos(ang)) / (0.25 + 0.75 * abs(cos(ang * 1.7))));
+                    float tri = max(abs(q.x) * 0.87 + q.y * 0.5, -q.y) - size * 0.5;
+                    float face = 0.35 + 0.65 * abs(sin(ang * 1.3));
+                    chips.x = max(chips.x, smoothstep(px, 0.0, tri) * face * smoothstep(1.4, 0.9, last));
+                }
+            }
+        }
+        chips.x *= step(0.01, p_damaged_chips) * p_damaged_chips;
+
+        // Red closes in from the edges with the heartbeat, uneven like a bruise.
+        float rough = fbm(uv * float2(3.0, 5.0) + float2(0.0, (u.time * p_damaged_speed) * 0.12));
+        float e = edge(uv) + (rough - 0.5) * 0.45;
+        float vig = smoothstep(0.55, 1.2, e + 0.1 * heart + 0.12 * hit);
+        float red = sat(vig * (0.6 + 0.35 * heart) * p_damaged_red);
+        float3 blood = mix(float3(0.30, 0.0, 0.01), float3(0.95, 0.05, 0.03), sat(vig * 0.8 + 0.3 * heart));
+
+        float3 edgeLit = mix(float3(0.92, 0.97, 1.0), float3(1.0, 0.55, 0.5), red * 0.6);
+        float bright = sat(line) + chips.x;
+        shine = sat(shine) * 0.32 * glass;
+        gap *= glass;
+        bright = sat(line) * glass + chips.x;
+        float2 boom = p0 - damaged_place(number, asp);
+        flash = sat(flash * glass + big * exp(-since * 6.0) * exp(-dot(boom, boom) * 5.0) * 1.4 * p_damaged_hits);
+        if (u.live > 0.5) {
+            float2 from = big > 0.5 && glass > 0.0 ? p / float2(asp, 1.0) : uv + jolt;
+            float3 c = scr(s, from + bend);
+            if (big > 0.5) {
+                // Behind the glass it is dark at first, and the picture comes back as the last pieces fall.
+                float3 behind = scr(s, uv) * mix(0.10, 1.0, smoothstep(0.9, 2.2, since));
+                c = mix(behind, c * (1.0 + 0.25 * drop_), glass);
+            }
+            c = mix(c, blurScr(s, u.size, uv, 12.0), 0.35 * vig + 0.3 * sat(hit));
+            c *= 1.0 - 0.25 * vig;
+            c = c * (1.0 - 0.35 * shine) + float3(0.62, 0.74, 0.82) * shine * 0.55;
+            c = mix(c, blood, red * 0.85 * u.strength);
+            c = mix(c, float3(0.01, 0.01, 0.015), gap * 0.85);
+            c = mix(c, edgeLit, sat(bright));
+            c += float3(1.0, 0.85, 0.75) * flash * 0.55;
+            mainImageColor = float4(sat(c), 1.0);
+            return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_damaged_intensity);
+        }
+        // Over other apps: lay the red, the dull glass, the dark gaps and the bright edges on top of each other.
+        float a = red * 0.85;
+        float3 col = blood;
+        float g2 = shine * 0.45;
+        col = mix(col, float3(0.75, 0.86, 0.95), g2 / max(a + g2 * (1.0 - a), 0.001));
+        a = a + g2 * (1.0 - a);
+        col = mix(col, float3(0.01, 0.01, 0.015), gap * 0.8);
+        a = max(a, gap * 0.8);
+        float b2 = sat(bright + flash * 0.6);
+        col = mix(col, edgeLit, b2);
+        a = max(a, b2);
+        mainImageColor = float4(col, sat(a) * u.strength);
     return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_damaged_intensity); }
 
     // ======== Old machine (oldtv) ========
@@ -319,56 +503,207 @@ enum GeneratedShaders {
     // ======== Power overload (overload) ========
     constant float p_overload_speed = 1.0;
     constant float p_overload_intensity = 1.0;
-    // One writhing lightning bolt from a to b. Both ends sit outside the screen.
-    float bolt(float2 p, float2 a, float2 b, float t, float seed) {
-        float2 ab = b - a; float len = length(ab); float2 dir = ab / len, side = float2(-dir.y, dir.x);
-        float k = dot(p - a, dir);
-        float off = (fbm(float2(k * 2.5 + seed, t * 3.0)) - 0.5) * 0.30
-                  + (fbm(float2(k * 9.0 + seed * 3.1, t * 9.0)) - 0.5) * 0.07
-                  + (vnoise(float2(k * 45.0 + seed, t * 30.0)) - 0.5) * 0.012;
-        float d = abs(dot(p - a, side) - off);
-        return 0.0009 / (d + 0.0006) + 0.01 / (d * 10.0 + 0.02) * 0.3;
+    constant float3 p_overload_tint = float3(0.38, 0.34, 1.0);
+    constant float p_overload_arc = 1.0;
+    constant float p_overload_bolts = 1.0;
+    constant float p_overload_buzz = 1.0;
+    constant float p_overload_sparks = 1.0;
+    #undef DETAIL
+    #define DETAIL 2
+
+    // Noise with straight pieces and sharp corners. -0.5 to 0.5.
+    float overload_zig(float x, float seed) {
+        float i = floor(x);
+        return mix(hash(float2(i, seed)), hash(float2(i + 1.0, seed)), x - i) - 0.5;
     }
 
-    // A point on the border of the screen, pushed a little outside it.
-    float2 borderPoint(float side, float pos, float2 asp) {
-        float m = 0.08;
-        if (side < 1.0) return float2(pos * asp.x, -m);
-        if (side < 2.0) return float2(asp.x + m, pos);
-        if (side < 3.0) return float2(pos * asp.x, 1.0 + m);
-        return float2(-m, pos);
+    // A brush of discharge: threads that leave one point and split again and again, thinner every time.
+    // d: from the point, aim: the way it faces, fine: changes many times a second, so the threads buzz in place.
+    // Gives x: the hot threads, y: the light round them.
+    float2 overload_brush(float2 d, float aim, float seed, float fine, float reach, float spread, float buzz, float px) {
+        float r = length(d);
+        if (r > reach) return float2(0.0);
+        float k = r / reach;
+        float a = glmod(atan2(d.y, d.x) - aim + 3.14159, 6.28318) - 3.14159;
+        // The whole brush bends softly, so no thread is straight.
+        a += (vnoise(float2(k * 3.0 + seed, a * 0.45 + 7.0)) - 0.5) * 0.85 * k;
+        a += (vnoise(float2(k * 9.0 - seed, a * 0.9)) - 0.5) * 0.24 * k;
+        if (abs(a) > spread * 1.5) return float2(0.0);
+
+        float gap = spread * 0.5;
+        float id = clamp(floor(a / gap + 0.5), -2.0, 2.0);
+        float at = (id + 0.36 * (hash(float2(id, seed)) - 0.5)) * gap;
+        float power = 0.45 + 0.55 * hash(float2(id, seed + 2.0));
+        float from = 0.0, to = 0.16, half_ = gap * 0.5, room = half_;
+        id += 3.0;
+        for (int i = 0; i < 6; i++) {
+            float ramp = sat((k - from) / (to - from));
+            if (i > 0) {
+                // Two ways on: take the one on this side. One of them is usually the weaker.
+                float way = a > at ? 1.0 : -1.0;
+                id = id * 2.0 + (way > 0.0 ? 1.0 : 0.0);
+                float h = hash(float2(id, seed + 5.0));
+                room = mix(half_, half_ * 0.58, ramp);
+                half_ *= 0.58;
+                at += way * half_ * (0.6 + 0.45 * h) * ramp;
+                power *= mix(1.0, h > 0.55 ? 0.95 : 0.55, ramp);
+                if (hash(float2(id, seed + 8.0)) < 0.2) power *= 1.0 - ramp;      // this thread dies out here
+            }
+            if (k < to || i == 5) {
+                float ends = min(1.0, min(ramp, i == 5 ? 1.0 : 1.0 - ramp) * 4.0);
+                float jag = overload_zig(k * 21.0, id + seed) * 0.030 + overload_zig(k * 58.0, id + seed + fine) * 0.016 * buzz
+                          + overload_zig(k * 150.0, id + fine * 1.7) * 0.006 * buzz;
+                at += clamp(jag * ends / max(k, 0.05), -0.6 * half_, 0.6 * half_);      // never into the next thread
+                break;
+            }
+            from = to;
+            to += 0.12 + 0.05 * float(i);
+        }
+        float off = abs(a - at) * r * 0.85;
+        float tip = 1.0 - k;
+        float w = 0.0019 * power * (0.25 + 0.75 * tip) * (0.6 + 0.8 * reach);
+        float bright = power * smoothstep(0.0, 0.35, tip);
+        float core = smoothstep(w + px * 1.3, w * 0.3, off) * bright;
+        float glow = (0.0011 / (off + 0.0022) * exp(-off * 60.0) + 0.16 * exp(-off * 45.0)) * bright;
+        glow *= smoothstep(1.2, 0.3, abs(a - at) / max(room, 0.001));           // no seams between two threads
+        glow += 0.30 * exp(-k * 4.5) * tip * smoothstep(1.5, 0.7, abs(a) / spread);                                  // haze round the root
+        return float2(core, glow);
+    }
+
+    // The height of the rising arc above its ends at x (0 to 1 across), with hot gas pulling it about.
+    float overload_arc(float x, float wide, float t, float seed, float up, float buzz) {
+        float bow = 4.0 * x * (1.0 - x);
+        float q = x * wide * 2.1;
+        float w = (vnoise(float2(q * 3.0 + seed, t * 1.6)) - 0.5) * 0.13 + (vnoise(float2(q * 8.0 - t * 0.8, seed + t * 2.6)) - 0.5) * 0.055
+                + (vnoise(float2(q * 22.0, seed - t * 7.0)) - 0.5) * 0.018 * buzz + (vnoise(float2(q * 60.0, seed + t * 17.0)) - 0.5) * 0.005 * buzz;
+        return bow * (0.03 + 0.13 * up) + w * (0.35 + 0.9 * up) * min(1.0, bow * 2.2);
     }
 
     fragment float4 overload(V in [[stage_in]], constant U& u [[buffer(0)]], texture2d<float> s [[texture(2)]]) {
      float2 mainImageCoord = float2(in.uv.x, 1.0 - in.uv.y) * u.size; float4 mainImageColor = float4(0.0, 0.0, 0.0, 1.0);
-        float2 uv = float2(mainImageCoord.x, float3(u.size, 1.0).y - mainImageCoord.y) / float3(u.size, 1.0).xy, asp = float3(u.size, 1.0).xy / float3(u.size, 1.0).y, p = uv * asp;
-        float t = (u.time * p_overload_speed);
-        float3 blue = float3(0.45, 0.75, 1.0);
-        float lit = 0.0;
-        for (int k = 0; k < 3; k++) {
-            float fk = float(k);
-            float life = 0.6 + 0.4 * hash(float2(fk, 9));
-            float phase = t / life + fk * 0.41, id = floor(phase), f = fract(phase);
-            float env = smoothstep(0.0, 0.05, f) * (1.0 - smoothstep(0.55, 1.0, f));
-            float flick = 0.55 + 0.45 * vnoise(float2(t * 35.0, fk));
-            float s1 = floor(hash(float2(id, fk)) * 4.0);
-            float s2 = glmod(s1 + 1.0 + floor(hash(float2(id, fk + 5.0)) * 3.0), 4.0);
-            float2 a = borderPoint(s1, 0.1 + 0.8 * hash(float2(id, fk + 20.0)), asp);
-            float2 b = borderPoint(s2, 0.1 + 0.8 * hash(float2(id, fk + 40.0)), asp);
-            lit += bolt(p, a, b, t, id * 13.0 + fk) * env * flick;
+        float2 uv = float2(mainImageCoord.x, float3(u.size, 1.0).y - mainImageCoord.y) / float3(u.size, 1.0).xy;   // 0,0 is the top left
+        float asp = float3(u.size, 1.0).x / float3(u.size, 1.0).y, px = max(1.0 / float3(u.size, 1.0).y, 0.0005);
+        float2 p = float2(uv.x * asp, uv.y);
+        float t = (u.time * p_overload_speed) + 0.5;
+
+        // One round: an arc lights at the bottom, climbs on its own heat, stretches and snaps. Then it all lets go.
+        float round_ = floor(t / 2.8), since = t - round_ * 2.8;
+        float rise = sat(since / 2.35), climb = pow(rise, 1.5);
+        float line = 1.02 - 0.40 * climb;                                       // how high its two ends are
+        float snap = smoothstep(0.90, 1.0, rise);
+        float burst = since - 0.02;                                              // time since the last one snapped
+        float tick = floor(t * 17.0), fine = glmod(tick, 61.0) * 1.37;
+        float hum = 0.80 + 0.20 * hash(float2(tick, 3.0));
+
+        float core = 0.0, glow = 0.0;
+
+        // The rising arc: a white-hot thread in a violet sheath, with a weaker one twisting round it.
+        float x = uv.x, pull = 0.0;
+        if (p_overload_arc > 0.0 && p.y > line - 0.44 && p.y < line + 0.24) {
+            for (int i = 0; i < 3; i++) {
+                if (DETAIL < 1 && i > 0) break;
+                float fi = float(i), seed = glmod(round_, 53.0) * 3.1 + fi * 1.7 * climb + fi * 0.13;
+                float y = line - overload_arc(x, asp, t, seed, climb, p_overload_buzz);
+                float y2 = line - overload_arc(x + 0.004, asp, t, seed, climb, p_overload_buzz);
+                float slope = (y2 - y) / (0.004 * asp);
+                float off = abs(p.y - y) / sqrt(1.0 + slope * slope);
+                // The light round it follows the arc's broad shape, or it would come out in stripes.
+                float broad = (line - overload_arc(x + 0.06, asp, t, seed, climb, 0.0) - line + overload_arc(x - 0.06, asp, t, seed, climb, 0.0)) / (0.12 * asp);
+                float away = abs(p.y - y) / sqrt(1.0 + broad * broad);
+                // It pinches and thins as it stretches, and tears open in the middle.
+                float torn = smoothstep(snap * 0.55 - 0.05, snap * 0.55 + 0.02, abs(x - 0.5) + 0.03 * vnoise(float2(x * 40.0, fine)));
+                float amount = (i == 0 ? 1.0 : 0.42 * smoothstep(0.1, 0.5, climb)) * mix(1.0, torn, step(0.001, snap));
+                amount *= (0.75 + 0.25 * vnoise(float2(x * 9.0 - t * 5.0, fi + t * 8.0))) * smoothstep(0.0, 0.05, since) * (1.0 - snap * 0.6) * p_overload_arc;
+                float w = (i == 0 ? 0.0034 : 0.0013) * (1.0 - 0.45 * climb);
+                core += smoothstep(w + px * 1.5, w * 0.2, off) * amount;
+                glow += (0.0042 / (away + 0.005) * exp(-away * 22.0) + 0.30 * exp(-away * 24.0)) * smoothstep(0.23, 0.10, away) * amount * (i == 0 ? 1.0 : 0.5);
+            }
         }
-        float e = edge(uv);
-        float glow = smoothstep(0.7, 1.15, e + (fbm(p * 6.0 + t * 2.0) - 0.5) * 0.25) * (0.5 + 0.5 * vnoise(float2(t * 12.0, 5.0)));
-        float3 col = mix(blue, float3(1), sat(lit - 0.6));
-        float a = glow * 0.4 + sat(lit);
-        float flash = 0.06 * sat(max(0.0, lit - 2.0));
+
+        // Brushes of discharge.
+        for (int i = 0; i < 5; i++) {
+            if (DETAIL < 1 && i > 2) break;
+            float fi = float(i), aim, reach, spread, env, seed;
+            float2 at;
+            if (i == 0) {
+                // The big one, when the arc snaps: from the charging port, right up the screen.
+                float lean = hash(float2(round_, 11.0)) > 0.5 ? 1.0 : -1.0;
+                seed = glmod(round_, 71.0) * 5.3;
+                at = float2(0.5 * asp, 1.01);
+                aim = -1.5708 + lean * (0.12 + 0.16 * hash(float2(round_, 12.0)));
+                reach = 0.98 * (1.0 - exp(-burst * 38.0));
+                spread = 0.72;
+                float again = step(0.16, burst) * exp(-max(burst - 0.16, 0.0) * 7.0) * 0.8;   // it strikes twice down the same path
+                env = (exp(-burst * 11.0) + again) * 1.5 * step(0.35, round_ + since);
+            } else if (i < 3) {
+                // Where the arc touches the two edges.
+                float left = i == 1 ? 0.0 : 1.0;
+                seed = fi * 17.0 + glmod(floor(t * 3.1 + fi * 0.5), 83.0) * 2.9;
+                at = float2(mix(-0.004, asp + 0.004, left), min(line, 0.995));
+                aim = mix(-0.35, -2.79, left);
+                reach = 0.17 + 0.10 * hash(float2(seed, 1.0));
+                spread = 1.0;
+                env = (0.55 + 0.45 * hash(float2(tick, fi))) * smoothstep(0.0, 0.1, since) * (1.0 - snap) * min(p_overload_arc, 1.0);
+            } else {
+                // Loose charge jumping in from the upper edges.
+                float life = 0.85, ph = t / life + fi * 0.47, n = floor(ph), f = (ph - n) * life;
+                seed = fi * 23.0 + glmod(n, 79.0) * 3.7;
+                float left = step(0.5, fract(n * 0.5 + fi * 0.5)), h = hash(float2(seed, 4.0));
+                at = float2(mix(-0.004, asp + 0.004, left), 0.03 + 0.52 * h);
+                aim = mix(0.25, 2.89, left) + (hash(float2(seed, 5.0)) - 0.5) * 0.9;
+                reach = (0.17 + 0.17 * hash(float2(seed, 6.0))) * (1.0 - exp(-f * 30.0));
+                spread = 0.75;
+                env = (exp(-f * 7.0) + 0.7 * step(0.24, f) * exp(-max(f - 0.24, 0.0) * 8.0)) * step(0.25, hash(float2(seed, 7.0)));
+            }
+            env *= p_overload_bolts * hum;
+            if (env < 0.015 || reach < 0.01) continue;
+            float2 lit = overload_brush(p - at, aim, seed, fine, reach, spread, p_overload_buzz, px);
+            core += lit.x * env;
+            glow += lit.y * env;
+            pull += env * exp(-dot(p - at, p - at) * 900.0);
+        }
+
+        // Sparks spat out where the arc touches, and by the big discharge.
+        float hot = 0.0;
+        if (p.y > 0.38) {
+            for (int i = 0; i < 22; i++) {
+                if (DETAIL < 1 && i > 9) break;
+                float fi = float(i);
+                float life = 0.55 + 0.5 * hash(float2(fi, 60.0)), start = hash(float2(fi, 61.0));
+                float ph = i < 10 ? since / life : fract(t / life + start);
+                if (ph > 1.0) continue;
+                float n = i < 10 ? round_ : floor(t / life + start);
+                float2 h = hash2(float2(fi * 3.0 + 1.0, glmod(n, 89.0)));
+                float age = ph * life, left = glmod(fi, 2.0);
+                float then = 1.02 - 0.40 * pow(sat((since - age) / 2.35), 1.5);
+                float2 at = i < 10 ? float2(0.5 * asp, 1.0) : float2(left * asp, then);
+                float2 v = i < 10 ? float2((h.x - 0.5) * 0.9, -0.25 - 0.6 * h.y) : float2((1.0 - 2.0 * left) * (0.08 + 0.28 * h.x), -0.25 * h.y);
+                if (i >= 10 && age > since) continue;
+                at += v * age + float2(0.0, 0.7 * age * age);
+                float d = segDist(p, at, at - (v + float2(0.0, 1.4 * age)) * 0.018);
+                hot += (1.0 - ph) * (smoothstep(0.0011 + px, 0.0002, d) + 0.0006 / (d + 0.002) * exp(-d * 90.0));
+            }
+            hot *= p_overload_sparks;
+        }
+
+        float flash = (exp(-burst * 12.0) + 0.6 * step(0.16, burst) * exp(-max(burst - 0.16, 0.0) * 10.0)) * step(0.35, round_ + since) * p_overload_bolts;
+        // White in the middle, the colour round it, and deeper colour far out.
+        float3 deep = p_overload_tint * float3(0.75, 0.55, 1.0), pale = mix(p_overload_tint, float3(1.0), 0.86);
+        float3 light = deep * glow * 0.75 + p_overload_tint * glow * glow * 0.9 + pale * (core * 1.15 + pull * 0.6);
+        light += float3(1.0, 0.80, 0.58) * hot + deep * flash * 0.16;
+        light *= u.strength;
         if (u.live > 0.5) {
-            float shake = sat(lit) * 0.003;
-            float3 base = scr(s, uv + float2(vnoise(float2(t * 50.0, 1.0)) - 0.5, vnoise(float2(t * 50.0, 2.0)) - 0.5) * shake);
-            float3 c = mix(base, float3(0.15, 0.35, 0.9), sat(a) * 0.55) + col * sat(lit - 0.3);
-            mainImageColor = float4(c, sat(a + lit)); return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_overload_intensity);
+            float2 off = float2(sin(t * 83.0), cos(t * 71.0)) * 0.004 * flash;
+            // Near the arc the hot air bends the picture.
+            off.y += (vnoise(p * 40.0 + float2(0.0, t * 9.0)) - 0.5) * 0.008 * sat(glow);
+            float3 base = scr(s, uv + off) * (0.50 + 0.25 * flash);
+            base += base * p_overload_tint * glow * 1.6;
+            float3 c = base + light;
+            mainImageColor = float4(c / (1.0 + max(max(c.r, c.g), c.b) * 0.10), 1.0);
+            return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_overload_intensity);
         }
-        mainImageColor = float4(col, (a + flash) * u.strength);
+        float a = sat(max(max(light.r, light.g), light.b));
+        mainImageColor = float4(sat(light / max(a, 0.001)), a);
     return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_overload_intensity); }
 
     // ======== Water filling (water) ========

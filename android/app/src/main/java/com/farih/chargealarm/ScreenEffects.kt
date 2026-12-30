@@ -5,10 +5,10 @@ package com.farih.chargealarm
 val builtInEffects: List<ScreenEffect> = listOf(
     ScreenEffect(key = "DANGER", shader = "danger", title = "Danger siren", category = "Alert", version = 1),
     ScreenEffect(key = "RADIATION", shader = "radiation", title = "Radiation", category = "Alert", version = 1),
-    ScreenEffect(key = "DAMAGED", shader = "damaged", title = "Damaged", category = "Alert", version = 1, textures = listOf("cracks.png")),
+    ScreenEffect(key = "DAMAGED", shader = "damaged", title = "Damaged", category = "Alert", version = 2, textures = listOf("cracks.png"), controls = listOf(EffectControl("ending", "Ending", "choice", 0.0f, 1.0f, 0.01f, listOf(1.0f), listOf("Shatter", "Heal")), EffectControl("cracks", "Cracks", "float", 0.4f, 1.6f, 0.01f, listOf(1.0f)), EffectControl("red", "Red glow", "float", 0.0f, 1.5f, 0.01f, listOf(1.0f)), EffectControl("hits", "Hits", "float", 0.0f, 1.5f, 0.01f, listOf(1.0f)), EffectControl("chips", "Flying glass", "float", 0.0f, 1.0f, 0.01f, listOf(0.7f)))),
     ScreenEffect(key = "OLD_TV", shader = "oldtv", title = "Old machine", category = "Retro", version = 1),
     ScreenEffect(key = "FROZEN", shader = "frozen", title = "Frozen", category = "Weather", version = 1, textures = listOf("frost.jpg", "ice-normal.jpg"), mirrorTextures = true),
-    ScreenEffect(key = "OVERLOAD", shader = "overload", title = "Power overload", category = "Alert", version = 1),
+    ScreenEffect(key = "OVERLOAD", shader = "overload", title = "Power overload", category = "Alert", version = 2, controls = listOf(EffectControl("tint", "Colour", "color", 0.0f, 1.0f, 0.01f, listOf(0.38f, 0.34f, 1.0f)), EffectControl("arc", "Rising arc", "float", 0.0f, 1.5f, 0.01f, listOf(1.0f)), EffectControl("bolts", "Discharges", "float", 0.0f, 1.5f, 0.01f, listOf(1.0f)), EffectControl("buzz", "Buzz", "float", 0.0f, 1.5f, 0.01f, listOf(1.0f)), EffectControl("sparks", "Sparks", "float", 0.0f, 1.5f, 0.01f, listOf(1.0f))), detail = DetailLevels(listOf("Low", "Medium", "High"), 2)),
     ScreenEffect(key = "WATER", shader = "water", title = "Water filling", category = "Weather", version = 1),
     ScreenEffect(key = "LIGHTS_OUT", shader = "lightsout", title = "Lights out", category = "Retro", version = 1),
     ScreenEffect(key = "GLITCH", shader = "glitch", title = "Glitch", category = "Retro", version = 1),

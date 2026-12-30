@@ -1,9 +1,10 @@
 {
   "id": "rain",
   "title": "Rain on glass",
-  "textures": [],
-  "category": "Weather",
+  "category": "Nature",
+  "version": 3,
   "bundled": false,
+  "textures": [],
   "dimCenter": false,
   "glow": [
     0.4,

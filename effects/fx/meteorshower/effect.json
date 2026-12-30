@@ -1,9 +1,10 @@
 {
   "id": "meteorshower",
   "title": "Meteor shower",
-  "textures": [],
   "category": "Alert",
+  "version": 2,
   "bundled": false,
+  "textures": [],
   "dimCenter": false,
   "glow": [
     1,

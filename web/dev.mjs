@@ -2,7 +2,8 @@
 // Runs the site on this computer only, with stand-in accounts instead of GitHub. The pages come from Vite,
 // so a change to them shows at once.
 //   cd web && npm run dev                                      uses .env.production.local, including the production database
-//   http://127.0.0.1:5180/dev/sign-in?as=1&next=/admin               1 is the admin, any other number is someone else
+//   cd web && npm run dev:admin                                the same, signed in as the admin (this file with --admin)
+//   http://127.0.0.1:5180/dev/sign-in?as=2                     signs in as someone else; 1 is the admin, only with --admin
 // With the production database, the admin is your real account (ADMIN_GITHUB_ID from .env.production.local), so
 // what you make here is yours on the site too. A local database gets a stand-in admin, number 1.
 //   node web/dev.mjs --built     serves what node web/build.mjs packed, with the site's real headers, the way Vercel does
@@ -15,7 +16,10 @@ import { PICTURES, TEXTURES, writeLibrary } from './library.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), PORT = 5180;
 process.env.SITE_URL = `http://127.0.0.1:${PORT}`;
-process.env.SESSION_SECRET = 'only-for-this-computer-0123456789-abcdef';
+// Without --admin you start signed out, and nobody here is the admin. The two ways sign their cookies differently,
+// so a browser that was the admin before is not the admin in a plain run.
+const AS_ADMIN = process.argv.includes('--admin');
+process.env.SESSION_SECRET = 'only-for-this-computer-0123456789-abcdef' + (AS_ADMIN ? '-admin' : '');
 const ADMIN = /^\d+$/.test(process.env.ADMIN_GITHUB_ID || '') ? process.env.ADMIN_GITHUB_ID : '1';
 process.env.ADMIN_GITHUB_ID = ADMIN;
 delete process.env.VERCEL;
@@ -23,7 +27,7 @@ process.env.VERCEL_ENV = 'development';
 writeLibrary(path.join(HERE, 'generated/library.json'));
 const { handle } = await import('./lib/routes.mjs');
 const { useStandIn } = await import('./lib/integrity.mjs');
-const { remember, sessionCookie } = await import('./lib/auth.mjs');
+const { currentPerson, remember, sessionCookie } = await import('./lib/auth.mjs');
 const { query } = await import('./lib/db.mjs');
 // The admin keeps the name the site already knows; anyone else is a stand-in, person2, person3 and so on.
 async function signIn(as) {
@@ -63,11 +67,17 @@ const vite = BUILT ? null : await createServer({ configFile: path.join(HERE, 'vi
 http.createServer(async (req, res) => {
   const url = new URL(req.url, process.env.SITE_URL);
   if (url.pathname === '/dev/sign-in') {
-    const id = await signIn(Number(url.searchParams.get('as')) || 1);
+    const as = Number(url.searchParams.get('as')) || (AS_ADMIN ? 1 : 2);
+    if (!AS_ADMIN && (as === 1 || String(as) === ADMIN)) {
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end('To be the admin here, stop this and run: npm run dev:admin');
+    }
+    const id = await signIn(as);
     res.writeHead(302, { 'Set-Cookie': sessionCookie(id), Location: url.searchParams.get('next') || '/studio' });
     return res.end();
   }
-  if (!(req.headers.cookie || '').split(/;\s*/).some(c => c.startsWith('session='))) {
+  // Only when a page is opened, and not over someone else you signed in as.
+  if (AS_ADMIN && (req.headers.accept || '').includes('text/html') && !await currentPerson(new Request(url, { headers: { cookie: req.headers.cookie || '' } }))) {
     res.setHeader('Set-Cookie', sessionCookie(await signIn(1)));
   }
   const found = file(url.pathname);
@@ -83,4 +93,4 @@ http.createServer(async (req, res) => {
   const answer = await handle(new Request(url, { method: req.method, headers: req.headers, body: chunks.length ? Buffer.concat(chunks) : undefined }));
   res.writeHead(answer.status, { ...headers, ...Object.fromEntries(answer.headers), ...(answer.headers.getSetCookie().length ? { 'Set-Cookie': answer.headers.getSetCookie() } : {}) });
   res.end(Buffer.from(await answer.arrayBuffer()));
-}).listen(PORT, '127.0.0.1', () => console.log(`${process.env.SITE_URL} (local, stand-in accounts)`));
+}).listen(PORT, '127.0.0.1', () => console.log(`${process.env.SITE_URL} (local, ${AS_ADMIN ? 'signed in as the admin' : 'signed out; npm run dev:admin for the admin'})`));

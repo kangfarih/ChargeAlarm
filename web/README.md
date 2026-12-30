@@ -25,8 +25,13 @@ npm run dev
 
 This is the production database, not a local throwaway database. Changes made in local dev, including effects and account data,
 are saved to production.
-The first local request gets an automatic stand-in admin session. To use another account, open
-`http://127.0.0.1:5180/dev/sign-in?as=2`.
+You start signed out. Continue as guest works, and `http://127.0.0.1:5180/dev/sign-in?as=2` signs you in as someone else,
+without GitHub. To be the admin, run this instead:
+
+```bash
+npm run dev:admin
+```
+
 To add an effect from `effects/fx/` to the local admin's drafts, for example Blackhole:
 
 ```bash
@@ -40,14 +45,14 @@ cd web && npm install && cd ..
 export DATABASE_URL=postgres://localhost/studio ADMIN_GITHUB_ID=1
 export EFFECTS_SIGNING_KEY="$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256)"
 node web/import.mjs admin
-node web/dev.mjs
+node web/dev.mjs --admin
 ```
 
 To publish effects that are in `effects/fx/`, name them after the admin: `node web/import.mjs admin blackhole lava` copies
 them into the admin's drafts, and leaves a draft that is already there alone.
 
-Open http://127.0.0.1:5180/dev/sign-in?as=1 for the admin; any other number is another person. Continue as guest works
-locally too. Changes to `src/` show at once. `node web/build.mjs && node web/dev.mjs --built` serves the packed site with
+Leave out `--admin` to start signed out. With it, http://127.0.0.1:5180/dev/sign-in?as=1 is the admin again after you
+signed in as another number. Continue as guest works locally too. Changes to `src/` show at once. `node web/build.mjs && node web/dev.mjs --built` serves the packed site with
 its real security headers, the way Vercel does. `npx tsc -p web` checks the types.
 
 ## How the pages load

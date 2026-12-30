@@ -1,9 +1,10 @@
 {
   "id": "fireworks",
   "title": "Fireworks",
-  "textures": [],
   "category": "Magic",
+  "version": 7,
   "bundled": false,
+  "textures": [],
   "dimCenter": true,
   "glow": [
     1,

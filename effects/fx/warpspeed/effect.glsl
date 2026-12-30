@@ -1,43 +1,93 @@
-uniform float p_stars; // @label("Star amount") @range(0.3, 1.7) @default(1.0)
-// Streaks flying out of the middle. a is the direction from 0 to 1, r the distance.
-float warpspeedLayer(float a, float r, float many, float t, float amount) {
-    float x = a * many;
-    float id = mod(floor(x), many);
+uniform float p_stars;  // @label("Streak amount") @range(0.3, 1.7) @default(1.0)
+uniform float p_length; // @label("Streak length") @range(0.4, 2.0) @default(1.0)
+uniform float p_sky;    // @label("Stars behind") @range(0.0, 1.6) @default(1.0)
+uniform float p_colour; // @label("Colour") @range(0.0, 1.6) @default(1.0)
+
+// One ring of streaks. The screen is cut into "many" slices around the middle, with one line of stars in each.
+// a is the direction from 0 to 1, r the distance, go how far the ship has flown, px the size of a pixel.
+vec3 warpspeed_streaks(float a, float r, float many, float go, float px, float amount, float len, float tint) {
+    float x = a * many, id = mod(floor(x), many);
     vec2 h = hash2(vec2(id, many));
-    float u = fract((0.05 + 0.13 * h.x) / r + t * (0.55 + 0.7 * h.y) + h.x * 7.0);   // 0 at the head, growing towards the middle
-    float thin = smoothstep(0.42, 0.0, abs(fract(x) - 0.5));
-    return thin * exp(-u * 7.0) * smoothstep(0.0, 0.015, u) * step(1.0 - 0.62 * amount, hash(vec2(id, many + 3.0)));
+    // A star at depth z shows at 1/z from the middle, so equal steps in depth give short dashes far away
+    // and long lines close by. u is 0 at the head and grows towards the middle.
+    float q = (0.05 + 0.2 * h.x) / r + go * (0.5 + 0.6 * h.y) + h.x * 17.0;
+    float turn = mod(floor(q), 61.0), u = fract(q);
+    vec2 k = hash2(vec2(id + 0.37 * many, turn + 3.0)), c = hash2(vec2(turn + 11.0, id + many));
+    float on = step(1.0 - 0.5 * amount, k.x);
+    // As thin as a hair everywhere: measured on the screen, not as a share of the slice.
+    float slice = 6.28318 * r / many;
+    float off = (fract(x) - 0.3 - 0.4 * k.y) * slice;
+    float wide = (0.0007 + 0.0032 * r) * (0.6 + 0.9 * c.x), w = max(wide, 0.75 * px);
+    // Red, green and blue part a little near the edges, as through a lens.
+    vec3 side = (vec3(off) + vec3(-1.0, 0.0, 1.0) * 0.0035 * r * tint) / w;
+    vec3 line = exp(-side * side) * (wide / w);
+    float body = exp(-u * (5.5 + 5.0 * c.y) / len) * smoothstep(0.0, 0.02, u) * smoothstep(1.0, 0.8, u);
+    // Mostly white and ice blue, some sea green, a few warm pink.
+    vec3 hue = mix(vec3(0.78, 0.88, 1.0), vec3(0.3, 0.95, 0.8), step(0.52, c.y));
+    hue = mix(hue, vec3(0.38, 0.5, 1.0), step(0.72, c.y));
+    hue = mix(hue, vec3(1.0, 0.42, 0.5), step(0.88, c.y));
+    hue = mix(vec3(0.9, 0.95, 1.0), hue, sat(tint));
+    return hue * line * (on * body * (0.35 + 1.3 * k.y * k.y));
 }
+
+// Small round stars in a grid. They stay put on the grid, and the grid slowly grows.
+vec3 warpspeed_sky(vec2 p, float cells, float seed, float t, float px) {
+    vec2 g = p * cells, n = floor(g), f = fract(g) - 0.5;
+    vec2 h = hash2(n + seed), k = hash2(n + seed + 41.0);
+    float d = length(f - (h - 0.5) * 0.7) / cells;
+    float big = sq(sq(sq(k.x))), size = max(0.0009 + 0.0032 * big, 0.7 * px);
+    float glow = exp(-d * d / (size * size)) + 0.22 * big * exp(-d / (size * 2.6));
+    float blink = 0.75 + 0.25 * sin(t * (1.0 + 3.0 * h.y) + h.x * 40.0);
+    return mix(vec3(0.28, 0.34, 1.0), vec3(0.8, 0.88, 1.0), k.y * k.y) * (glow * blink * (0.25 + 0.95 * big) * step(0.42, k.x)
+        * smoothstep(0.3, 0.62, vnoise(n * 0.23 + seed)));   // in drifts, not spread evenly
+}
+
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec2 uv = vec2(fragCoord.x, iResolution.y - fragCoord.y) / iResolution.xy;   // 0,0 is the top left
-    float tall = iResolution.y / iResolution.x;
-    vec2 p = vec2(uv.x - 0.5, (uv.y - 0.5) * tall);
-    p += 0.02 * vec2(sin(iTime * 0.7), cos(iTime * 0.9));     // the ship is never quite still
+    float px = 1.0 / iResolution.x;
+    vec2 p = vec2(uv.x - 0.5, (uv.y - 0.5) * iResolution.y * px);
+    p += 0.014 * vec2(sin(iTime * 0.7), cos(iTime * 0.9));     // the ship is never quite still
     float r = max(length(p), 0.004);
     vec2 dir = p / r;
     float a = atan(p.y, p.x) / 6.28318 + 0.5;
-    // Now and then the engines surge.
-    float surge = pow(0.5 + 0.5 * sin(iTime * 0.55), 6.0);
-    vec3 col = vec3(0.01, 0.012, 0.05);
-    // Clouds of light streaming past, stretched along the way you fly.
-    float gas = fbm(vec2(dir.x * 2.2 + 4.0, dir.y * 2.2) + 0.6 * log(r) * vec2(1.0, 0.4) - vec2(iTime * 0.7, iTime * 0.28));
-    float gas2 = fbm(vec2(dir.y * 3.1 - 2.0, dir.x * 3.1) + 0.8 * log(r) - iTime * 0.9);
-    col += vec3(0.12, 0.2, 0.75) * smoothstep(0.35, 0.8, gas) * smoothstep(0.02, 0.6, r);
-    col += vec3(0.5, 0.1, 0.62) * smoothstep(0.42, 0.85, gas2) * smoothstep(0.05, 0.8, r) * 0.8;
+    // Now and then the engines surge: faster, longer and brighter.
+    float wave = sin(iTime * 0.55), surge = smoothstep(0.1, 1.0, wave);
+    float go = iTime * 1.15 - 1.1 * cos(iTime * 0.55);
 
-    float fade = smoothstep(0.03, 0.22, r);
-    float s1 = warpspeedLayer(a, r, 150.0, iTime * 0.8, p_stars);
-    float s2 = warpspeedLayer(a, r, 90.0, iTime, p_stars);
-    float s3 = warpspeedLayer(a, r, 46.0, iTime * 1.25, p_stars);
-    float push = (0.75 + 0.6 * surge) * fade * (0.6 + 0.5 * uStrength);
-    col += (vec3(0.55, 0.72, 1.0) * s1 * 0.8 + vec3(0.85, 0.92, 1.0) * s2 * 1.2 + vec3(0.75, 0.65, 1.0) * s3 * 1.1) * push;
-    // Light gathering where you are headed.
-    col += vec3(0.5, 0.7, 1.0) * (0.3 * exp(-r * 7.0) + (0.12 + 0.3 * surge) * exp(-r * 2.6));
-    col = sat(col);
+    // Deep space: night blue, with blue and violet clouds rushing past on some sides.
+    vec3 col = vec3(0.006, 0.008, 0.03) + vec3(0.004, 0.012, 0.045) * smoothstep(0.1, 0.9, r);
+    float gas = fbm(dir * 1.5 + vec2(4.0, 1.0) + vec2(0.35, 0.2) * log(r) - vec2(go * 0.16, go * 0.06));
+    float gas2 = fbm(dir.yx * 1.9 + vec2(9.0, 3.0) + 0.4 * log(r) - go * 0.12);
+    float far = smoothstep(0.1, 0.75, r);
+    col += vec3(0.008, 0.04, 0.18) * (sq(smoothstep(0.36, 0.8, gas)) * 1.5 * far * p_colour);
+    col += vec3(0.09, 0.022, 0.16) * (sq(smoothstep(0.42, 0.85, gas2)) * 1.6 * far * p_colour);
+
+    // The stars behind: three grids that grow and take turns, so the sky comes closer without end.
+    if (p_sky > 0.0) {
+        for (int i = 0; i < 3; i++) {
+            float ph = go * 0.035 + float(i) / 3.0, near = fract(ph);
+            float seed = 7.0 * mod(floor(ph), 37.0) + 131.0 * float(i);
+            col += warpspeed_sky(p, mix(44.0, 17.0, near), seed, iTime, px) * (1.5 * sin(3.14159 * near) * p_sky * smoothstep(0.02, 0.14, r));
+        }
+    }
+
+    // The streaks, from the many far ones to the few close ones.
+    float len = p_length * (0.85 + 0.75 * surge);
+    vec3 rush = warpspeed_streaks(a, r, 210.0, go * 0.8, px, p_stars, len, p_colour) * 0.8;
+    rush += warpspeed_streaks(a, r, 150.0, go, px, p_stars, len, p_colour);
+    rush += warpspeed_streaks(a, r, 97.0, go * 1.2, px, p_stars, len, p_colour) * 1.2;
+    rush += warpspeed_streaks(a, r, 58.0, go * 1.5, px, p_stars, len, p_colour) * 1.5;
+    rush += warpspeed_streaks(a, r, 31.0, go * 1.9, px, p_stars * 0.8, len * 1.2, p_colour) * 1.8;
+    // The middle stays dark, so the place you are headed for is a deep hole and the text is easy to read.
+    float open = smoothstep(0.05, 0.3, r);
+    col += rush * (open * (1.0 + 0.7 * surge) * (0.7 + 0.45 * uStrength));
+    col = 1.0 - exp(-col * 1.5);
+
     if (uLive > 0.5) {
+        // The phone's own picture is pulled outwards with the stars.
         vec3 back = vec3(0.0);
-        for (int i = 0; i < 8; i++) back += scr(0.5 + (uv - 0.5) * (1.0 - float(i) * 0.035 * (0.5 + surge)));
-        fragColor = vec4(sat(back / 8.0 * 0.4 + col), 1.0); return;
+        for (int i = 0; i < 8; i++) back += scr(0.5 + (uv - 0.5) * (1.0 - float(i) * 0.05 * (0.5 + surge)));
+        fragColor = vec4(sat(back / 8.0 * (0.16 * far) + col), 1.0); return;
     }
     fragColor = vec4(col, 0.95);
 }

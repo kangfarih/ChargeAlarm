@@ -1,9 +1,10 @@
 {
   "id": "warpspeed",
   "title": "Warp speed",
-  "textures": [],
   "category": "Other",
+  "version": 2,
   "bundled": false,
+  "textures": [],
   "dimCenter": false,
   "glow": [
     0.45,

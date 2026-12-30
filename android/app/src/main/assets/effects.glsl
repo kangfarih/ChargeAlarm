@@ -81,24 +81,124 @@ vec4 liveOut(vec3 c, float cover) { float a = sat(cover) * uFade; return vec4(c 
 // ======== Danger siren (danger) ========
 const float p_danger_speed = 1.0;
 const float p_danger_intensity = 1.0;
+uniform vec3 p_danger_tint;
+uniform float p_danger_beams;
+uniform float p_danger_pulse;
+uniform float p_danger_haze;
+uniform bool p_danger_stripes;
+
+// One beam of the turning lamp, seen from below. q: from the lamp, turn: where the lamp points, 0 is to the right,
+// a quarter turn is straight at you. Gives how much light is here.
+float danger_beam(vec2 q, float turn) {
+    float front = sin(turn);                                   // 1 when it faces you, -1 when it faces away
+    vec2 aim = normalize(vec2(cos(turn), 0.62 + 0.55 * front));
+    float along = dot(q, aim), off = abs(q.x * aim.y - q.y * aim.x);
+    float open = 0.035 + max(along, 0.0) * mix(0.16, 0.62, smoothstep(-0.2, 1.0, front));
+    float body = exp(-sq(off / open) * 1.6) * smoothstep(-0.02, 0.10, along);
+    float core = exp(-sq(off / (open * 0.35)) * 1.6) * smoothstep(0.0, 0.10, along);
+    return (body * 0.75 + core * 0.55) * exp(-max(along, 0.0) * 0.55) * mix(0.10, 1.0, smoothstep(-0.55, 0.65, front));
+}
+
+// Slanted stripes. Gives 1 on the bright ones.
+float danger_stripe(vec2 p, float move, float px) {
+    float f = abs(fract((p.x + p.y) * 7.0 - move) - 0.5);
+    return smoothstep(0.25 - px * 7.0, 0.25 + px * 7.0, f);
+}
+
 vec4 danger() { vec2 mainImageCoord = vec2(vUv.x, 1.0 - vUv.y) * uSize; vec4 mainImageColor = vec4(0.0, 0.0, 0.0, 1.0);
-    vec2 uv = vec2(mainImageCoord.x, vec3(uSize, 1.0).y - mainImageCoord.y) / vec3(uSize, 1.0).xy;
-    float beat = sq(0.5 - 0.5 * cos((uTime * p_danger_speed) * 5.0));
-    float n = fbm(uv * 4.0 + vec2(0, (uTime * p_danger_speed) * 0.4));
-    float e = edge(uv) + (n - 0.5) * 0.25;
-    float glow = smoothstep(0.55 - 0.15 * beat, 1.05, e);
-    vec3 col = mix(vec3(0.5, 0, 0), vec3(1, 0.15, 0.05), glow);
-    float ang = atan(uv.y - 0.5, uv.x - 0.5);
-    float sweep = pow(max(0.0, 0.5 + 0.5 * cos(ang - (uTime * p_danger_speed) * 3.0)), 8.0);
-    float a = (glow * (0.45 + 0.45 * beat) + sweep * smoothstep(0.75, 1.1, e) * 0.5) * uStrength * 1.35;
-    a *= 0.9 + 0.1 * sin(uv.y * vec3(uSize, 1.0).y * 1.5);
-    if (uLive > 0.5) {
-        float k = glow * 0.006 * (0.5 + beat);
-        vec2 d = (uv - 0.5) * k;
-        vec3 base = vec3(scr(uv + d).r, scr(uv).g, scr(uv - d).b);
-        mainImageColor = vec4(mix(base, col + sweep * 0.3, sat(a)), max(glow, sat(a))); return (paint(mainImageColor.rgb, mainImageColor.a) * p_danger_intensity);
+    vec2 uv = vec2(mainImageCoord.x, vec3(uSize, 1.0).y - mainImageCoord.y) / vec3(uSize, 1.0).xy;   // 0,0 is the top left
+    float unit = min(vec3(uSize, 1.0).x, vec3(uSize, 1.0).y), px = 1.0 / unit;
+    vec2 p = uv * vec3(uSize, 1.0).xy / unit;
+    float wide = vec3(uSize, 1.0).x / unit, tall = vec3(uSize, 1.0).y / unit;
+    vec2 lamp = vec2(0.5 * wide, 0.165);
+    float turn = (uTime * p_danger_speed) * 2.4;
+    vec2 q = p - lamp;
+
+    // Two beams, back to back, and the flash when one of them passes over you.
+    float beam = danger_beam(q, turn) + danger_beam(q, turn + 3.14159);
+    float facing = abs(sin(turn)), flash = facing * facing * facing;
+    float smoke = fbm(p * 2.6 + vec2((uTime * p_danger_speed) * 0.10, -(uTime * p_danger_speed) * 0.16));
+    smoke = smoothstep(0.22, 0.78, smoke);
+    float light = beam * mix(1.0, 0.45 + 1.0 * smoke, p_danger_haze) * p_danger_beams;
+
+    // Red light on the rim of the screen, breathing with the lamp.
+    float rim = smoothstep(0.50, 1.10, edge(uv) + 0.12 * (smoke - 0.5));
+    float glow = rim * (0.30 + 0.70 * flash) * p_danger_pulse;
+
+    vec3 hot = mix(p_danger_tint, vec3(1.0, 0.86, 0.74), 0.72);
+    float near = exp(-dot(q, q) * 26.0) * (0.35 + 0.65 * flash) * p_danger_beams;
+    vec3 shine = p_danger_tint * (light * 0.95 + glow * 0.95 + near * 0.9) + hot * (sq(sat(light)) * 0.16 + near * near * 0.5);
+    shine *= uStrength;
+
+    // The things that are really there: the stripes, the holder and the glass.
+    vec3 solid = vec3(0.0);
+    float cover = 0.0;
+    if (p_danger_stripes) {
+        float band = 0.058, top = p.y, low = tall - p.y;
+        float at = min(top, low);
+        float in_ = smoothstep(band + px, band - px, at);
+        if (in_ > 0.0) {
+            float on = danger_stripe(vec2(p.x, top < low ? p.y : -p.y), (uTime * p_danger_speed) * 0.22, px);
+            float worn = 0.84 + 0.20 * vnoise(p * vec2(46.0, 90.0)) - 0.16 * smoothstep(0.62, 0.8, vnoise(p * 24.0));
+            float lit = 0.62 + 0.50 * flash * exp(-abs(p.x - lamp.x) * 1.2) + 0.5 * sat(beam);
+            vec3 paintCol = mix(vec3(0.045, 0.035, 0.035), vec3(1.0, 0.76, 0.04) * worn, on);
+            solid = paintCol * lit * mix(vec3(1.0), vec3(1.0, 0.55, 0.45), 0.25);
+            solid += vec3(0.5, 0.2, 0.12) * smoothstep(0.006, 0.0, band - at) * lit;
+            cover = in_;
+        }
     }
-    mainImageColor = vec4(col + sweep * 0.3, a);
+    vec2 b = vec2(abs(q.x), p.y);
+    if (b.x < 0.20 && p.y < 0.30) {
+        // The dome hangs from its holder: straight sides, round end.
+        float r = 0.098, y = p.y - 0.085;
+        float dome = length(vec2(b.x, max(y - 0.075, 0.0) * 1.05)) - r;
+        float glass = smoothstep(px, -px, dome) * step(0.0, y);
+        if (glass > 0.0) {
+            float round_ = b.x / r;
+            float ribs = 0.80 + 0.20 * cos(asin(clamp(q.x / r, -1.0, 1.0)) * 22.0);
+            // The lamp inside turns round: near the front glass it is bright, behind it is dim.
+            float seen = 0.0;
+            for (int i = 0; i < 2; i++) {
+                float a = turn + float(i) * 3.14159;
+                float x = cos(a) * r * 0.72;
+                float f = smoothstep(-0.7, 0.9, sin(a));
+                seen += (exp(-sq((q.x - x) / 0.030)) * 1.1 + exp(-sq((q.x - x) / 0.075)) * 0.5) * exp(-sq((y - 0.075) / 0.055)) * f;
+            }
+            vec3 g = p_danger_tint * (0.20 + 0.25 * (1.0 - round_ * round_)) * ribs;
+            g += p_danger_tint * seen * 0.9 * ribs + vec3(1.0, 0.90, 0.80) * sq(seen) * 0.75;
+            g += vec3(1.0, 0.7, 0.65) * smoothstep(0.012, 0.0, abs(q.x + r * 0.62)) * smoothstep(0.0, 0.03, y) * smoothstep(0.11, 0.06, y) * 0.35;
+            g *= 0.55 + 0.45 * smoothstep(0.0, 0.035, y);
+            g += p_danger_tint * smoothstep(0.016, 0.0, -dome) * 0.35;
+            solid = mix(solid, g, glass);
+            cover = max(cover, glass);
+        }
+        // The metal holder.
+        float plate = max(b.x - 0.128 + 0.25 * max(p.y - 0.082, 0.0), p.y - 0.100);
+        float metal = smoothstep(px, -px, plate);
+        if (metal > 0.0) {
+            float brushed = 0.9 + 0.1 * vnoise(vec2(p.x * 14.0, p.y * 420.0));
+            vec3 m = vec3(0.13, 0.125, 0.135) * brushed * (0.6 + 1.1 * exp(-sq((q.x + 0.05) / 0.05)));
+            m += vec3(0.34) * smoothstep(0.004, 0.0, abs(p.y - 0.080)) * 0.35;
+            m += p_danger_tint * (0.10 + 0.5 * flash) * smoothstep(0.060, 0.100, p.y);
+            float screw = length(vec2(b.x - 0.100, p.y - 0.045));
+            m = mix(m, vec3(0.30, 0.29, 0.30) * (0.55 + 0.45 * step(0.0028, abs(q.x * 0.8 + (p.y - 0.045) * 0.6 - sign(q.x) * 0.08))), smoothstep(0.011, 0.009, screw));
+            solid = mix(solid, m, metal);
+            cover = max(cover, metal);
+        }
+    }
+
+    if (uLive > 0.5) {
+        // The room behind goes dark, and the light that passes shows it in red.
+        vec3 room = scr(uv);
+        float grey = dot(room, vec3(0.3, 0.6, 0.1));
+        vec3 base = room * 0.42 + p_danger_tint * grey * (light * 1.1 + flash * 0.35 * p_danger_pulse);
+        vec3 c = mix(base + shine, solid + shine * 0.10, cover);
+        mainImageColor = vec4(c / (1.0 + max(max(c.r, c.g), c.b) * 0.12), 1.0);
+        return (paint(mainImageColor.rgb, mainImageColor.a) * p_danger_intensity);
+    }
+    float a = sat(max(max(shine.r, shine.g), shine.b));
+    vec3 c = mix(shine / max(a, 0.001), solid + shine * 0.10, cover);
+    mainImageColor = vec4(sat(c), max(a * 0.92, cover));
 return (paint(mainImageColor.rgb, mainImageColor.a) * p_danger_intensity); }
 
 
@@ -143,39 +243,224 @@ return (paint(mainImageColor.rgb, mainImageColor.a) * p_radiation_intensity); }
 // ======== Damaged (damaged) ========
 const float p_damaged_speed = 1.0;
 const float p_damaged_intensity = 1.0;
-// uTex0 = cracks.
-vec4 damaged() { vec2 mainImageCoord = vec2(vUv.x, 1.0 - vUv.y) * uSize; vec4 mainImageColor = vec4(0.0, 0.0, 0.0, 1.0);
-    vec2 uv = vec2(mainImageCoord.x, vec3(uSize, 1.0).y - mainImageCoord.y) / vec3(uSize, 1.0).xy, aspect = vec3(uSize, 1.0).xy / vec3(uSize, 1.0).y;
-    float t = (uTime * p_damaged_speed);
-    float k = floor(t / 1.6), since = t - k * 1.6;
-    float ang = hash(vec2(k, 3)) * 6.2831;
-    vec2 from = 0.5 + vec2(cos(ang), sin(ang)) * 0.6;
-    float hit = exp(-since * 3.0);
-    float dir = sat(1.0 - length((uv - from) * aspect) / 1.2);
-    float heart = pow(max(0.0, 0.5 - 0.5 * cos(t * 6.2831 * 1.1)), 3.0);
-    float e = edge(uv) + (fbm(uv * 5.0) - 0.5) * 0.3;
-    float vig = smoothstep(0.5, 1.05, e);
-    vec3 blood = mix(vec3(0.35, 0, 0), vec3(0.85, 0.02, 0.02), vig);
-    float a = vig * (0.55 + 0.25 * heart) + dir * dir * hit * 0.7;
-    float c = 1.0 - texture(uTex0, uv * aspect * 0.9).r;
-    float crackMask = (1.0 - smoothstep(0.3, 0.75, length((uv - vec2(0.12, 0.85)) * aspect)))
-                    + (1.0 - smoothstep(0.2, 0.6, length((uv - vec2(0.9, 0.12)) * aspect)));
-    float crack = smoothstep(0.25, 0.7, c) * sat(crackMask) * sat((uTime * p_damaged_speed));
-    vec3 col = mix(blood, vec3(1), crack * 0.8);
-    float alpha = max(a, crack * 0.85) * uStrength;
-    if (uLive > 0.5) {
-        float daze = hit * 0.7 + vig * 0.4;
-        vec2 off = vec2(0.008, 0.003) * daze;
-        vec3 base = mix(blurScr(uv, 10.0 * daze), scr(uv + off), 0.4 * hit);
-        mainImageColor = vec4(mix(base, col, sat(alpha)), max(daze, sat(alpha))); return (paint(mainImageColor.rgb, mainImageColor.a) * p_damaged_intensity);
+uniform int p_damaged_ending;
+uniform float p_damaged_cracks;
+uniform float p_damaged_red;
+uniform float p_damaged_hits;
+uniform float p_damaged_chips;
+
+// Noise with straight pieces and sharp corners, the way glass breaks. -0.5 to 0.5.
+float damaged_zig(float x, float seed) {
+    float i = floor(x);
+    return mix(hash(vec2(i, seed)), hash(vec2(i + 1.0, seed)), x - i) - 0.5;
+}
+
+// The glass around one impact. d: from the impact, reach: how far the cracks have run, px: one pixel,
+// gone: 0 to 1 as the damage goes away again, one crack at a time.
+// Gives x: bright edge, y: dark gap, z: a random number for the piece of glass, w: how broken it is here.
+vec4 damaged_glass(vec2 d, float seed, float reach, float px, float gone) {
+    float r = length(d);
+    if (r > reach) return vec4(0.0, 0.0, 0.5, 0.0);
+    float n = 15.0, turn = 6.28318 / n;
+    float a = (atan(d.y, d.x) / 6.28318 + 0.5) * n;
+    float lo = -9.0, hi = 99.0, piece = 0.0, line = 0.0, gap = 0.0;
+    for (int j = 0; j < 4; j++) {
+        float i = floor(a) + float(j) - 1.0, w = mod(i, n);
+        float at = i + 0.6 * (hash(vec2(w, seed)) - 0.5) + 0.42 * damaged_zig(r * 16.0 + w * 5.0, seed + w)
+                 + 0.12 * damaged_zig(r * 55.0 + w * 9.0, seed + w + 30.0);
+        if (at <= a && at > lo) { lo = at; piece = w; }
+        if (at > a && at < hi) hi = at;
+        // Some cracks run far, others stop early or start further out.
+        float far = reach * (0.35 + 0.65 * sq(hash(vec2(w, seed + 3.0))));
+        float from = hash(vec2(w, seed + 6.0)) > 0.6 ? 0.09 : 0.0;
+        float on = step(r, far) * step(from, r) * smoothstep(0.0, 0.12, 0.12 + 0.88 * hash(vec2(w, seed + 33.0)) - gone);
+        float thin = 1.0 - r / far;
+        float wide = px * (0.35 + 2.0 * thin * thin);
+        float off = (a - at) * turn * r;
+        float glint = 0.45 + 0.55 * vnoise(vec2(r * 30.0, w + seed));
+        line = max(line, on * smoothstep(wide + px, wide, abs(off)) * glint * (0.35 + 0.65 * thin));
+        gap = max(gap, on * smoothstep(wide * 2.0 + px, wide, abs(off - wide * 1.6)) * (0.3 + 0.7 * thin));
     }
-    mainImageColor = vec4(col, alpha);
+    // Straight cracks from one long crack to the next, closer together near the impact.
+    float mid = (lo + hi) * 0.5, half_ = (hi - lo) * 0.5 * turn;
+    float slant = 0.5 * (hash(vec2(piece, seed + 12.0)) - 0.5);
+    float rr = r * cos((a - mid) * turn) / max(cos(half_), 0.3) * (1.0 + slant * (a - mid) * 0.7);
+    float shift = hash(vec2(piece, seed + 15.0));
+    float k = log(max(rr, 0.004) / 0.018) / 0.5 + shift;
+    float ring = floor(k + 0.5);
+    float at2 = 0.018 * exp((ring - shift) * 0.5);
+    float have = step(0.25 + 2.1 * r / reach, hash(vec2(piece + ring * 17.0, seed + 18.0)) * 1.3);
+    have *= smoothstep(0.0, 0.12, 0.12 + 0.88 * hash(vec2(piece + ring * 5.0, seed + 35.0)) - gone);
+    float w2 = px * (0.3 + 1.1 * (1.0 - r / reach));
+    line = max(line, have * smoothstep(w2 + px, w2, abs(rr - at2)) * (0.35 + 0.5 * hash(vec2(piece, ring))));
+    gap = max(gap, have * smoothstep(w2 * 2.0 + px, w2, abs(rr - at2 - w2 * 1.5)) * 0.6);
+    // Ground glass where it was hit, with a small dark hole.
+    float grit = hash(floor(d / (px * 2.0)) + seed);
+    float crush = smoothstep(0.05, 0.008, r + 0.018 * damaged_zig(a * 1.6, seed + 40.0));
+    crush *= 1.0 - gone;
+    line = max(line, crush * (0.25 + 0.75 * grit * grit));
+    float hole = smoothstep(0.013, 0.008, r + 0.02 * gone + 0.008 * damaged_zig(a * 1.3, seed + 44.0));
+    line *= 1.0 - hole;
+    gap = max(gap, hole);
+    float broken = sq(1.0 - r / reach) * (1.0 - gone);
+    return vec4(line, gap, hash(vec2(piece + floor(k) * 23.0, seed + 21.0)), broken);
+}
+
+// Where hit number n lands: all over the screen, never twice near the same place, and clear of the alarm's text.
+vec2 damaged_place(float n, float asp) {
+    float m = mod(n, 157.0);
+    vec2 at = vec2(fract(0.62 + m * 0.7549 + 0.2 * hash(vec2(m, 1.0))), fract(0.10 + m * 0.6180 + 0.12 * hash(vec2(m, 2.0))));
+    if (at.y > 0.25 && at.y < 0.48) at.x = at.x < 0.5 ? 0.02 + 0.2 * at.x : 0.88 + 0.2 * (at.x - 0.5);
+    return vec2((0.05 + 0.9 * at.x) * asp, 0.04 + 0.92 * at.y);
+}
+
+// The corners of the falling pieces, and how far q is inside one of their sides.
+vec2 damaged_corner(vec2 c, float seed) { return c + 0.72 * (hash2(c + mod(seed, 41.0) * 3.0) - 0.5); }
+float damaged_side(vec2 q, vec2 a, vec2 b) {
+    vec2 ab = b - a, aq = q - a;
+    return (ab.x * aq.y - ab.y * aq.x) / length(ab);
+}
+
+vec4 damaged() { vec2 mainImageCoord = vec2(vUv.x, 1.0 - vUv.y) * uSize; vec4 mainImageColor = vec4(0.0, 0.0, 0.0, 1.0);
+    vec2 uv = vec2(mainImageCoord.x, vec3(uSize, 1.0).y - mainImageCoord.y) / vec3(uSize, 1.0).xy;   // 0,0 is the top left
+    float asp = vec3(uSize, 1.0).x / vec3(uSize, 1.0).y, px = 1.0 / vec3(uSize, 1.0).y;
+    px = max(px, 0.0006);
+    float t = (uTime * p_damaged_speed) + 0.35, gapTime = 1.5;
+    bool shatter = p_damaged_ending == 0;
+
+    // A hit lands every 1.5 seconds, each time somewhere else. Shatter: after four hits a fifth one brings all
+    // the glass down, and a clean screen starts again. Heal: the oldest damage goes away crack by crack.
+    float round_ = shatter ? floor(t / 8.4) : 0.0, now = t - round_ * 8.4;
+    float beat = shatter ? min(floor(now / gapTime), 4.0) : floor(now / gapTime), since = now - beat * gapTime;
+    float number = round_ * 5.0 + beat;
+    float big = shatter && beat > 3.5 ? 1.0 : 0.0;
+    float hit = exp(-since * 5.0) * min(p_damaged_hits, 1.5) * (1.0 + 0.8 * big);
+    float heart = pow(0.5 - 0.5 * cos((uTime * p_damaged_speed) * 6.9), 3.0);
+    vec2 jolt = vec2(sin(since * 71.0), cos(since * 59.0)) * 0.006 * hit;
+    vec2 p = (uv + jolt) * vec2(asp, 1.0), p0 = p;
+
+    // The glass coming down: find the piece that is over this pixel now, and where on the screen it came from.
+    float line = 0.0, gap = 0.0, shine = 0.0, flash = 0.0, glass = 1.0, drop_ = 0.0;
+    if (big > 0.5) {
+        float size = 0.105;
+        vec2 g = p / size, home = floor(g), came = g;
+        vec2 blow = damaged_place(number, asp) / size;
+        float seen = -1.0, rim = 9.0;
+        for (int i = 0; i < 15; i++) {
+            float fi = float(i);
+            vec2 c = home + vec2(mod(fi, 3.0) - 1.0, floor(fi / 3.0) - 3.0);
+            for (int j = 0; j < 2; j++) {
+                float h = hash(c + vec2(float(j) * 37.0, round_));
+                vec2 mid = c + (j == 0 ? 0.36 : 0.64);
+                float go = (since - 0.10 - 0.05 * length(mid - blow) - 0.40 * h) / 1.05;
+                if (go > 1.0 || go <= seen) continue;
+                float k = max(go, 0.0), turn = (h - 0.5) * 5.0 * k * k, shrink = 1.0 - 0.45 * k;
+                vec2 q = g - mid - vec2((h - 0.5) * 0.9 * k, 3.1 * k * k);
+                if (dot(q, q) > 1.9) continue;                 // it is nowhere near this pixel
+                vec2 a = damaged_corner(c, round_), b = damaged_corner(c + vec2(1.0, 0.0), round_);
+                vec2 d = damaged_corner(c + vec2(0.0, 1.0), round_), e = damaged_corner(c + vec2(1.0, 1.0), round_);
+                vec2 u = j == 0 ? a : e, v = j == 0 ? b : d, w = j == 0 ? d : b;
+                q = vec2(q.x * cos(turn) + q.y * sin(turn), q.y * cos(turn) - q.x * sin(turn));
+                q = q / vec2(shrink * max(abs(cos(k * (1.5 + 3.0 * h))), 0.4), shrink) + mid;
+                float side = min(min(damaged_side(q, u, v), damaged_side(q, v, w)), damaged_side(q, w, u));
+                if (side < 0.0) continue;
+                seen = go; rim = side; came = q; drop_ = k;
+            }
+        }
+        if (seen < -0.99) glass = 0.0;
+        else glass = smoothstep(1.0, 0.75, drop_);
+        p = came * size;
+        float struck = smoothstep(0.0, 0.08, since - 0.035 * length(g - blow));
+        line = smoothstep(0.022, 0.006, rim) * (0.10 + 0.25 * hash(floor(came * 3.0)) + 0.6 * smoothstep(0.0, 0.05, drop_)) * struck * step(-0.99, seen);
+        shine = struck * 0.9 * sq(hash(floor(came) + 3.0)) * step(0.001, drop_);
+    }
+
+    vec2 bend = vec2(0.0);
+    vec3 chips = vec3(0.0);
+    for (int i = 0; i < 4; i++) {
+        float n = shatter ? round_ * 5.0 + float(i) : beat - float(i);
+        float last = shatter ? now - float(i) * gapTime : since + float(i) * gapTime;
+        if (n < 0.0 || last < 0.0) continue;
+        vec2 at = damaged_place(n, asp);
+        float gone = shatter ? 0.0 : smoothstep(3.4, 5.9, last);
+        if (gone > 0.999) continue;
+        float seed = mod(n, 157.0) * 7.0 + 11.0;
+        float reach = (0.26 + 0.22 * hash(vec2(seed, 2.0))) * p_damaged_cracks * (1.0 - exp(-last * 16.0));
+        vec2 d = p - at;
+        vec4 g = damaged_glass(d, seed, max(reach, 0.001), px, gone);
+        line = max(line, g.x * (0.8 + 1.2 * exp(-last * 4.0)));
+        gap = max(gap, g.y);
+        // Each piece sits at its own angle: it moves the picture and catches the light differently.
+        vec2 lean = vec2(g.z - 0.5, fract(g.z * 7.3) - 0.5);
+        bend += lean * 0.07 * g.w;
+        shine += g.w * sq(sat(0.5 + dot(lean, vec2(sin((uTime * p_damaged_speed) * 0.7 + seed), cos((uTime * p_damaged_speed) * 0.5))) * 1.6)) * step(0.001, g.w);
+        flash += exp(-last * 7.0) * exp(-dot(d, d) * 26.0) * p_damaged_hits;
+        if (last < 1.4) {
+            for (int c = 0; c < 9; c++) {
+                float fc = float(c) + mod(n, 157.0) * 9.0;
+                vec2 h = hash2(vec2(fc, 5.0)), v = vec2(cos(h.x * 6.283), sin(h.x * 6.283) - 0.35) * (0.12 + 0.4 * h.y);
+                vec2 q = p0 - at - v * last - vec2(0.0, 0.75 * last * last);
+                float ang = fc + last * (6.0 + 12.0 * h.y), size = 0.008 + 0.016 * h.x * h.y;
+                q = vec2(q.x * cos(ang) - q.y * sin(ang), (q.x * sin(ang) + q.y * cos(ang)) / (0.25 + 0.75 * abs(cos(ang * 1.7))));
+                float tri = max(abs(q.x) * 0.87 + q.y * 0.5, -q.y) - size * 0.5;
+                float face = 0.35 + 0.65 * abs(sin(ang * 1.3));
+                chips.x = max(chips.x, smoothstep(px, 0.0, tri) * face * smoothstep(1.4, 0.9, last));
+            }
+        }
+    }
+    chips.x *= step(0.01, p_damaged_chips) * p_damaged_chips;
+
+    // Red closes in from the edges with the heartbeat, uneven like a bruise.
+    float rough = fbm(uv * vec2(3.0, 5.0) + vec2(0.0, (uTime * p_damaged_speed) * 0.12));
+    float e = edge(uv) + (rough - 0.5) * 0.45;
+    float vig = smoothstep(0.55, 1.2, e + 0.1 * heart + 0.12 * hit);
+    float red = sat(vig * (0.6 + 0.35 * heart) * p_damaged_red);
+    vec3 blood = mix(vec3(0.30, 0.0, 0.01), vec3(0.95, 0.05, 0.03), sat(vig * 0.8 + 0.3 * heart));
+
+    vec3 edgeLit = mix(vec3(0.92, 0.97, 1.0), vec3(1.0, 0.55, 0.5), red * 0.6);
+    float bright = sat(line) + chips.x;
+    shine = sat(shine) * 0.32 * glass;
+    gap *= glass;
+    bright = sat(line) * glass + chips.x;
+    vec2 boom = p0 - damaged_place(number, asp);
+    flash = sat(flash * glass + big * exp(-since * 6.0) * exp(-dot(boom, boom) * 5.0) * 1.4 * p_damaged_hits);
+    if (uLive > 0.5) {
+        vec2 from = big > 0.5 && glass > 0.0 ? p / vec2(asp, 1.0) : uv + jolt;
+        vec3 c = scr(from + bend);
+        if (big > 0.5) {
+            // Behind the glass it is dark at first, and the picture comes back as the last pieces fall.
+            vec3 behind = scr(uv) * mix(0.10, 1.0, smoothstep(0.9, 2.2, since));
+            c = mix(behind, c * (1.0 + 0.25 * drop_), glass);
+        }
+        c = mix(c, blurScr(uv, 12.0), 0.35 * vig + 0.3 * sat(hit));
+        c *= 1.0 - 0.25 * vig;
+        c = c * (1.0 - 0.35 * shine) + vec3(0.62, 0.74, 0.82) * shine * 0.55;
+        c = mix(c, blood, red * 0.85 * uStrength);
+        c = mix(c, vec3(0.01, 0.01, 0.015), gap * 0.85);
+        c = mix(c, edgeLit, sat(bright));
+        c += vec3(1.0, 0.85, 0.75) * flash * 0.55;
+        mainImageColor = vec4(sat(c), 1.0);
+        return (paint(mainImageColor.rgb, mainImageColor.a) * p_damaged_intensity);
+    }
+    // Over other apps: lay the red, the dull glass, the dark gaps and the bright edges on top of each other.
+    float a = red * 0.85;
+    vec3 col = blood;
+    float g2 = shine * 0.45;
+    col = mix(col, vec3(0.75, 0.86, 0.95), g2 / max(a + g2 * (1.0 - a), 0.001));
+    a = a + g2 * (1.0 - a);
+    col = mix(col, vec3(0.01, 0.01, 0.015), gap * 0.8);
+    a = max(a, gap * 0.8);
+    float b2 = sat(bright + flash * 0.6);
+    col = mix(col, edgeLit, b2);
+    a = max(a, b2);
+    mainImageColor = vec4(col, sat(a) * uStrength);
 return (paint(mainImageColor.rgb, mainImageColor.a) * p_damaged_intensity); }
 
 
 // ======== Old machine (oldtv) ========
 const float p_oldtv_speed = 1.0;
 const float p_oldtv_intensity = 1.0;
+uniform float p_oldtv_grain;
 vec4 oldtv() { vec2 mainImageCoord = vec2(vUv.x, 1.0 - vUv.y) * uSize; vec4 mainImageColor = vec4(0.0, 0.0, 0.0, 1.0);
     vec2 uv = vec2(mainImageCoord.x, vec3(uSize, 1.0).y - mainImageCoord.y) / vec3(uSize, 1.0).xy, px = uv * vec3(uSize, 1.0).xy;
     float t = (uTime * p_oldtv_speed);
@@ -193,13 +478,13 @@ vec4 oldtv() { vec2 mainImageCoord = vec2(vUv.x, 1.0 - vUv.y) * uSize; vec4 main
         vec2 o = vec2(1.5 / vec3(uSize, 1.0).x, 0);
         vec3 base = vec3(scr(cuv + o).r, scr(cuv).g, scr(cuv - o).b);
         base = mix(base, vec3(dot(base, vec3(0.3, 0.59, 0.11))), 0.45) * vec3(1.0, 0.96, 0.85);
-        base = base * lines * flicker + (grain - 0.5) * 0.28 + band * 0.08;
+        base = base * lines * flicker + (grain - 0.5) * 0.28 * p_oldtv_grain + band * 0.08;
         float outside = step(1.0, max(abs(cuv.x - 0.5), abs(cuv.y - 0.5)) * 2.0);
         base = mix(base, vec3(0), max(vig * 0.85, outside));
         mainImageColor = vec4(base, 1.0); return (paint(mainImageColor.rgb, mainImageColor.a) * p_oldtv_intensity);
     }
     vec3 col = mix(vec3(grain), vec3(0), vig);
-    float a = (0.12 + 0.3 * grain) * lines * flicker + band * 0.15;
+    float a = (0.12 + 0.3 * grain * p_oldtv_grain) * lines * flicker + band * 0.15;
     mainImageColor = vec4(col + band * 0.2, max(a, vig * 0.85) * uStrength);
 return (paint(mainImageColor.rgb, mainImageColor.a) * p_oldtv_intensity); }
 
@@ -207,167 +492,656 @@ return (paint(mainImageColor.rgb, mainImageColor.a) * p_oldtv_intensity); }
 // ======== Frozen (frozen) ========
 const float p_frozen_speed = 1.0;
 const float p_frozen_intensity = 1.0;
-// Frozen: looking through a thick, uneven sheet of ice. uTex0 = frost, uTex1 = ice normals.
+uniform float p_frozen_frost;
+uniform float p_frozen_grow;
+uniform float p_frozen_snow;
+uniform float p_frozen_glitter;
+uniform vec3 p_frozen_tint;
+
+// Frozen: a window on a winter night. uTex0 = a photo of real frost, uTex1 = the cracks and dents of ice.
+// How thick the frost of the photo is at p: its blue, since what shows between the crystals is brown and dark.
+float frozen_height(vec3 c) { return sat((c.b * 1.25 - 0.35 * c.r - 0.10) * 1.75); }
+
+// Snow falling outside, soft because the eye is on the glass.
+float frozen_snow(vec2 p, float t) {
+    float sum = 0.0;
+    for (int i = 0; i < 4; i++) {
+        float k = float(i), size = 11.0 - 2.4 * k;
+        vec2 q = p * size;
+        q.y -= t * (0.85 + 0.22 * k);
+        q.x += 0.55 * sin(t * 0.35 + k * 1.9) + 0.35 * sin(q.y * 0.5 + k * 4.0) + t * 0.12;
+        vec2 id = floor(q), h = hash2(id + k * 31.0);
+        vec2 f = fract(q) - 0.5 - 0.30 * (h - 0.5) * 2.0;
+        float r = 0.05 + 0.10 * h.x;
+        sum += smoothstep(r, r * 0.25, length(f)) * step(0.52, hash(id + 7.0 + k)) * (0.40 + 0.18 * k);
+    }
+    return sum;
+}
+
 vec4 frozen() { vec2 mainImageCoord = vec2(vUv.x, 1.0 - vUv.y) * uSize; vec4 mainImageColor = vec4(0.0, 0.0, 0.0, 1.0);
-    vec2 uv = vec2(mainImageCoord.x, vec3(uSize, 1.0).y - mainImageCoord.y) / vec3(uSize, 1.0).xy, asp = vec3(uSize, 1.0).xy / vec3(uSize, 1.0).y, p = uv * asp;
-    float t = (uTime * p_frozen_speed);
-    float amount = smoothstep(0.0, 4.0, t);
+    vec2 uv = vec2(mainImageCoord.x, vec3(uSize, 1.0).y - mainImageCoord.y) / vec3(uSize, 1.0).xy;   // 0,0 is the top left
+    float unit = min(vec3(uSize, 1.0).x, vec3(uSize, 1.0).y), t = (uTime * p_frozen_speed);
+    vec2 screen_ = vec3(uSize, 1.0).xy / unit, p = uv * screen_;
 
-    vec2 c = (uv - 0.5) * vec2(1.0, 1.15);
-    float rimD = length(c) * 1.55 + (fbm(p * 2.5) - 0.5) * 0.35 + (fbm(p * 9.0) - 0.5) * 0.1;
-    float rim = smoothstep(0.45 + 0.35 * (1.0 - amount), 0.98, rimD);
-    float crystals = dot(texture(uTex0, p * 0.7).rgb, vec3(0.3, 0.59, 0.11));
-    rim = sat(rim * (0.8 + 0.4 * crystals));
+    // The frost, and its slope for the light. The photo is laid at two sizes, so it does not look repeated.
+    // The top of the photo is bright sky, so only the rest of it is used, there and back again.
+    vec2 at = vec2(p.x * 0.60 + 0.07, 0.17 + 0.80 * abs(fract(p.y * 0.55 + 0.06) * 2.0 - 1.0));
+    float e = 0.0016;
+    vec3 photo = texture(uTex0, at).rgb;
+    float h0 = frozen_height(photo);
+    float hx = frozen_height(texture(uTex0, at + vec2(e, 0.0)).rgb), hy = frozen_height(texture(uTex0, at + vec2(0.0, e)).rgb);
+    float wide = frozen_height(texture(uTex0, vec2(p.y * 0.31 + 0.4, 0.2 + 0.4 * p.x)).rgb);
+    vec2 slope = vec2(h0 - hx, h0 - hy);
 
-    vec2 sp = vec2(p.x * 1.2 + p.y * 0.5, p.y * 0.35 - p.x * 0.15);
-    vec3 nA = texture(uTex1, sp * 1.8).xyz * 2.0 - 1.0;
-    vec2 streak = vec2(fbm(vec2(p.x * 2.0, p.y * 14.0)), fbm(vec2(p.x * 2.0 + 7.0, p.y * 14.0 + 3.0))) - 0.5;
-    vec2 bend = (nA.xy * 0.010 + streak * 0.018) * amount * (0.6 + 0.6 * rim);
+    // It grows in from the edges, quick at first and then creeping on while the alarm is ignored. Crystals reach out
+    // first where the photo has them, and the middle, where the words are, stays clear.
+    vec2 side = min(uv, 1.0 - uv) * screen_;
+    float border = min(side.x * 1.75, side.y * (screen_.y > 1.2 ? 0.60 : 1.2));
+    vec2 corner = max(vec2(0.34, 0.60) - side, 0.0);
+    border -= 1.1 * corner.x * corner.y;
+    float grown = 1.0 - exp(-t * 0.42 * p_frozen_grow);
+    float reach = (0.18 * grown + 0.05 * uStrength * grown) * p_frozen_frost;
+    float lobes = (vnoise(p * 3.1 + 4.0) - 0.5) * 0.22 + (vnoise(p * 8.0) - 0.5) * 0.09;
+    float front = (reach - border + lobes * grown) / 0.17;                       // above 0 behind the growing edge
+    float thick = sat(front * 0.62 + (h0 - 0.55) * 1.15 + (wide - 0.5) * 0.35);
+    thick *= smoothstep(-0.65, 0.05, front);
+    float ice = smoothstep(0.02, 0.42, thick);
+    float solid = smoothstep(0.55, 1.6, front);                                  // near the rim it is closed and white
 
-    vec3 tint = vec3(0.55, 0.80, 0.88);
-    vec3 snow = vec3(0.86, 0.94, 0.97);
-    float specks = step(0.997, hash(floor(uv * vec3(uSize, 1.0).xy / 2.0))) * amount;
+    // Dents and hair cracks of the glass itself.
+    vec3 dent = texture(uTex1, p * 0.55).xyz * 2.0 - 1.0;
+    float crack = sat((length(dent.xy) - 0.10) * 3.2);
+
+    // Light: a cold moon from the upper left, moving a little, and the glitter of facets that catch it.
+    vec2 moon = vec2(-0.72 + 0.10 * sin(t * 0.21), -0.69);
+    float shade = dot(slope, moon) * 2.4;
+    float body = 0.30 + 0.62 * h0 + 0.10 * wide;
+    vec3 white = mix(vec3(0.42, 0.62, 0.86), vec3(0.95, 0.985, 1.0), sat(body + shade * 0.55));
+    vec3 frost = white * (0.26 + 0.60 * sat(body + shade)) + vec3(0.03, 0.07, 0.12);
+    frost = mix(frost, vec3(0.72, 0.86, 0.97) * (0.42 + 0.50 * h0 + shade * 0.55), solid * 0.55);
+
+    vec2 cell = floor(p * 210.0), h = hash2(cell);
+    vec2 f = fract(p * 210.0) - 0.5;
+    float facet = pow(sat(0.5 + 0.5 * sin(t * (0.6 + 1.6 * h.y) + h.x * 60.0)), 24.0);
+    float spark = facet * step(0.962, hash(cell + 3.0)) * smoothstep(0.50, 0.05, length(f)) * ice * smoothstep(0.35, 0.75, h0);
+    // A few of them flash like stars.
+    vec2 big = p * 9.0, bid = floor(big), bh = hash2(bid + 40.0), bf = fract(big) - 0.25 - 0.5 * bh;
+    float star = pow(sat(0.5 + 0.5 * sin(t * (0.5 + bh.x) + bh.y * 50.0)), 40.0) * step(0.55, hash(bid + 9.0));
+    star *= exp(-abs(bf.x) * 46.0) * exp(-abs(bf.y) * 11.0) + exp(-abs(bf.y) * 46.0) * exp(-abs(bf.x) * 11.0) + 0.6 * exp(-dot(bf, bf) * 700.0);
+    float glitter = (spark * 1.1 + star * smoothstep(0.0, 0.5, ice)) * p_frozen_glitter;
 
     if (uLive > 0.5) {
-        vec3 base = blurScr(uv + bend, 2.0 + 6.0 * rim);
-        float lum = dot(base, vec3(0.3, 0.59, 0.11));
-        vec3 iced = mix(base, lum * tint * 1.25 + tint * 0.18, 0.75);
-        iced = mix(base, iced, amount);
-        vec3 col = mix(iced, snow, rim * 0.92) + specks * 0.3;
-        mainImageColor = vec4(sat(col), max(amount, rim)); return (paint(mainImageColor.rgb, mainImageColor.a) * p_frozen_intensity);
+        // The night outside: dark blue, lighter low down where the snow lies, with soft far lights.
+        vec2 bend = slope * 0.10 * ice + dent.xy * 0.002;
+        vec2 o = p + bend, ou = o / screen_;
+        vec3 night = p_frozen_tint * mix(0.20, 0.95, smoothstep(0.05, 1.05, ou.y));
+        float hill = 0.71 + 0.030 * sin(ou.x * 5.0 + 1.0) + 0.016 * sin(ou.x * 11.0);
+        night = mix(night, p_frozen_tint * 0.75 + vec3(0.10, 0.12, 0.14), smoothstep(hill - 0.05, hill + 0.10, ou.y) * 0.75);
+        for (int i = 0; i < 7; i++) {
+            float k = float(i);
+            vec2 l = vec2((0.05 + 0.14 * k + 0.13 * hash(vec2(k, 2.0))) * screen_.x, (0.58 + 0.155 * hash(vec2(k, 4.0))) * screen_.y);
+            float r = 0.016 + 0.040 * hash(vec2(k, 6.0)), d = length(o - l);
+            float disc = smoothstep(r, r * 0.72, d) * (0.65 + 0.35 * smoothstep(r * 0.5, r * 0.9, d)) + 0.35 * exp(-d * 13.0);
+            vec3 lamp = mix(vec3(1.0, 0.50, 0.14), vec3(1.0, 0.80, 0.42), hash(vec2(k, 8.0)));
+            night = mix(night, lamp, sat(disc * (0.58 + 0.08 * sin(t * 1.7 + k * 2.0))));
+        }
+        night += vec3(0.80, 0.90, 1.0) * frozen_snow(o, t) * 0.62 * p_frozen_snow;
+        night = night * 0.92 + scr(uv + bend) * 0.08;
+        // A breath of thin ice over all of the glass, and its cracks.
+        float haze = 0.16 * grown * (0.5 + 0.5 * wide);
+        vec3 c = mix(night, vec3(0.55, 0.72, 0.88), haze);
+        c += crack * vec3(0.35, 0.45, 0.55) * 0.35 * grown;
+        c = mix(c, frost, ice * (0.55 + 0.45 * sat(h0 + solid)));
+        // The growing tips stand up from the glass and catch a line of light.
+        c += vec3(0.70, 0.88, 1.0) * smoothstep(0.02, 0.16, thick) * smoothstep(0.40, 0.18, thick) * 0.20 * h0;
+        c += vec3(0.92, 0.97, 1.0) * glitter;
+        c *= 1.0 - 0.10 * smoothstep(0.8, 1.3, edge(uv));
+        mainImageColor = vec4(sat(c), 1.0);
+        return (paint(mainImageColor.rgb, mainImageColor.a) * p_frozen_intensity);
     }
-    float a = amount * 0.45 + rim * 0.9 + specks * 0.4;
-    mainImageColor = vec4(mix(tint, snow, sat(rim)), a * uStrength / 0.72);
+    // Over other apps: frost on the screen, thin and see-through where it is new.
+    float thin = 0.13 * grown * (0.4 + 0.6 * wide) + crack * 0.16 * grown;
+    float a = max(thin, ice * (0.50 + 0.48 * sat(h0 + solid)));
+    vec3 col = mix(vec3(0.62, 0.80, 0.94), frost, sat(ice * 1.4));
+    float snow = frozen_snow(p, t) * 0.55 * p_frozen_snow * (1.0 - ice);
+    col = mix(col, vec3(0.93, 0.97, 1.0), snow / max(snow + a, 0.001)); a = a + snow * (1.0 - a);
+    col += glitter; a = max(a, sat(glitter));
+    mainImageColor = vec4(sat(col), sat(a) * (0.75 + 0.25 * uStrength));
 return (paint(mainImageColor.rgb, mainImageColor.a) * p_frozen_intensity); }
 
 
 // ======== Power overload (overload) ========
 const float p_overload_speed = 1.0;
 const float p_overload_intensity = 1.0;
-// One writhing lightning bolt from a to b. Both ends sit outside the screen.
-float bolt(vec2 p, vec2 a, vec2 b, float t, float seed) {
-    vec2 ab = b - a; float len = length(ab); vec2 dir = ab / len, side = vec2(-dir.y, dir.x);
-    float k = dot(p - a, dir);
-    float off = (fbm(vec2(k * 2.5 + seed, t * 3.0)) - 0.5) * 0.30
-              + (fbm(vec2(k * 9.0 + seed * 3.1, t * 9.0)) - 0.5) * 0.07
-              + (vnoise(vec2(k * 45.0 + seed, t * 30.0)) - 0.5) * 0.012;
-    float d = abs(dot(p - a, side) - off);
-    return 0.0009 / (d + 0.0006) + 0.01 / (d * 10.0 + 0.02) * 0.3;
+uniform vec3 p_overload_tint;
+uniform float p_overload_arc;
+uniform float p_overload_bolts;
+uniform float p_overload_buzz;
+uniform float p_overload_sparks;
+#undef DETAIL
+#if defined(FX_DETAIL) && FX_DETAIL < 3
+#define DETAIL FX_DETAIL
+#else
+#define DETAIL 2
+#endif
+
+// Noise with straight pieces and sharp corners. -0.5 to 0.5.
+float overload_zig(float x, float seed) {
+    float i = floor(x);
+    return mix(hash(vec2(i, seed)), hash(vec2(i + 1.0, seed)), x - i) - 0.5;
 }
 
-// A point on the border of the screen, pushed a little outside it.
-vec2 borderPoint(float side, float pos, vec2 asp) {
-    float m = 0.08;
-    if (side < 1.0) return vec2(pos * asp.x, -m);
-    if (side < 2.0) return vec2(asp.x + m, pos);
-    if (side < 3.0) return vec2(pos * asp.x, 1.0 + m);
-    return vec2(-m, pos);
+// A brush of discharge: threads that leave one point and split again and again, thinner every time.
+// d: from the point, aim: the way it faces, fine: changes many times a second, so the threads buzz in place.
+// Gives x: the hot threads, y: the light round them.
+vec2 overload_brush(vec2 d, float aim, float seed, float fine, float reach, float spread, float buzz, float px) {
+    float r = length(d);
+    if (r > reach) return vec2(0.0);
+    float k = r / reach;
+    float a = mod(atan(d.y, d.x) - aim + 3.14159, 6.28318) - 3.14159;
+    // The whole brush bends softly, so no thread is straight.
+    a += (vnoise(vec2(k * 3.0 + seed, a * 0.45 + 7.0)) - 0.5) * 0.85 * k;
+    a += (vnoise(vec2(k * 9.0 - seed, a * 0.9)) - 0.5) * 0.24 * k;
+    if (abs(a) > spread * 1.5) return vec2(0.0);
+
+    float gap = spread * 0.5;
+    float id = clamp(floor(a / gap + 0.5), -2.0, 2.0);
+    float at = (id + 0.36 * (hash(vec2(id, seed)) - 0.5)) * gap;
+    float power = 0.45 + 0.55 * hash(vec2(id, seed + 2.0));
+    float from = 0.0, to = 0.16, half_ = gap * 0.5, room = half_;
+    id += 3.0;
+    for (int i = 0; i < 6; i++) {
+        float ramp = sat((k - from) / (to - from));
+        if (i > 0) {
+            // Two ways on: take the one on this side. One of them is usually the weaker.
+            float way = a > at ? 1.0 : -1.0;
+            id = id * 2.0 + (way > 0.0 ? 1.0 : 0.0);
+            float h = hash(vec2(id, seed + 5.0));
+            room = mix(half_, half_ * 0.58, ramp);
+            half_ *= 0.58;
+            at += way * half_ * (0.6 + 0.45 * h) * ramp;
+            power *= mix(1.0, h > 0.55 ? 0.95 : 0.55, ramp);
+            if (hash(vec2(id, seed + 8.0)) < 0.2) power *= 1.0 - ramp;      // this thread dies out here
+        }
+        if (k < to || i == 5) {
+            float ends = min(1.0, min(ramp, i == 5 ? 1.0 : 1.0 - ramp) * 4.0);
+            float jag = overload_zig(k * 21.0, id + seed) * 0.030 + overload_zig(k * 58.0, id + seed + fine) * 0.016 * buzz
+                      + overload_zig(k * 150.0, id + fine * 1.7) * 0.006 * buzz;
+            at += clamp(jag * ends / max(k, 0.05), -0.6 * half_, 0.6 * half_);      // never into the next thread
+            break;
+        }
+        from = to;
+        to += 0.12 + 0.05 * float(i);
+    }
+    float off = abs(a - at) * r * 0.85;
+    float tip = 1.0 - k;
+    float w = 0.0019 * power * (0.25 + 0.75 * tip) * (0.6 + 0.8 * reach);
+    float bright = power * smoothstep(0.0, 0.35, tip);
+    float core = smoothstep(w + px * 1.3, w * 0.3, off) * bright;
+    float glow = (0.0011 / (off + 0.0022) * exp(-off * 60.0) + 0.16 * exp(-off * 45.0)) * bright;
+    glow *= smoothstep(1.2, 0.3, abs(a - at) / max(room, 0.001));           // no seams between two threads
+    glow += 0.30 * exp(-k * 4.5) * tip * smoothstep(1.5, 0.7, abs(a) / spread);                                  // haze round the root
+    return vec2(core, glow);
+}
+
+// The height of the rising arc above its ends at x (0 to 1 across), with hot gas pulling it about.
+float overload_arc(float x, float wide, float t, float seed, float up, float buzz) {
+    float bow = 4.0 * x * (1.0 - x);
+    float q = x * wide * 2.1;
+    float w = (vnoise(vec2(q * 3.0 + seed, t * 1.6)) - 0.5) * 0.13 + (vnoise(vec2(q * 8.0 - t * 0.8, seed + t * 2.6)) - 0.5) * 0.055
+            + (vnoise(vec2(q * 22.0, seed - t * 7.0)) - 0.5) * 0.018 * buzz + (vnoise(vec2(q * 60.0, seed + t * 17.0)) - 0.5) * 0.005 * buzz;
+    return bow * (0.03 + 0.13 * up) + w * (0.35 + 0.9 * up) * min(1.0, bow * 2.2);
 }
 
 vec4 overload() { vec2 mainImageCoord = vec2(vUv.x, 1.0 - vUv.y) * uSize; vec4 mainImageColor = vec4(0.0, 0.0, 0.0, 1.0);
-    vec2 uv = vec2(mainImageCoord.x, vec3(uSize, 1.0).y - mainImageCoord.y) / vec3(uSize, 1.0).xy, asp = vec3(uSize, 1.0).xy / vec3(uSize, 1.0).y, p = uv * asp;
-    float t = (uTime * p_overload_speed);
-    vec3 blue = vec3(0.45, 0.75, 1.0);
-    float lit = 0.0;
-    for (int k = 0; k < 3; k++) {
-        float fk = float(k);
-        float life = 0.6 + 0.4 * hash(vec2(fk, 9));
-        float phase = t / life + fk * 0.41, id = floor(phase), f = fract(phase);
-        float env = smoothstep(0.0, 0.05, f) * (1.0 - smoothstep(0.55, 1.0, f));
-        float flick = 0.55 + 0.45 * vnoise(vec2(t * 35.0, fk));
-        float s1 = floor(hash(vec2(id, fk)) * 4.0);
-        float s2 = mod(s1 + 1.0 + floor(hash(vec2(id, fk + 5.0)) * 3.0), 4.0);
-        vec2 a = borderPoint(s1, 0.1 + 0.8 * hash(vec2(id, fk + 20.0)), asp);
-        vec2 b = borderPoint(s2, 0.1 + 0.8 * hash(vec2(id, fk + 40.0)), asp);
-        lit += bolt(p, a, b, t, id * 13.0 + fk) * env * flick;
+    vec2 uv = vec2(mainImageCoord.x, vec3(uSize, 1.0).y - mainImageCoord.y) / vec3(uSize, 1.0).xy;   // 0,0 is the top left
+    float asp = vec3(uSize, 1.0).x / vec3(uSize, 1.0).y, px = max(1.0 / vec3(uSize, 1.0).y, 0.0005);
+    vec2 p = vec2(uv.x * asp, uv.y);
+    float t = (uTime * p_overload_speed) + 0.5;
+
+    // One round: an arc lights at the bottom, climbs on its own heat, stretches and snaps. Then it all lets go.
+    float round_ = floor(t / 2.8), since = t - round_ * 2.8;
+    float rise = sat(since / 2.35), climb = pow(rise, 1.5);
+    float line = 1.02 - 0.40 * climb;                                       // how high its two ends are
+    float snap = smoothstep(0.90, 1.0, rise);
+    float burst = since - 0.02;                                              // time since the last one snapped
+    float tick = floor(t * 17.0), fine = mod(tick, 61.0) * 1.37;
+    float hum = 0.80 + 0.20 * hash(vec2(tick, 3.0));
+
+    float core = 0.0, glow = 0.0;
+
+    // The rising arc: a white-hot thread in a violet sheath, with a weaker one twisting round it.
+    float x = uv.x, pull = 0.0;
+    if (p_overload_arc > 0.0 && p.y > line - 0.44 && p.y < line + 0.24) {
+        for (int i = 0; i < 3; i++) {
+            if (DETAIL < 1 && i > 0) break;
+            float fi = float(i), seed = mod(round_, 53.0) * 3.1 + fi * 1.7 * climb + fi * 0.13;
+            float y = line - overload_arc(x, asp, t, seed, climb, p_overload_buzz);
+            float y2 = line - overload_arc(x + 0.004, asp, t, seed, climb, p_overload_buzz);
+            float slope = (y2 - y) / (0.004 * asp);
+            float off = abs(p.y - y) / sqrt(1.0 + slope * slope);
+            // The light round it follows the arc's broad shape, or it would come out in stripes.
+            float broad = (line - overload_arc(x + 0.06, asp, t, seed, climb, 0.0) - line + overload_arc(x - 0.06, asp, t, seed, climb, 0.0)) / (0.12 * asp);
+            float away = abs(p.y - y) / sqrt(1.0 + broad * broad);
+            // It pinches and thins as it stretches, and tears open in the middle.
+            float torn = smoothstep(snap * 0.55 - 0.05, snap * 0.55 + 0.02, abs(x - 0.5) + 0.03 * vnoise(vec2(x * 40.0, fine)));
+            float amount = (i == 0 ? 1.0 : 0.42 * smoothstep(0.1, 0.5, climb)) * mix(1.0, torn, step(0.001, snap));
+            amount *= (0.75 + 0.25 * vnoise(vec2(x * 9.0 - t * 5.0, fi + t * 8.0))) * smoothstep(0.0, 0.05, since) * (1.0 - snap * 0.6) * p_overload_arc;
+            float w = (i == 0 ? 0.0034 : 0.0013) * (1.0 - 0.45 * climb);
+            core += smoothstep(w + px * 1.5, w * 0.2, off) * amount;
+            glow += (0.0042 / (away + 0.005) * exp(-away * 22.0) + 0.30 * exp(-away * 24.0)) * smoothstep(0.23, 0.10, away) * amount * (i == 0 ? 1.0 : 0.5);
+        }
     }
-    float e = edge(uv);
-    float glow = smoothstep(0.7, 1.15, e + (fbm(p * 6.0 + t * 2.0) - 0.5) * 0.25) * (0.5 + 0.5 * vnoise(vec2(t * 12.0, 5.0)));
-    vec3 col = mix(blue, vec3(1), sat(lit - 0.6));
-    float a = glow * 0.4 + sat(lit);
-    float flash = 0.06 * sat(max(0.0, lit - 2.0));
+
+    // Brushes of discharge.
+    for (int i = 0; i < 5; i++) {
+        if (DETAIL < 1 && i > 2) break;
+        float fi = float(i), aim, reach, spread, env, seed;
+        vec2 at;
+        if (i == 0) {
+            // The big one, when the arc snaps: from the charging port, right up the screen.
+            float lean = hash(vec2(round_, 11.0)) > 0.5 ? 1.0 : -1.0;
+            seed = mod(round_, 71.0) * 5.3;
+            at = vec2(0.5 * asp, 1.01);
+            aim = -1.5708 + lean * (0.12 + 0.16 * hash(vec2(round_, 12.0)));
+            reach = 0.98 * (1.0 - exp(-burst * 38.0));
+            spread = 0.72;
+            float again = step(0.16, burst) * exp(-max(burst - 0.16, 0.0) * 7.0) * 0.8;   // it strikes twice down the same path
+            env = (exp(-burst * 11.0) + again) * 1.5 * step(0.35, round_ + since);
+        } else if (i < 3) {
+            // Where the arc touches the two edges.
+            float left = i == 1 ? 0.0 : 1.0;
+            seed = fi * 17.0 + mod(floor(t * 3.1 + fi * 0.5), 83.0) * 2.9;
+            at = vec2(mix(-0.004, asp + 0.004, left), min(line, 0.995));
+            aim = mix(-0.35, -2.79, left);
+            reach = 0.17 + 0.10 * hash(vec2(seed, 1.0));
+            spread = 1.0;
+            env = (0.55 + 0.45 * hash(vec2(tick, fi))) * smoothstep(0.0, 0.1, since) * (1.0 - snap) * min(p_overload_arc, 1.0);
+        } else {
+            // Loose charge jumping in from the upper edges.
+            float life = 0.85, ph = t / life + fi * 0.47, n = floor(ph), f = (ph - n) * life;
+            seed = fi * 23.0 + mod(n, 79.0) * 3.7;
+            float left = step(0.5, fract(n * 0.5 + fi * 0.5)), h = hash(vec2(seed, 4.0));
+            at = vec2(mix(-0.004, asp + 0.004, left), 0.03 + 0.52 * h);
+            aim = mix(0.25, 2.89, left) + (hash(vec2(seed, 5.0)) - 0.5) * 0.9;
+            reach = (0.17 + 0.17 * hash(vec2(seed, 6.0))) * (1.0 - exp(-f * 30.0));
+            spread = 0.75;
+            env = (exp(-f * 7.0) + 0.7 * step(0.24, f) * exp(-max(f - 0.24, 0.0) * 8.0)) * step(0.25, hash(vec2(seed, 7.0)));
+        }
+        env *= p_overload_bolts * hum;
+        if (env < 0.015 || reach < 0.01) continue;
+        vec2 lit = overload_brush(p - at, aim, seed, fine, reach, spread, p_overload_buzz, px);
+        core += lit.x * env;
+        glow += lit.y * env;
+        pull += env * exp(-dot(p - at, p - at) * 900.0);
+    }
+
+    // Sparks spat out where the arc touches, and by the big discharge.
+    float hot = 0.0;
+    if (p.y > 0.38) {
+        for (int i = 0; i < 22; i++) {
+            if (DETAIL < 1 && i > 9) break;
+            float fi = float(i);
+            float life = 0.55 + 0.5 * hash(vec2(fi, 60.0)), start = hash(vec2(fi, 61.0));
+            float ph = i < 10 ? since / life : fract(t / life + start);
+            if (ph > 1.0) continue;
+            float n = i < 10 ? round_ : floor(t / life + start);
+            vec2 h = hash2(vec2(fi * 3.0 + 1.0, mod(n, 89.0)));
+            float age = ph * life, left = mod(fi, 2.0);
+            float then = 1.02 - 0.40 * pow(sat((since - age) / 2.35), 1.5);
+            vec2 at = i < 10 ? vec2(0.5 * asp, 1.0) : vec2(left * asp, then);
+            vec2 v = i < 10 ? vec2((h.x - 0.5) * 0.9, -0.25 - 0.6 * h.y) : vec2((1.0 - 2.0 * left) * (0.08 + 0.28 * h.x), -0.25 * h.y);
+            if (i >= 10 && age > since) continue;
+            at += v * age + vec2(0.0, 0.7 * age * age);
+            float d = segDist(p, at, at - (v + vec2(0.0, 1.4 * age)) * 0.018);
+            hot += (1.0 - ph) * (smoothstep(0.0011 + px, 0.0002, d) + 0.0006 / (d + 0.002) * exp(-d * 90.0));
+        }
+        hot *= p_overload_sparks;
+    }
+
+    float flash = (exp(-burst * 12.0) + 0.6 * step(0.16, burst) * exp(-max(burst - 0.16, 0.0) * 10.0)) * step(0.35, round_ + since) * p_overload_bolts;
+    // White in the middle, the colour round it, and deeper colour far out.
+    vec3 deep = p_overload_tint * vec3(0.75, 0.55, 1.0), pale = mix(p_overload_tint, vec3(1.0), 0.86);
+    vec3 light = deep * glow * 0.75 + p_overload_tint * glow * glow * 0.9 + pale * (core * 1.15 + pull * 0.6);
+    light += vec3(1.0, 0.80, 0.58) * hot + deep * flash * 0.16;
+    light *= uStrength;
     if (uLive > 0.5) {
-        float shake = sat(lit) * 0.003;
-        vec3 base = scr(uv + vec2(vnoise(vec2(t * 50.0, 1.0)) - 0.5, vnoise(vec2(t * 50.0, 2.0)) - 0.5) * shake);
-        vec3 c = mix(base, vec3(0.15, 0.35, 0.9), sat(a) * 0.55) + col * sat(lit - 0.3);
-        mainImageColor = vec4(c, sat(a + lit)); return (paint(mainImageColor.rgb, mainImageColor.a) * p_overload_intensity);
+        vec2 off = vec2(sin(t * 83.0), cos(t * 71.0)) * 0.004 * flash;
+        // Near the arc the hot air bends the picture.
+        off.y += (vnoise(p * 40.0 + vec2(0.0, t * 9.0)) - 0.5) * 0.008 * sat(glow);
+        vec3 base = scr(uv + off) * (0.50 + 0.25 * flash);
+        base += base * p_overload_tint * glow * 1.6;
+        vec3 c = base + light;
+        mainImageColor = vec4(c / (1.0 + max(max(c.r, c.g), c.b) * 0.10), 1.0);
+        return (paint(mainImageColor.rgb, mainImageColor.a) * p_overload_intensity);
     }
-    mainImageColor = vec4(col, (a + flash) * uStrength);
+    float a = sat(max(max(light.r, light.g), light.b));
+    mainImageColor = vec4(sat(light / max(a, 0.001)), a);
 return (paint(mainImageColor.rgb, mainImageColor.a) * p_overload_intensity); }
 
 
 // ======== Water filling (water) ========
 const float p_water_speed = 1.0;
 const float p_water_intensity = 1.0;
-vec4 water() { vec2 mainImageCoord = vec2(vUv.x, 1.0 - vUv.y) * uSize; vec4 mainImageColor = vec4(0.0, 0.0, 0.0, 1.0);
-    vec2 uv = vec2(mainImageCoord.x, vec3(uSize, 1.0).y - mainImageCoord.y) / vec3(uSize, 1.0).xy, asp = vec3(uSize, 1.0).xy / vec3(uSize, 1.0).y, p = uv * asp;
-    float t = (uTime * p_water_speed);
-    float level = 1.0 - (uPercent / 100.0) * 0.9 * smoothstep(0.0, 3.0, t) * uFade;
-    float x = uv.x * max(asp.x, 1.0);
-    float h = sin(x * 5.1 + t * 1.3) * 0.010 + sin(x * 9.7 - t * 1.9) * 0.006 + sin(x * 21.0 + t * 3.1) * 0.0025
-            + (fbm(vec2(x * 3.0, t * 0.6)) - 0.5) * 0.02;
-    float surf = level + h;
-    float below = smoothstep(surf - 0.0015, surf + 0.0015, uv.y);
-    float depth = sat((uv.y - surf) / max(0.05, 1.0 - surf));
-    vec2 c1 = voronoi(p * 7.0 + vec2(t * 0.25, t * 0.15));
-    vec2 c2 = voronoi(p * 11.0 - vec2(t * 0.2, -t * 0.1));
-    vec2 w = vec2(fbm(p * 3.0 + t * 0.2), fbm(p * 3.0 - t * 0.17)) * 1.5;
-    float r1 = 1.0 - abs(fbm(p * 6.0 + w + t * 0.15) * 2.0 - 1.0);
-    float r2 = 1.0 - abs(fbm(p * 9.0 - w + vec2(3, 7) - t * 0.12) * 2.0 - 1.0);
-    float caus = pow(max(0.0, r1), 10.0) * 0.8 + pow(max(0.0, r2), 12.0) * 0.6;
-    caus *= (1.0 - depth * 0.7);
-    vec3 tint = uKind < 0.5 ? vec3(0.1, 0.55, 0.6) : vec3(0.75, 0.45, 0.15);
-    // Bubbles rising.
-    vec2 g = vec2(p.x * 22.0, p.y * 22.0 + t * 3.0);
-    vec2 cell = floor(g);
-    float id = hash(cell + 11.0);
-    float sway = sin(t * 3.5 + id * 6.28) * 0.12;
-    vec2 f = fract(g) - 0.5 - vec2((hash2(cell).x - 0.5) * 0.3 + sway, 0);
-    float r = (0.06 + 0.09 * hash(cell + 2.0)) * (1.0 + 0.08 * sin(t * 12.0 + id * 20.0));
-    float on = step(0.88, hash(cell + 7.0));
-    float dd = length(f);
-    float bub = on * ((1.0 - smoothstep(r - 0.03, r, dd)) * 0.2
-                    + (1.0 - smoothstep(0.0, 0.02, abs(dd - r))) * 0.7
-                    + (1.0 - smoothstep(0.0, r * 0.35, length(f + vec2(r * 0.35, r * 0.4)))) * 0.8);
-    float meniscus = exp(-abs(uv.y - surf) * 600.0);
-    if (uLive > 0.5) {
-        vec2 bend = vec2(cos(x * 9.7 - t * 1.9), sin(p.y * 12.0 + t * 1.5)) * 0.004
-                  + vec2(c1.x - 0.5, c2.x - 0.5) * 0.006;
-        vec3 base = scr(uv + bend * below);
-        vec3 wet = mix(base, base * tint * 1.6, 0.35 + 0.4 * depth) * (1.0 - depth * 0.35) + caus * 0.25;
-        vec3 c = mix(base, wet, below) + (bub * below + meniscus) * 0.8;
-        mainImageColor = vec4(c, below + meniscus); return (paint(mainImageColor.rgb, mainImageColor.a) * p_water_intensity);
+uniform float p_water_waves;
+uniform float p_water_rays;
+uniform float p_water_bubbles;
+uniform float p_water_clear;
+uniform vec3 p_water_tint;
+#undef DETAIL
+#if defined(FX_DETAIL) && FX_DETAIL < 3
+#define DETAIL FX_DETAIL
+#else
+#define DETAIL 2
+#endif
+
+// How high the water stands above its rest at x. It sloshes from side to side, with swell and ripples on top.
+float water_wave(float x, float t, float rough, float back) {
+    float h = (x - 0.5) * 0.030 * sin(t * 1.35 + back) + 0.010 * cos((x - 0.5) * 6.28318 + back) * sin(t * 2.3 + back);
+    h += 0.0085 * sin(x * 7.3 + t * 1.5 + back * 2.1) + 0.0050 * sin(x * 13.7 - t * 2.1 + back * 4.7);
+    h += (vnoise(vec2(x * 9.0 + back * 7.0, t * 1.1)) - 0.5) * 0.016 + (vnoise(vec2(x * 26.0 - t * 1.3, t * 1.9 + back * 5.0)) - 0.5) * 0.006;
+    return h * rough;
+}
+
+// The net of light that waves throw on what lies under them.
+float water_net(vec2 p, float t) {
+    vec2 q = p + 0.22 * vec2(vnoise(p * 1.7 + t * 0.31), vnoise(p * 1.7 + 9.0 - t * 0.27));
+    vec2 a = voronoi(q * 3.1 + vec2(t * 0.16, t * 0.10));
+    float n = exp(-(a.y - a.x) * 9.0) * 0.8;
+    if (DETAIL > 0) {
+        vec2 b = voronoi(q * 4.3 - vec2(t * 0.13, -t * 0.12) + 7.0);
+        n = n * 0.75 + exp(-(b.y - b.x) * 9.0) * 0.5;
     }
-    vec3 col = mix(tint * 1.3, tint * 0.5, depth) + caus * 0.35 + bub;
-    float a = below * (0.3 + 0.3 * depth) + bub * below * 0.6 + meniscus * 0.8;
-    mainImageColor = vec4(col + meniscus, a);
+    return n * n;
+}
+
+vec4 water() { vec2 mainImageCoord = vec2(vUv.x, 1.0 - vUv.y) * uSize; vec4 mainImageColor = vec4(0.0, 0.0, 0.0, 1.0);
+    vec2 uv = vec2(mainImageCoord.x, vec3(uSize, 1.0).y - mainImageCoord.y) / vec3(uSize, 1.0).xy;   // 0,0 is the top left
+    float unit = min(vec3(uSize, 1.0).x, vec3(uSize, 1.0).y), t = (uTime * p_water_speed);
+    vec2 p = uv * vec3(uSize, 1.0).xy / unit;
+    float wide = vec3(uSize, 1.0).x / unit, tall = vec3(uSize, 1.0).y / unit;
+
+    // It pours in to the battery's level, with rough water while it rises, and overshoots a little.
+    float rise = 1.0 - exp(-t * 1.05) * (cos(t * 2.1) * 0.85 + 0.15);
+    float stand = tall * (1.0 - 0.90 * uPercent / 100.0 * rise * uFade);
+    float rough = p_water_waves * (1.0 + 2.6 * exp(-t * 0.7)) * (0.9 + 0.3 * uStrength);
+    float x = p.x / max(wide, 1.0) * (1.0 + 0.8 * (wide - 1.0));
+
+    // We look from just above the water: the near edge of its surface is lower on the screen than the far one.
+    float near_ = stand + water_wave(x, t, rough, 0.0) + 0.018;
+    float back = stand - 0.026 + 0.55 * water_wave(x * 1.4 + 0.2, t, rough, 1.7);
+    back = min(back, near_ - 0.004);
+    float px = 1.5 / unit;
+    float under = smoothstep(near_ - px, near_ + px, p.y);
+    float top_ = smoothstep(back - px, back + px, p.y) * (1.0 - under);
+    float deep = max(p.y - near_, 0.0);
+    float down = sat(deep / 1.5);
+
+    // Low battery: the water is dirty and red.
+    vec3 hue = uKind < 0.5 ? p_water_tint : vec3(0.60, 0.13, 0.06);
+    vec3 lightHue = mix(hue * 1.9, vec3(1.0), 0.42);
+
+    // Light under water: shafts that lean and wander, and the bright net, both dying away with depth.
+    float fan = (p.x - 0.5 * wide - 0.18) / (0.75 + deep * 0.55);
+    float shaft = vnoise(vec2(fan * 6.5 + t * 0.10, t * 0.16)) * 0.65 + vnoise(vec2(fan * 17.0 - t * 0.17, t * 0.24 + 5.0)) * 0.35;
+    shaft = smoothstep(0.42, 0.86, shaft) * exp(-deep * 1.25) * smoothstep(0.0, 0.10, deep) * p_water_rays;
+    float net = 0.0;
+    if (under > 0.0 && deep < 1.7) net = water_net(vec2(p.x, deep * 1.25) * (1.0 + 0.25 * down), t) * exp(-deep * 1.7) * smoothstep(1.7, 1.2, deep) * p_water_rays;
+
+    // Bubbles: strings of them that wobble up from the bottom, small and fast, big and slow.
+    vec4 bub = vec4(0.0);                                        // xy: which way its skin leans, z: its rim, w: its glint
+    if (under > 0.0 && p_water_bubbles > 0.0) {
+        for (int i = 0; i < 26; i++) {
+            if (DETAIL < 2 && i > 16) break;
+            if (DETAIL < 1 && i > 8) break;
+            float k = float(i);
+            vec2 h = hash2(vec2(k, 13.0));
+            float pipe = floor(h.x * 5.0);                      // which string it belongs to
+            float size = 0.0045 + 0.0165 * h.y * h.y * h.y;
+            float clock = t * (0.16 + 0.10 * h.y) + k * 0.381;
+            float n = floor(clock), f = clock - n;
+            if (hash(vec2(k, n)) > 0.35 + 0.5 * p_water_bubbles) continue;
+            float from = wide * (0.10 + 0.20 * pipe + 0.03 * hash(vec2(n, k + 3.0)));
+            float deepAt = (tall - stand + 0.05) * (1.0 - f * (0.85 + 0.15 * f));
+            vec2 at = vec2(from + (0.010 + size) * sin(deepAt * 17.0 + k * 2.4) + 0.035 * (f - 0.5) * sin(k), near_ + 0.012 + deepAt);
+            size *= 0.75 + 0.45 * f;                            // it swells as it comes up
+            vec2 d = p - at;
+            d.y *= 1.0 + 0.16 * sin(t * 8.0 + k * 3.0) + 9.0 * size;
+            float r = length(d) / size;
+            if (r > 1.25) continue;
+            float in_ = smoothstep(1.03, 0.95, r);
+            float rim = smoothstep(0.60, 0.97, r) * in_;
+            float glint = smoothstep(0.30, 0.12, length(d / size - vec2(-0.38, -0.42))) + 0.5 * smoothstep(0.60, 0.95, r) * smoothstep(0.25, 0.75, dot(d / size, vec2(0.35, 0.65))) * in_;
+            bub = vec4(d / size * in_ * r * r, max(bub.z, rim), max(bub.w, glint));
+        }
+    }
+    // Fine dust hanging in the water.
+    vec2 speckAt = vec2(p.x + 0.03 * sin(t * 0.4 + p.y * 3.0), p.y + t * 0.012) * 26.0;
+    vec2 sc = floor(speckAt), sf = fract(speckAt) - 0.2 - 0.6 * hash2(sc);
+    float dust = smoothstep(0.065, 0.0, length(sf)) * step(0.80, hash(sc + 3.0)) * under * (0.35 + shaft * 2.0) * 0.5;
+
+    // The skin of the water: a bright line at the front, thicker where the wave stands up, and the surface behind it.
+    float front = exp(-abs(p.y - near_) * 230.0);
+    float lit = 0.55 + 0.75 * vnoise(vec2(x * 11.0 + t * 0.8, t * 0.7));
+    float glow = exp(-deep * 24.0) * under;
+    float across = sat((p.y - back) / max(near_ - back, 0.001));
+    float sheet = vnoise(vec2(x * 15.0 - t * 0.7, across * 2.6 + t * 0.5)) * 0.6 + vnoise(vec2(x * 41.0 + t, across * 5.0)) * 0.4;
+    vec3 topHue = mix(hue * 0.75, lightHue, 0.20 + 0.70 * smoothstep(0.45, 0.80, sheet));
+    float far_ = exp(-abs(p.y - back) * 420.0) * (1.0 - under);
+
+    // Drops thrown up while it pours in, and a few afterwards.
+    float drops = 0.0;
+    for (int i = 0; i < 12; i++) {
+        if (DETAIL < 1 && i > 5) break;
+        float k = float(i), clock = t * 0.9 + k * 0.37, n = floor(clock), f = (clock - n) / 0.9;
+        vec2 h = hash2(vec2(k + 31.0, n));
+        if (hash(vec2(n, k + 50.0)) > 0.12 * p_water_waves + 0.9 * exp(-t * 0.55)) continue;
+        float v = 0.16 + 0.22 * h.y;
+        vec2 at = vec2(h.x * wide + (h.y - 0.5) * 0.10 * f, stand - v * f * 1.9 + 0.52 * f * f);
+        drops = max(drops, smoothstep(1.0, 0.55, length((p - at) * vec2(1.0, 0.8)) / (0.0035 + 0.006 * h.y)) * (1.0 - under));
+    }
+
+    // The colour of the water itself: light and green near the top, dark and blue far down.
+    vec3 body = mix(hue * 0.92, hue * vec3(0.10, 0.20, 0.34), smoothstep(0.0, 1.0, down * 1.15));
+    body += lightHue * (0.34 * shaft + 0.42 * net + 0.30 * glow + dust);
+    vec3 skin = mix(lightHue, vec3(1.0), 0.55);
+
+    if (uLive > 0.5) {
+        // What lies behind the water is bent by the waves and by the bubbles.
+        vec2 bend = vec2(vnoise(vec2(p.y * 9.0 - t * 1.1, t * 0.6)) - 0.5, vnoise(vec2(p.x * 8.0, p.y * 7.0 + t * 0.9)) - 0.5) * 0.020;
+        vec3 dry = scr(uv);
+        vec3 wet = scr(uv + (bend - bub.xy * 0.05) * under);
+        vec3 c = mix(wet * (hue * 1.3 + 0.25), body, mix(0.94, 0.52, p_water_clear) + 0.20 * down * p_water_clear);
+        c += bub.z * lightHue * 0.42 + bub.w * vec3(0.85);
+        vec3 above = mix(dry, topHue, top_ * 0.80);
+        above += skin * (far_ * 0.35 + drops * 0.85);
+        c = mix(above, c, under) + skin * front * lit * 0.85;
+        mainImageColor = vec4(sat(c), 1.0);
+        return (paint(mainImageColor.rgb, mainImageColor.a) * p_water_intensity);
+    }
+    // Over other apps: see-through water, thicker further down.
+    vec3 col = body + bub.z * lightHue * 0.42 + bub.w * vec3(0.85);
+    float a = under * sat(mix(0.80, 0.50, p_water_clear) + 0.22 * down + 0.25 * (shaft + net) + 0.5 * bub.w);
+    float over = max(top_ * 0.70, max(far_ * 0.35, drops * 0.85));
+    col = mix(mix(topHue, skin, sat(far_ + drops)), col, under);
+    a = max(a, over);
+    float line_ = sat(front * lit);
+    col = mix(col, skin, line_); a = max(a, line_ * 0.9);
+    mainImageColor = vec4(sat(col), sat(a));
 return (paint(mainImageColor.rgb, mainImageColor.a) * p_water_intensity); }
 
 
 // ======== Lights out (lightsout) ========
 const float p_lightsout_speed = 1.0;
 const float p_lightsout_intensity = 1.0;
-// A torch beam in the dark; on a phone the spot wanders by itself.
+uniform int p_lightsout_lights;
+uniform float p_lightsout_fail;
+uniform float p_lightsout_swing;
+uniform float p_lightsout_dark;
+uniform float p_lightsout_dust;
+uniform vec3 p_lightsout_warm;
+
+// The power, over and over: it holds, stutters, goes out for a while, and stutters back.
+// x: how bright the bulb is, y: how hot its wire still glows, z: how bright the torch is.
+vec3 lightsout_power(float t, float fail, int lights) {
+    if (lights == 2) return vec3(0.0, 0.0, smoothstep(0.3, 0.5, t));
+    float out_ = lights == 1 ? 1.8 : 6.0;                      // how long it stays dark
+    float turn = 8.0 + out_, f = mod(t, turn);
+    float jump = hash(vec2(floor(t * 19.0), 3.0));
+    float dip = 1.0 - fail * 0.55 * step(0.86, hash(vec2(floor(t * 9.0), 7.0))) * jump;
+    float bad = smoothstep(0.35, 0.60, jump) * (0.35 + 0.65 * hash(vec2(floor(t * 19.0), 5.0)));
+    float bulb = dip, wire = 1.0, torch = 0.0;
+    if (f > 5.0 && f < 6.5) bulb = mix(dip, bad, 0.35 + 0.65 * fail);
+    if (f >= 6.5 && f < 6.5 + out_) {
+        float gone = f - 6.5;
+        bulb = 0.0;
+        wire = exp(-gone * 2.2);
+        float click = hash(vec2(floor(t * 23.0), 9.0));
+        torch = smoothstep(1.0, 1.04, gone) * smoothstep(out_ - 0.1, out_ - 0.16, gone) * (gone < 1.35 ? step(0.4, click) : 1.0);
+    }
+    if (f >= 6.5 + out_ && f < 7.4 + out_) { bulb = bad * 0.9; wire = 0.5 + 0.5 * bulb; }
+    return vec3(bulb, wire, lights == 1 ? 0.0 : torch);
+}
+
+// An old brick wall. xy: which way it leans, z: how light it is, w: how much of it is mortar.
+vec4 lightsout_wall(vec2 p) {
+    vec2 size = vec2(0.205, 0.078);
+    float row = floor(p.y / size.y);
+    vec2 at = vec2(p.x / size.x + 0.5 * mod(row, 2.0) + 0.06 * hash(vec2(row, 2.0)), p.y / size.y);
+    vec2 id = vec2(floor(at.x), row), f = (fract(at) - 0.5) * size;
+    float rough = vnoise(p * 62.0), grain = vnoise(p * 190.0);
+    vec2 d = 0.5 * size - abs(f) + (vnoise(p * 34.0) - 0.5) * 0.010;
+    float in_ = min(d.x, d.y);
+    float brick = smoothstep(0.0045, 0.0085, in_);
+    // Its edges are round, and every brick sits a little crooked.
+    vec2 lean = d.x < d.y ? vec2(sign(f.x), 0.0) : vec2(0.0, sign(f.y));
+    lean *= smoothstep(0.0165, 0.0045, in_) * step(0.0025, in_) * 0.85;
+    lean += (hash2(id) - 0.5) * 0.22 * brick;
+    lean += vec2(rough - 0.5, vnoise(p * 62.0 + 31.0) - 0.5) * 0.65 + (grain - 0.5) * 0.35;
+    float tone = 0.60 + 0.55 * hash(id + 5.0) - 0.30 * step(0.86, hash(id + 8.0));
+    tone *= 0.72 + 0.35 * rough + 0.25 * grain;
+    return vec4(lean, tone, 1.0 - brick);
+}
+
+// Motes of dust drifting through the light.
+float lightsout_dust(vec2 p, float t) {
+    float d = 0.0;
+    for (int i = 0; i < 3; i++) {
+        float k = float(i), size = 9.0 + 5.0 * k;
+        vec2 q = p * size + vec2(sin(t * 0.23 + k * 2.0) * 0.8 + t * 0.07 * (k - 1.0), t * (0.10 + 0.05 * k)) + k * 17.0;
+        vec2 id = floor(q), h = hash2(id);
+        vec2 f = fract(q) - 0.5 - 0.32 * vec2(sin(t * 0.7 + h.x * 6.28), cos(t * 0.5 + h.y * 6.28));
+        float r = 0.020 + 0.045 * h.x * h.x;
+        d += smoothstep(r, 0.0, length(f)) * step(0.55, h.y) * (0.45 + 0.55 * sin(t * 1.3 + h.y * 40.0));
+    }
+    return max(d, 0.0);
+}
+
 vec4 lightsout() { vec2 mainImageCoord = vec2(vUv.x, 1.0 - vUv.y) * uSize; vec4 mainImageColor = vec4(0.0, 0.0, 0.0, 1.0);
-    vec2 uv = vec2(mainImageCoord.x, vec3(uSize, 1.0).y - mainImageCoord.y) / vec3(uSize, 1.0).xy, aspect = vec3(uSize, 1.0).xy / vec3(uSize, 1.0).y;
-    float dark = 0.93 * sat(0.35 + (uTime * p_lightsout_speed) / 6.0);
-    vec2 c = uCursor / vec3(uSize, 1.0).xy;
-    float d = length((uv - c) * aspect);
-    float flick = 0.97 + 0.03 * vnoise(vec2((uTime * p_lightsout_speed) * 14.0, 4.0));
-    float beam = smoothstep(0.1 * flick, 0.27, d);
-    float grain = hash(uv * vec3(uSize, 1.0).xy + fract((uTime * p_lightsout_speed) * 7.1) * 50.0) * 0.05;
-    mainImageColor = vec4(vec3(0.0, 0.0, 0.02), beam * dark + grain * beam);
+    vec2 uv = vec2(mainImageCoord.x, vec3(uSize, 1.0).y - mainImageCoord.y) / vec3(uSize, 1.0).xy;   // 0,0 is the top left
+    float unit = min(vec3(uSize, 1.0).x, vec3(uSize, 1.0).y), t = (uTime * p_lightsout_speed);
+    vec2 screen_ = vec3(uSize, 1.0).xy / unit, p = uv * screen_;
+    vec3 power = lightsout_power(t, p_lightsout_fail, p_lightsout_lights);
+
+    // The bulb hangs on its cord from above the screen, over the alarm's words.
+    float long_ = 0.52, angle = p_lightsout_swing * (0.150 * sin(t * 2.05) + 0.030 * sin(t * 1.31 + 1.0));
+    vec2 pivot = vec2(0.5 * screen_.x, -0.13);
+    vec2 bulbAt = pivot + long_ * vec2(sin(angle), cos(angle));
+    vec2 q = p - pivot;
+    q = vec2(q.x * cos(angle) - q.y * sin(angle), q.x * sin(angle) + q.y * cos(angle));   // x: beside the cord, y: along it
+    vec2 b = q - vec2(0.0, long_);
+
+    // The torch follows the pointer, and trembles in the hand.
+    vec2 spot = vec2(vec4(uCursor.x, uSize.y - uCursor.y, 0.0, 0.0).x, vec3(uSize, 1.0).y - vec4(uCursor.x, uSize.y - uCursor.y, 0.0, 0.0).y) / unit;
+    spot += vec2(vnoise(vec2(t * 0.9, 1.0)) - 0.5, vnoise(vec2(t * 0.9, 9.0)) - 0.5) * 0.09;
+    vec2 beam = p - spot;
+    float ring = length(beam * vec2(1.0, 0.94));
+    float cone = smoothstep(0.37, 0.27, ring) * (0.62 + 0.38 * smoothstep(0.20, 0.0, ring) + 0.10 * smoothstep(0.03, 0.0, abs(ring - 0.235)));
+    cone = cone * power.z + 0.05 * power.z * exp(-ring * 2.2);
+
+    // Light on the wall: the bulb hangs a hand's width in front of it, the torch comes from low down in front.
+    vec4 wall = lightsout_wall(p);
+    vec3 face = normalize(vec3(wall.xy, 1.0));
+    vec3 toBulb = vec3(bulbAt - p, 0.17);
+    float far_ = dot(toBulb, toBulb);
+    float lit = max(dot(face, normalize(toBulb)), 0.0) * 0.105 / (far_ + 0.055) * power.x;
+    vec3 toTorch = normalize(vec3(vec2(0.35, 0.75) - beam * 0.4, 1.35));
+    float lamp = max(dot(face, toTorch), 0.0) * cone * 1.15;
+    vec3 cold = vec3(0.86, 0.94, 1.0);
+    vec3 paint_ = mix(vec3(0.47, 0.185, 0.125), vec3(0.36, 0.33, 0.30), wall.w) * wall.z;
+    float night = 0.075 * (1.0 - 0.6 * wall.w);                                   // never quite black
+    vec3 light = p_lightsout_warm * lit * 1.75 + cold * lamp + vec3(0.30, 0.42, 0.75) * night;
+
+    // The bulb: glass like a pear, a brass cap, the cord, and the wire inside.
+    float glassR = length(b) - 0.060;
+    float neck = max(abs(b.x) - 0.027 - 0.016 * smoothstep(-0.085, -0.035, b.y), abs(b.y + 0.060) - 0.034);
+    float blend = sat(0.5 + 0.5 * (neck - glassR) / 0.022);
+    float pear = mix(neck, glassR, blend) - 0.022 * blend * (1.0 - blend);
+    float px = 1.5 / unit;
+    float glass = smoothstep(px, -px, pear);
+    vec2 capAt = abs(b - vec2(0.0, -0.113)) - vec2(0.024, 0.027);
+    float cap = smoothstep(px, -px, max(capAt.x, capAt.y) - 0.003);
+    float cord = smoothstep(px, -px, abs(b.x) - 0.0032) * step(b.y, -0.13);
+    float zig = abs(b.y + 0.004 - 0.010 * sin(b.x * 330.0) * step(abs(b.x), 0.024));
+    float wire = smoothstep(0.0030, 0.0008, zig * 0.45) * smoothstep(0.027, 0.024, abs(b.x));
+    float legs = smoothstep(0.0022, 0.0008, abs(abs(b.x) - 0.024 + 0.45 * max(-b.y - 0.004, 0.0) * 0.4)) * step(b.y, -0.003) * step(-0.080, b.y);
+    float rim = smoothstep(-0.013, -0.001, pear) * glass;
+    float glint = smoothstep(0.012, 0.004, length((b - vec2(-0.027, -0.024)) * vec2(1.0, 0.55)));
+    float halo = power.x * (0.55 * exp(-max(pear, 0.0) * 15.0) + 0.20 * exp(-max(pear, 0.0) * 4.2));
+    vec3 hot = mix(p_lightsout_warm, vec3(1.0, 0.97, 0.88), 0.75);
+
+    float motes = lightsout_dust(p, t) * p_lightsout_dust;
+    float dustLit = motes * (min(lit, 0.9) * 0.55 + cone * 0.40);
+
+    // The things drawn in front of the wall, and how much they hide it.
+    float metal = 0.35 + 0.65 * smoothstep(0.026, 0.0, abs(b.x + 0.008));
+    metal *= 0.65 + 0.35 * sin(b.y * 760.0);
+    vec3 thing = vec3(0.02);
+    thing = mix(thing, vec3(0.55, 0.42, 0.22) * metal * (0.08 + 0.70 * power.x + 0.12 * cone), cap);
+    float solid = max(cap, cord);
+    vec3 inGlass = hot * power.x * (0.62 + 0.55 * exp(-length(b) * 26.0));
+    inGlass += (wire * mix(vec3(1.0, 0.24, 0.03), vec3(1.0, 0.95, 0.80), sat(power.y * 1.4 - 0.4)) * (0.10 + 1.5 * power.y));
+    inGlass += vec3(0.30, 0.34, 0.40) * (rim * 0.30 + glint * 0.45 + legs * 0.10) * (0.35 + power.x + cone);
+    float inside = glass * sat(0.22 * rim + power.x * 0.92 + wire * power.y + glint * 0.30);
+
+    if (uLive > 0.5) {
+        vec3 c = paint_ * light * 1.55;
+        c = mix(c, scr(uv) * 0.12, 0.10);
+        c *= mix(1.25, 0.95, (p_lightsout_dark - 0.5) * 2.0);
+        c = mix(c, thing, solid);
+        c = c * (1.0 - 0.5 * glass * power.x) + inGlass * glass;
+        c += p_lightsout_warm * halo + mix(p_lightsout_warm, cold, sat(cone * 2.0)) * dustLit;
+        c *= 1.0 - 0.35 * smoothstep(0.7, 1.25, edge(uv)) * (1.0 - 0.6 * sat(cone));
+        c += (hash(mainImageCoord + fract(t * 7.1) * 50.0) - 0.5) * 0.012;
+        mainImageColor = vec4(sat(c), 1.0);
+        return (paint(mainImageColor.rgb, mainImageColor.a) * p_lightsout_intensity);
+    }
+    // Over other apps: the dark lies on the screen, and the light makes a hole in it.
+    lit = 0.17 / sqrt(far_) * 0.105 / (far_ + 0.055) * power.x;                   // the screen is flat, it has no bricks
+    float open_ = sat(lit * 1.5 + 0.10 * power.x + cone * 0.95);
+    float a = p_lightsout_dark * smoothstep(0.0, 1.2, t) * (1.0 - open_);
+    vec3 col = vec3(0.004, 0.005, 0.014);
+    float tintA = 0.16 * sat(lit) + 0.04 * cone;
+    vec3 add = p_lightsout_warm * 0.16 * sat(lit) + cold * 0.04 * cone;
+    vec3 sum = col * a * (1.0 - tintA) + add;                                     // premultiplied from here on
+    float all = a + tintA * (1.0 - a);
+    sum = mix(sum, thing, solid); all = mix(all, 1.0, solid);
+    sum = sum * (1.0 - inside) + inGlass * glass; all = max(all, inside);
+    vec3 more = p_lightsout_warm * halo + mix(p_lightsout_warm, cold, sat(cone * 2.0)) * dustLit;
+    sum += more; all = max(all, sat(max(more.r, more.b)));
+    mainImageColor = vec4(sat(sum / max(all, 0.001)), sat(all));
 return (paint(mainImageColor.rgb, mainImageColor.a) * p_lightsout_intensity); }
 
 
 // ======== Glitch (glitch) ========
 const float p_glitch_speed = 1.0;
 const float p_glitch_intensity = 1.0;
+uniform float p_glitch_burst;
 vec4 glitch() { vec2 mainImageCoord = vec2(vUv.x, 1.0 - vUv.y) * uSize; vec4 mainImageColor = vec4(0.0, 0.0, 0.0, 1.0);
     vec2 uv = vec2(mainImageCoord.x, vec3(uSize, 1.0).y - mainImageCoord.y) / vec3(uSize, 1.0).xy, px = uv * vec3(uSize, 1.0).xy;
     float t = (uTime * p_glitch_speed);
     float tick = floor(t * 14.0);
-    float burst = smoothstep(0.55, 0.75, vnoise(vec2(t * 2.2, 3.0)));
+    float burst = p_glitch_burst * smoothstep(0.55, 0.75, vnoise(vec2(t * 2.2, 3.0)));
     float bandH = 8.0 + 60.0 * hash(vec2(tick, 1.0));
     float row = floor(px.y / bandH);
     float tear = step(1.0 - 0.35 * burst, hash(vec2(row, tick)));

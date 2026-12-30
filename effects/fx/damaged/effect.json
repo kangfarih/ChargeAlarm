@@ -2,6 +2,7 @@
   "id": "damaged",
   "title": "Damaged",
   "category": "Alert",
+  "version": 2,
   "androidName": "DAMAGED",
   "swiftCase": "damaged",
   "textures": [

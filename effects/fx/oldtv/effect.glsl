@@ -1,3 +1,4 @@
+uniform float p_grain; // @label("Static") @range(0.0, 2.0) @default(1.0)
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec2 uv = vec2(fragCoord.x, iResolution.y - fragCoord.y) / iResolution.xy, px = uv * iResolution.xy;
     float t = iTime;
@@ -15,12 +16,12 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         vec2 o = vec2(1.5 / iResolution.x, 0);
         vec3 base = vec3(scr(cuv + o).r, scr(cuv).g, scr(cuv - o).b);
         base = mix(base, vec3(dot(base, vec3(0.3, 0.59, 0.11))), 0.45) * vec3(1.0, 0.96, 0.85);
-        base = base * lines * flicker + (grain - 0.5) * 0.28 + band * 0.08;
+        base = base * lines * flicker + (grain - 0.5) * 0.28 * p_grain + band * 0.08;
         float outside = step(1.0, max(abs(cuv.x - 0.5), abs(cuv.y - 0.5)) * 2.0);
         base = mix(base, vec3(0), max(vig * 0.85, outside));
         fragColor = vec4(base, 1.0); return;
     }
     vec3 col = mix(vec3(grain), vec3(0), vig);
-    float a = (0.12 + 0.3 * grain) * lines * flicker + band * 0.15;
+    float a = (0.12 + 0.3 * grain * p_grain) * lines * flicker + band * 0.15;
     fragColor = vec4(col + band * 0.2, max(a, vig * 0.85) * uStrength);
 }

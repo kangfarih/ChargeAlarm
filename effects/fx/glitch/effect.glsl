@@ -1,8 +1,9 @@
+uniform float p_burst; // @label("Bursts") @range(0.0, 1.5) @default(1.0)
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec2 uv = vec2(fragCoord.x, iResolution.y - fragCoord.y) / iResolution.xy, px = uv * iResolution.xy;
     float t = iTime;
     float tick = floor(t * 14.0);
-    float burst = smoothstep(0.55, 0.75, vnoise(vec2(t * 2.2, 3.0)));
+    float burst = p_burst * smoothstep(0.55, 0.75, vnoise(vec2(t * 2.2, 3.0)));
     float bandH = 8.0 + 60.0 * hash(vec2(tick, 1.0));
     float row = floor(px.y / bandH);
     float tear = step(1.0 - 0.35 * burst, hash(vec2(row, tick)));

@@ -78,6 +78,11 @@ route('PUT', `/api/drafts/${NAME}`, 'person', async ({ person, params: [id], bod
 route('POST', `/api/drafts/${NAME}/keep`, 'person', ({ person, params: [id] }) => done(store.keepDraft(person, id)));
 route('GET', `/api/drafts/${NAME}/history`, 'person', async ({ person, params: [id] }) => json(await store.history(person, id)));
 route('GET', `/api/drafts/${NAME}/history/${NUMBER}`, 'person', async ({ person, params: [id, n] }) => json(await store.savedVersion(person, id, Number(n))));
+// Every published version of an effect, for its author or the admin to open again. The picture is there after unpublishing too.
+const OWN = { 'Cache-Control': 'private, max-age=86400' };
+route('GET', `/api/drafts/${NAME}/versions`, 'person', async ({ person, params: [id] }) => json(await store.versions(person, id)));
+route('GET', `/api/drafts/${NAME}/versions/${NUMBER}`, 'person', async ({ person, params: [id, n] }) => json(await store.version(person, id, Number(n))));
+route('GET', `/api/drafts/${NAME}/versions/${NUMBER}\\.jpg`, 'person', async ({ person, params: [id, n] }) => download(await store.versionPicture(person, id, Number(n)), 'image/jpeg', OWN));
 route('DELETE', `/api/drafts/${NAME}`, 'person', ({ person, params: [id] }) => done(store.deleteDraft(person, id)));
 route('POST', '/api/submissions', 'person', async ({ person, body }) => json(await store.submit(person, text(body.id, 40, 'The effect'))));
 route('POST', `/api/submissions/${NUMBER}/withdraw`, 'person', ({ person, params: [n] }) => done(store.withdraw(person, n)));
@@ -89,6 +94,9 @@ route('GET', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}`, 'admin', async ({ para
 // The earlier saves of someone's draft, for the admin's editor on the Review page.
 route('GET', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}/history`, 'admin', async ({ params: [githubId, id] }) => json(await store.history({ githubId }, id)));
 route('GET', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}/history/${NUMBER}`, 'admin', async ({ params: [githubId, id, n] }) => json(await store.savedVersion({ githubId }, id, Number(n))));
+route('GET', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}/versions`, 'admin', async ({ params: [githubId, id] }) => json(await store.versions({ githubId }, id)));
+route('GET', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}/versions/${NUMBER}`, 'admin', async ({ params: [githubId, id, n] }) => json(await store.version({ githubId }, id, Number(n))));
+route('GET', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}/versions/${NUMBER}\\.jpg`, 'admin', async ({ params: [githubId, id, n] }) => download(await store.versionPicture({ githubId }, id, Number(n)), 'image/jpeg', OWN));
 // The admin publishes a guest's saved draft, credited to the guest.
 route('POST', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}/submit`, 'admin', async ({ params: [githubId, id], body }) => json(await store.submitTheirDraft(githubId, id, body.revision)));
 route('POST', `/api/admin/drafts/(-?[0-9]{1,18})/${NAME}/publish`, 'admin', ({ params: [githubId, id], body }) => publicly(store.publishTheirDraft(githubId, id, body.picture, body.revision)));

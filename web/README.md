@@ -88,6 +88,9 @@ Only the admin can open them. `src/pages/Admin.tsx` reads the address, and each 
 - The editor saves by itself, two seconds after the last change (`src/lib/autosave.ts`). `PUT /api/drafts/<id>` with
   `keep: false` saves without adding to History; `POST /api/drafts/<id>/keep` puts the text of now in History. The editor
   does that every 10 minutes of work, before an old version is opened, and for Save version. Submitting does it too.
+- The History tab lists the published versions (`GET /api/drafts/<id>/versions`) and the saves (`.../history`). Opening
+  one puts it in the editor; publishing it gives it a new number, because the apps only take a higher one. Authors see
+  their own versions, the admin everyone's, and also the one that came with the app.
 - A draft may be unfinished: code that does not compile yet is saved, and only submitting and publishing are strict.
 - While an effect waits for review its draft is locked: a save answers 409 with the code `waiting`. Withdrawing opens it
   again. A save over a newer text answers 409 with the code `changed`.

@@ -78,7 +78,7 @@ function Bench({ library, title, by, what, draft, history, back, backLabel, onSa
   const [note, setNote] = useState<{ text: string; bad?: boolean; copy?: boolean }>({ text: '' }), [busy, setBusy] = useState(false);
   const dirty = text() !== saved.current;
   useLeaveGuard(() => text() !== saved.current, () => 'Your changes to the code are not saved yet.');
-  const bench = useWorkbench(library, work, { historyTab: true, wait: true });
+  const bench = useWorkbench(library, work, { sorting: true, wait: true });
   const save = async () => {
     setBusy(true);
     const sent = text();
@@ -94,7 +94,7 @@ function Bench({ library, title, by, what, draft, history, back, backLabel, onSa
       <span className="save-line soft small">by {by}{wide && `, ${what}`}{dirty ? ', not saved' : ''}</span>
       <div className="row actions"><button type="button" className="main" disabled={!dirty || busy} aria-busy={busy || undefined} onClick={save}>{busy ? 'Saving' : 'Save changes'}</button></div>
     </>}>
-      {bench.panel(work, { history, changed: render, said: t => setNote({ text: t }), saved: JSON.parse(saved.current)[1],
+      {bench.panel(work, { history, changed: render, said: name => setNote({ text: `Opened ${name}. Save changes to keep it, or leave without saving to go back.` }), saved: JSON.parse(saved.current)[1],
         note: <><p className={'small message' + (note.bad ? ' bad' : '')} aria-live="polite">{note.text}</p>{note.copy && <p><CopyCode glsl={work.glsl} /></p>}</> })}
     </Frame>
   );

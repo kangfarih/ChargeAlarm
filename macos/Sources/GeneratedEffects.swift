@@ -533,32 +533,167 @@ enum GeneratedShaders {
     // ======== Old machine (oldtv) ========
     constant float p_oldtv_speed = 1.0;
     constant float p_oldtv_intensity = 1.0;
+    constant int p_oldtv_tube = 0;
+    constant float p_oldtv_snow = 0.8;
+    constant float p_oldtv_roll = 1.0;
+    constant float p_oldtv_dips = 0.6;
+    constant float p_oldtv_shine = 0.8;
+    constant float p_oldtv_card = 0.7;
+
+    // How open the picture is. x: its height and y: its width, 1 when all is well. z: how bright the line it folds into is.
+    float3 oldtv_power(float t, float dips) {
+        // It warms up: a dot, a line, then the picture.
+        float on = smoothstep(0.35, 0.75, t);
+        float wide = smoothstep(0.05, 0.35, t);
+        float hot = smoothstep(0.75, 0.30, t);
+        // Every now and then the power fails, the picture folds up, and it comes back.
+        float turn = (t - 2.0) / 9.0, n = floor(turn), f = (turn - n) * 9.0;
+        if (n >= 0.0 && hash(float2(n, 4.0)) < dips) {
+            float at = 3.0 + 3.0 * hash(float2(n, 6.0));
+            float shut = smoothstep(at, at + 0.16, f) * smoothstep(at + 0.95, at + 0.70, f);
+            float thin = smoothstep(at + 0.14, at + 0.40, f) * smoothstep(at + 0.72, at + 0.62, f);
+            on = min(on, 1.0 - shut);
+            wide = min(wide, 1.0 - 0.96 * thin);
+            hot = max(hot, shut);
+        }
+        return float3(max(on, 0.004), wide, hot);
+    }
+
+    // The test card a station sent when nothing was on. The alarm screen of a phone is plain, so this is the picture on the
+    // tube. p: in units of the short side, size: of the screen.
+    float3 oldtv_card(float2 p, float2 size) {
+        // On a phone the round part stands above the alarm's words, on a wide screen in the middle.
+        float tall = step(1.2, size.y);
+        float2 q = p - float2(0.5 * size.x, mix(0.53 * size.y, 0.195 * size.y, tall));
+        // A grid of thin lines, and a frame of dark and light blocks.
+        float2 g = abs(fract(q / 0.115) - 0.5) * 0.115;
+        float3 c = float3(0.075) + 0.20 * smoothstep(0.0545, 0.0565, max(g.x, g.y));
+        float2 side = min(p, size - p);
+        float frame = step(min(side.x, side.y), 0.055);
+        c = mix(c, float3(0.05 + 0.42 * step(0.5, fract((q.x + q.y) / 0.115 * 0.5 + 0.25))), frame * 0.8);
+        q /= mix(1.0, 0.70, tall);
+        float r = length(q), px = 0.002;
+        if (r < 0.385) {
+            // In the round: colour bars, a row of fine lines, steps of grey, and a cross.
+            float3 d = float3(0.05);
+            float bar = floor((q.x + 0.385) / 0.77 * 7.0);
+            if (q.y < -0.060) d = 0.62 * float3(glmod(floor(bar / 1.0), 2.0) < 0.5 ? 1.0 : 0.08, bar < 3.5 ? 1.0 : 0.08, glmod(floor((bar + 0.0) / 2.0), 2.0) < 0.5 ? 1.0 : 0.08);
+            else if (q.y < 0.060) d = float3(0.10 + 0.50 * step(0.5, fract(q.x * (18.0 + 26.0 * floor((q.x + 0.385) / 0.193)))));
+            else if (q.y < 0.180) d = float3(floor((q.x + 0.385) / 0.77 * 6.0) / 5.0 * 0.62);
+            else d = mix(float3(0.62, 0.10, 0.07), float3(0.06), step(0.085, abs(q.x)));
+            d = mix(d, float3(0.72), smoothstep(px * 2.0, px, min(abs(q.x), abs(q.y))) * step(abs(q.y), 0.060));
+            c = mix(d, float3(0.70), smoothstep(0.378, 0.381, r));
+        }
+        return c;
+    }
+
     fragment float4 oldtv(V in [[stage_in]], constant U& u [[buffer(0)]], texture2d<float> s [[texture(2)]]) {
      float2 mainImageCoord = float2(in.uv.x, 1.0 - in.uv.y) * u.size; float4 mainImageColor = float4(0.0, 0.0, 0.0, 1.0);
-        float2 uv = float2(mainImageCoord.x, float3(u.size, 1.0).y - mainImageCoord.y) / float3(u.size, 1.0).xy, px = uv * float3(u.size, 1.0).xy;
-        float t = (u.time * p_oldtv_speed);
-        float seed = fract(t * 7.123) * 100.0;
-        float grain = hash(px + seed) * 0.6 + hash(floor(px / 2.0) + seed * 1.7) * 0.4;
-        float lines = 0.75 + 0.25 * sin(px.y * 3.14159 * 0.5);
-        float roll = fract(t * 0.15);
-        float band = exp(-sq((uv.y - roll) * 7.0));
-        float jitter = (vnoise(float2(px.y * 0.05, t * 40.0)) - 0.5) * (0.6 + 6.0 * band);
-        float flicker = 0.9 + 0.1 * vnoise(float2(t * 25.0, 1.0));
-        float vig = smoothstep(0.6, 1.2, edge(uv));
+        float2 uv = float2(mainImageCoord.x, float3(u.size, 1.0).y - mainImageCoord.y) / float3(u.size, 1.0).xy;   // 0,0 is the top left
+        float unit = min(float3(u.size, 1.0).x, float3(u.size, 1.0).y), t = (u.time * p_oldtv_speed);
+        float2 asp = float3(u.size, 1.0).xy / unit;
+
+        // The bulge of the tube, and the rounded mask it sits behind.
+        float2 cc = uv - 0.5;
+        float2 bulge = cc * (1.0 + float2(0.10, 0.055) * (cc.yx * cc.yx) * 4.0) * float2(1.045, 1.022);
+        float2 q = abs(bulge) * asp - (0.5 * asp - 0.085);
+        float mask = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.085;          // below 0 is glass
+        float glass = smoothstep(0.004, -0.004, mask);
+
+        float3 power = oldtv_power(t, p_oldtv_dips);
+        float2 tube = bulge / float2(power.y, power.x) + 0.5;                            // where on the picture this is
+        float seen = smoothstep(0.502, 0.498, abs(tube.x - 0.5)) * smoothstep(0.503, 0.497, abs(tube.y - 0.5));
+
+        // The picture loses its hold and rolls, with the dark bar between two pictures.
+        float turn = t / 6.5, n = floor(turn), f = turn - n;
+        float loose = step(0.35, hash(float2(n, 2.0))) * smoothstep(0.42, 0.50, f) * smoothstep(0.86, 0.78, f);
+        float roll = p_oldtv_roll * step(0.35, hash(float2(n, 2.0))) * smoothstep(0.42, 0.84, f) * (1.0 + floor(2.0 * hash(float2(n, 8.0))));
+        roll = p_oldtv_roll > 0.02 ? floor(roll + 0.001) + smoothstep(0.0, 1.0, fract(roll)) * step(f, 0.84) : 0.0;
+        float ry = fract(tube.y + roll);
+        float gapBar = (smoothstep(0.050, 0.030, ry) + smoothstep(0.975, 0.985, ry)) * step(0.001, fract(roll));
+
+        // Lines pulled sideways: a small wobble always, a strong one while it rolls, and a hook at the top.
+        float hum = exp(-sq((fract(tube.y - t * 0.11) - 0.5) * 7.0));
+        float pull = (vnoise(float2(tube.y * 190.0, t * 31.0)) - 0.5) * (0.0022 + 0.010 * loose + 0.006 * hum);
+        pull += sin(tube.y * 9.0 + t * 2.1) * 0.0018 + loose * 0.035 * sin(ry * 11.0 + t * 7.0) * p_oldtv_roll;
+        pull += 0.055 * exp(-tube.y * 26.0) * (0.4 + 0.6 * vnoise(float2(t * 5.0, 2.0)));
+
+        // Static: fine grain, dashes along the lines, and now and then a storm of it.
+        float storm = sat(smoothstep(0.70, 0.92, vnoise(float2(t * 0.75, 9.0))) + 0.6 * loose + smoothstep(1.6, 0.7, t));
+        float seed = fract(t * 7.123) * 97.0;
+        float line_ = floor(tube.y * asp.y * 330.0);
+        float grain = hash(float2(floor(tube.x * asp.x * 330.0), line_) + seed);
+        float dash = hash(float2(floor(tube.x * asp.x * 42.0 + 9.0 * hash(float2(line_, seed))), line_) + seed * 1.3);
+        float snow = mix(grain, step(0.80, dash) * 0.9 + grain * 0.35, 0.55);
+        float amount = p_oldtv_snow * (0.07 + 0.50 * storm);
+
+        // Scan lines, each with a bright middle, and the red, green and blue stripes of the tube.
+        float scan = 0.5 + 0.5 * cos((bulge.y + 0.5) * asp.y * 180.0 * 6.28318);      // fixed to the glass, so a folding picture makes no pattern
+        float slot = fract(uv.x * asp.x * 1080.0 / 9.0) * 3.0;
+        float3 stripes = float3(step(slot, 1.0), step(1.0, slot) * step(slot, 2.0), step(2.0, slot));
+        float flicker = 0.93 + 0.07 * vnoise(float2(t * 23.0, 1.0)) - 0.10 * storm * vnoise(float2(t * 13.0, 5.0));
+        float dim = 1.0 - 0.62 * smoothstep(0.55, 1.35, length(bulge * float2(1.75, 1.9)));
+
+        // The line the picture folds into, and the glow round it.
+        float2 fold = abs(bulge) * asp;
+        float reachX = 0.5 * asp.x * power.y;
+        float beam = power.z * (exp(-fold.y * 150.0) + 0.22 * exp(-fold.y * 16.0)) * smoothstep(reachX + 0.05, reachX - 0.02, fold.x);
+
+        // Light of the room on the glass: a tall window up on the left, bent by the bulge, and a soft rim.
+        float2 w = (bulge * asp - float2(-0.29, -0.36 * asp.y)) * float2(1.0, 0.62);
+        w.x += 0.55 * w.y * w.y + 0.10 * w.y;
+        float2 pane = abs(w) - float2(0.105, 0.150);
+        float window = smoothstep(0.018, -0.022, max(pane.x, pane.y)) * smoothstep(0.004, 0.011, abs(w.x)) * smoothstep(0.004, 0.011, abs(w.y));
+        float shine = p_oldtv_shine * (0.085 * window * (0.6 - 1.6 * w.y) + 0.10 * smoothstep(-0.050, -0.004, mask) * smoothstep(0.35, -0.5, bulge.y));
+
+        // The mask round the tube: dark plastic with a lit lip.
+        float lip = smoothstep(0.016, 0.004, abs(mask - 0.008));
+        float3 frame = float3(0.020, 0.018, 0.017) + float3(0.095, 0.088, 0.080) * lip * (0.35 + 0.65 * smoothstep(-0.4, 0.5, bulge.y));
+
+        float3 tint = p_oldtv_tube == 2 ? float3(0.30, 1.0, 0.42) : p_oldtv_tube == 3 ? float3(1.0, 0.66, 0.18) : float3(1.0, 0.97, 0.90);
+        float3 spark = p_oldtv_tube < 2 ? float3(0.80, 0.92, 1.0) : tint;
+
         if (u.live > 0.5) {
-            float2 cc = uv - 0.5;
-            float2 cuv = 0.5 + cc * (1.0 + dot(cc, cc) * 0.12) + float2(jitter / float3(u.size, 1.0).x, 0);
-            float2 o = float2(1.5 / float3(u.size, 1.0).x, 0);
-            float3 base = float3(scr(s, cuv + o).r, scr(s, cuv).g, scr(s, cuv - o).b);
-            base = mix(base, float3(dot(base, float3(0.3, 0.59, 0.11))), 0.45) * float3(1.0, 0.96, 0.85);
-            base = base * lines * flicker + (grain - 0.5) * 0.28 + band * 0.08;
-            float outside = step(1.0, max(abs(cuv.x - 0.5), abs(cuv.y - 0.5)) * 2.0);
-            base = mix(base, float3(0), max(vig * 0.85, outside));
-            mainImageColor = float4(base, 1.0); return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_oldtv_intensity);
+            float2 at = float2(sat(tube.x + pull), ry);
+            float bleed = 0.0030 + 0.004 * storm;
+            float3 c = float3(scr(s, at + float2(bleed, 0.0)).r, scr(s, at).g, scr(s, at - float2(bleed, 0.0)).b);
+            // The test card, its colours smeared sideways, with a ghost beside every shape.
+            float2 m = float2(tube.x + pull, ry) * asp;
+            float3 card = oldtv_card(m, asp);
+            card = float3(oldtv_card(m + float2(bleed * 1.4, 0.0), asp).r, card.g, oldtv_card(m - float2(bleed * 1.4, 0.0), asp).b);
+            card += 0.16 * oldtv_card(m - float2(0.028, 0.0), asp);
+            // It is held down where the alarm's words are.
+            float words = exp(-sq(sq((uv.y - 0.44) * 6.5)));
+            c = mix(c * 0.9, card, p_oldtv_card * (1.0 - 0.55 * words)) + 0.10 * scr(s, at);
+            float grey = dot(c, float3(0.30, 0.59, 0.11));
+            c = p_oldtv_tube == 0 ? mix(float3(grey), c, 0.80) * tint : float3(pow(max(grey, 0.0), 0.90)) * tint;
+            c = c * 1.55 + 0.035 * tint;                                              // the tube is never quite black
+            c = mix(c, float3(snow) * tint, sat(amount));
+            c *= 1.0 - 0.94 * sat(gapBar);
+            c *= flicker * (1.0 + 0.16 * hum) * dim;
+            c *= 0.62 + 0.55 * scan * (1.0 - 0.35 * sat(grey));
+            if (p_oldtv_tube == 0) c *= 0.88 + 0.36 * stripes;
+            c *= seen * (0.35 + 0.65 * smoothstep(0.0, 0.8, power.x));
+            c += spark * beam * 1.5;
+            c += float3(0.85, 0.92, 1.0) * shine;
+            mainImageColor = float4(sat(mix(frame, c, glass)), 1.0);
+            return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_oldtv_intensity);
         }
-        float3 col = mix(float3(grain), float3(0), vig);
-        float a = (0.12 + 0.3 * grain) * lines * flicker + band * 0.15;
-        mainImageColor = float4(col + band * 0.2, max(a, vig * 0.85) * u.strength);
+        // Over other apps: static, lines, bars and shine lie on the picture, and the mask covers its edges.
+        float3 col = float3(snow) * tint;
+        float a = sat(amount * (0.55 + 0.45 * snow));
+        float dark = 0.30 * (1.0 - scan) + 0.45 * (1.0 - dim) + 0.10 * (1.0 - flicker);
+        float all = a + dark * (1.0 - a);
+        col = col * a / max(all, 0.001);
+        if (p_oldtv_tube > 1) { col = mix(tint * 0.35, col, sat(all * 1.6)); all = max(all, 0.30); }
+        all = max(all, 0.85 * sat(gapBar) * p_oldtv_roll);
+        col *= 1.0 - 0.9 * sat(gapBar);
+        float out_ = 1.0 - seen;                                                      // folded away: the tube is dark
+        col = mix(col, float3(0.012), out_); all = max(all, 0.94 * out_);
+        col += spark * beam * 1.5; all = max(all, sat(beam * 1.2));
+        float lit = sat(shine + 0.05 * hum);
+        col = mix(col, float3(0.85, 0.92, 1.0), lit / max(lit + all, 0.001)); all = all + lit * (1.0 - all);
+        mainImageColor = float4(sat(mix(frame, col, glass)), mix(0.97, sat(all) * u.strength, glass));
     return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_oldtv_intensity); }
 
     // ======== Frozen (frozen) ========
@@ -809,49 +944,148 @@ enum GeneratedShaders {
     // ======== Water filling (water) ========
     constant float p_water_speed = 1.0;
     constant float p_water_intensity = 1.0;
+    constant float p_water_waves = 1.0;
+    constant float p_water_rays = 1.0;
+    constant float p_water_bubbles = 1.0;
+    constant float p_water_clear = 0.5;
+    constant float3 p_water_tint = float3(0.05, 0.5, 0.66);
+    #undef DETAIL
+    #define DETAIL 2
+
+    // How high the water stands above its rest at x. It sloshes from side to side, with swell and ripples on top.
+    float water_wave(float x, float t, float rough, float back) {
+        float h = (x - 0.5) * 0.030 * sin(t * 1.35 + back) + 0.010 * cos((x - 0.5) * 6.28318 + back) * sin(t * 2.3 + back);
+        h += 0.0085 * sin(x * 7.3 + t * 1.5 + back * 2.1) + 0.0050 * sin(x * 13.7 - t * 2.1 + back * 4.7);
+        h += (vnoise(float2(x * 9.0 + back * 7.0, t * 1.1)) - 0.5) * 0.016 + (vnoise(float2(x * 26.0 - t * 1.3, t * 1.9 + back * 5.0)) - 0.5) * 0.006;
+        return h * rough;
+    }
+
+    // The net of light that waves throw on what lies under them.
+    float water_net(float2 p, float t) {
+        float2 q = p + 0.22 * float2(vnoise(p * 1.7 + t * 0.31), vnoise(p * 1.7 + 9.0 - t * 0.27));
+        float2 a = voronoi(q * 3.1 + float2(t * 0.16, t * 0.10));
+        float n = exp(-(a.y - a.x) * 9.0) * 0.8;
+        if (DETAIL > 0) {
+            float2 b = voronoi(q * 4.3 - float2(t * 0.13, -t * 0.12) + 7.0);
+            n = n * 0.75 + exp(-(b.y - b.x) * 9.0) * 0.5;
+        }
+        return n * n;
+    }
+
     fragment float4 water(V in [[stage_in]], constant U& u [[buffer(0)]], texture2d<float> s [[texture(2)]]) {
      float2 mainImageCoord = float2(in.uv.x, 1.0 - in.uv.y) * u.size; float4 mainImageColor = float4(0.0, 0.0, 0.0, 1.0);
-        float2 uv = float2(mainImageCoord.x, float3(u.size, 1.0).y - mainImageCoord.y) / float3(u.size, 1.0).xy, asp = float3(u.size, 1.0).xy / float3(u.size, 1.0).y, p = uv * asp;
-        float t = (u.time * p_water_speed);
-        float level = 1.0 - (u.percent / 100.0) * 0.9 * smoothstep(0.0, 3.0, t) * u.fade;
-        float x = uv.x * max(asp.x, 1.0);
-        float h = sin(x * 5.1 + t * 1.3) * 0.010 + sin(x * 9.7 - t * 1.9) * 0.006 + sin(x * 21.0 + t * 3.1) * 0.0025
-                + (fbm(float2(x * 3.0, t * 0.6)) - 0.5) * 0.02;
-        float surf = level + h;
-        float below = smoothstep(surf - 0.0015, surf + 0.0015, uv.y);
-        float depth = sat((uv.y - surf) / max(0.05, 1.0 - surf));
-        float2 c1 = voronoi(p * 7.0 + float2(t * 0.25, t * 0.15));
-        float2 c2 = voronoi(p * 11.0 - float2(t * 0.2, -t * 0.1));
-        float2 w = float2(fbm(p * 3.0 + t * 0.2), fbm(p * 3.0 - t * 0.17)) * 1.5;
-        float r1 = 1.0 - abs(fbm(p * 6.0 + w + t * 0.15) * 2.0 - 1.0);
-        float r2 = 1.0 - abs(fbm(p * 9.0 - w + float2(3, 7) - t * 0.12) * 2.0 - 1.0);
-        float caus = pow(max(0.0, r1), 10.0) * 0.8 + pow(max(0.0, r2), 12.0) * 0.6;
-        caus *= (1.0 - depth * 0.7);
-        float3 tint = u.kind < 0.5 ? float3(0.1, 0.55, 0.6) : float3(0.75, 0.45, 0.15);
-        // Bubbles rising.
-        float2 g = float2(p.x * 22.0, p.y * 22.0 + t * 3.0);
-        float2 cell = floor(g);
-        float id = hash(cell + 11.0);
-        float sway = sin(t * 3.5 + id * 6.28) * 0.12;
-        float2 f = fract(g) - 0.5 - float2((hash2(cell).x - 0.5) * 0.3 + sway, 0);
-        float r = (0.06 + 0.09 * hash(cell + 2.0)) * (1.0 + 0.08 * sin(t * 12.0 + id * 20.0));
-        float on = step(0.88, hash(cell + 7.0));
-        float dd = length(f);
-        float bub = on * ((1.0 - smoothstep(r - 0.03, r, dd)) * 0.2
-                        + (1.0 - smoothstep(0.0, 0.02, abs(dd - r))) * 0.7
-                        + (1.0 - smoothstep(0.0, r * 0.35, length(f + float2(r * 0.35, r * 0.4)))) * 0.8);
-        float meniscus = exp(-abs(uv.y - surf) * 600.0);
-        if (u.live > 0.5) {
-            float2 bend = float2(cos(x * 9.7 - t * 1.9), sin(p.y * 12.0 + t * 1.5)) * 0.004
-                      + float2(c1.x - 0.5, c2.x - 0.5) * 0.006;
-            float3 base = scr(s, uv + bend * below);
-            float3 wet = mix(base, base * tint * 1.6, 0.35 + 0.4 * depth) * (1.0 - depth * 0.35) + caus * 0.25;
-            float3 c = mix(base, wet, below) + (bub * below + meniscus) * 0.8;
-            mainImageColor = float4(c, below + meniscus); return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_water_intensity);
+        float2 uv = float2(mainImageCoord.x, float3(u.size, 1.0).y - mainImageCoord.y) / float3(u.size, 1.0).xy;   // 0,0 is the top left
+        float unit = min(float3(u.size, 1.0).x, float3(u.size, 1.0).y), t = (u.time * p_water_speed);
+        float2 p = uv * float3(u.size, 1.0).xy / unit;
+        float wide = float3(u.size, 1.0).x / unit, tall = float3(u.size, 1.0).y / unit;
+
+        // It pours in to the battery's level, with rough water while it rises, and overshoots a little.
+        float rise = 1.0 - exp(-t * 1.05) * (cos(t * 2.1) * 0.85 + 0.15);
+        float stand = tall * (1.0 - 0.90 * u.percent / 100.0 * rise * u.fade);
+        float rough = p_water_waves * (1.0 + 2.6 * exp(-t * 0.7)) * (0.9 + 0.3 * u.strength);
+        float x = p.x / max(wide, 1.0) * (1.0 + 0.8 * (wide - 1.0));
+
+        // We look from just above the water: the near edge of its surface is lower on the screen than the far one.
+        float near_ = stand + water_wave(x, t, rough, 0.0) + 0.018;
+        float back = stand - 0.026 + 0.55 * water_wave(x * 1.4 + 0.2, t, rough, 1.7);
+        back = min(back, near_ - 0.004);
+        float px = 1.5 / unit;
+        float under = smoothstep(near_ - px, near_ + px, p.y);
+        float top_ = smoothstep(back - px, back + px, p.y) * (1.0 - under);
+        float deep = max(p.y - near_, 0.0);
+        float down = sat(deep / 1.5);
+
+        // Low battery: the water is dirty and red.
+        float3 hue = u.kind < 0.5 ? p_water_tint : float3(0.60, 0.13, 0.06);
+        float3 lightHue = mix(hue * 1.9, float3(1.0), 0.42);
+
+        // Light under water: shafts that lean and wander, and the bright net, both dying away with depth.
+        float fan = (p.x - 0.5 * wide - 0.18) / (0.75 + deep * 0.55);
+        float shaft = vnoise(float2(fan * 6.5 + t * 0.10, t * 0.16)) * 0.65 + vnoise(float2(fan * 17.0 - t * 0.17, t * 0.24 + 5.0)) * 0.35;
+        shaft = smoothstep(0.42, 0.86, shaft) * exp(-deep * 1.25) * smoothstep(0.0, 0.10, deep) * p_water_rays;
+        float net = 0.0;
+        if (under > 0.0 && deep < 1.7) net = water_net(float2(p.x, deep * 1.25) * (1.0 + 0.25 * down), t) * exp(-deep * 1.7) * smoothstep(1.7, 1.2, deep) * p_water_rays;
+
+        // Bubbles: strings of them that wobble up from the bottom, small and fast, big and slow.
+        float4 bub = float4(0.0);                                        // xy: which way its skin leans, z: its rim, w: its glint
+        if (under > 0.0 && p_water_bubbles > 0.0) {
+            for (int i = 0; i < 26; i++) {
+                if (DETAIL < 2 && i > 16) break;
+                if (DETAIL < 1 && i > 8) break;
+                float k = float(i);
+                float2 h = hash2(float2(k, 13.0));
+                float pipe = floor(h.x * 5.0);                      // which string it belongs to
+                float size = 0.0045 + 0.0165 * h.y * h.y * h.y;
+                float clock = t * (0.16 + 0.10 * h.y) + k * 0.381;
+                float n = floor(clock), f = clock - n;
+                if (hash(float2(k, n)) > 0.35 + 0.5 * p_water_bubbles) continue;
+                float from = wide * (0.10 + 0.20 * pipe + 0.03 * hash(float2(n, k + 3.0)));
+                float deepAt = (tall - stand + 0.05) * (1.0 - f * (0.85 + 0.15 * f));
+                float2 at = float2(from + (0.010 + size) * sin(deepAt * 17.0 + k * 2.4) + 0.035 * (f - 0.5) * sin(k), near_ + 0.012 + deepAt);
+                size *= 0.75 + 0.45 * f;                            // it swells as it comes up
+                float2 d = p - at;
+                d.y *= 1.0 + 0.16 * sin(t * 8.0 + k * 3.0) + 9.0 * size;
+                float r = length(d) / size;
+                if (r > 1.25) continue;
+                float in_ = smoothstep(1.03, 0.95, r);
+                float rim = smoothstep(0.60, 0.97, r) * in_;
+                float glint = smoothstep(0.30, 0.12, length(d / size - float2(-0.38, -0.42))) + 0.5 * smoothstep(0.60, 0.95, r) * smoothstep(0.25, 0.75, dot(d / size, float2(0.35, 0.65))) * in_;
+                bub = float4(d / size * in_ * r * r, max(bub.z, rim), max(bub.w, glint));
+            }
         }
-        float3 col = mix(tint * 1.3, tint * 0.5, depth) + caus * 0.35 + bub;
-        float a = below * (0.3 + 0.3 * depth) + bub * below * 0.6 + meniscus * 0.8;
-        mainImageColor = float4(col + meniscus, a);
+        // Fine dust hanging in the water.
+        float2 speckAt = float2(p.x + 0.03 * sin(t * 0.4 + p.y * 3.0), p.y + t * 0.012) * 26.0;
+        float2 sc = floor(speckAt), sf = fract(speckAt) - 0.2 - 0.6 * hash2(sc);
+        float dust = smoothstep(0.065, 0.0, length(sf)) * step(0.80, hash(sc + 3.0)) * under * (0.35 + shaft * 2.0) * 0.5;
+
+        // The skin of the water: a bright line at the front, thicker where the wave stands up, and the surface behind it.
+        float front = exp(-abs(p.y - near_) * 230.0);
+        float lit = 0.55 + 0.75 * vnoise(float2(x * 11.0 + t * 0.8, t * 0.7));
+        float glow = exp(-deep * 24.0) * under;
+        float across = sat((p.y - back) / max(near_ - back, 0.001));
+        float sheet = vnoise(float2(x * 15.0 - t * 0.7, across * 2.6 + t * 0.5)) * 0.6 + vnoise(float2(x * 41.0 + t, across * 5.0)) * 0.4;
+        float3 topHue = mix(hue * 0.75, lightHue, 0.20 + 0.70 * smoothstep(0.45, 0.80, sheet));
+        float far_ = exp(-abs(p.y - back) * 420.0) * (1.0 - under);
+
+        // Drops thrown up while it pours in, and a few afterwards.
+        float drops = 0.0;
+        for (int i = 0; i < 12; i++) {
+            if (DETAIL < 1 && i > 5) break;
+            float k = float(i), clock = t * 0.9 + k * 0.37, n = floor(clock), f = (clock - n) / 0.9;
+            float2 h = hash2(float2(k + 31.0, n));
+            if (hash(float2(n, k + 50.0)) > 0.12 * p_water_waves + 0.9 * exp(-t * 0.55)) continue;
+            float v = 0.16 + 0.22 * h.y;
+            float2 at = float2(h.x * wide + (h.y - 0.5) * 0.10 * f, stand - v * f * 1.9 + 0.52 * f * f);
+            drops = max(drops, smoothstep(1.0, 0.55, length((p - at) * float2(1.0, 0.8)) / (0.0035 + 0.006 * h.y)) * (1.0 - under));
+        }
+
+        // The colour of the water itself: light and green near the top, dark and blue far down.
+        float3 body = mix(hue * 0.92, hue * float3(0.10, 0.20, 0.34), smoothstep(0.0, 1.0, down * 1.15));
+        body += lightHue * (0.34 * shaft + 0.42 * net + 0.30 * glow + dust);
+        float3 skin = mix(lightHue, float3(1.0), 0.55);
+
+        if (u.live > 0.5) {
+            // What lies behind the water is bent by the waves and by the bubbles.
+            float2 bend = float2(vnoise(float2(p.y * 9.0 - t * 1.1, t * 0.6)) - 0.5, vnoise(float2(p.x * 8.0, p.y * 7.0 + t * 0.9)) - 0.5) * 0.020;
+            float3 dry = scr(s, uv);
+            float3 wet = scr(s, uv + (bend - bub.xy * 0.05) * under);
+            float3 c = mix(wet * (hue * 1.3 + 0.25), body, mix(0.94, 0.52, p_water_clear) + 0.20 * down * p_water_clear);
+            c += bub.z * lightHue * 0.42 + bub.w * float3(0.85);
+            float3 above = mix(dry, topHue, top_ * 0.80);
+            above += skin * (far_ * 0.35 + drops * 0.85);
+            c = mix(above, c, under) + skin * front * lit * 0.85;
+            mainImageColor = float4(sat(c), 1.0);
+            return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_water_intensity);
+        }
+        // Over other apps: see-through water, thicker further down.
+        float3 col = body + bub.z * lightHue * 0.42 + bub.w * float3(0.85);
+        float a = under * sat(mix(0.80, 0.50, p_water_clear) + 0.22 * down + 0.25 * (shaft + net) + 0.5 * bub.w);
+        float over = max(top_ * 0.70, max(far_ * 0.35, drops * 0.85));
+        col = mix(mix(topHue, skin, sat(far_ + drops)), col, under);
+        a = max(a, over);
+        float line_ = sat(front * lit);
+        col = mix(col, skin, line_); a = max(a, line_ * 0.9);
+        mainImageColor = float4(sat(col), sat(a));
     return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_water_intensity); }
 
     // ======== Lights out (lightsout) ========
@@ -873,33 +1107,174 @@ enum GeneratedShaders {
     // ======== Glitch (glitch) ========
     constant float p_glitch_speed = 1.0;
     constant float p_glitch_intensity = 1.0;
+    constant float p_glitch_often = 0.5;
+    constant float p_glitch_tear = 1.0;
+    constant float p_glitch_split = 1.0;
+    constant float p_glitch_blocks = 1.0;
+    constant float p_glitch_snow = 1.0;
+
+    // How badly the signal is broken now: calm most of the time, then a fit that builds up, stutters and lets go.
+    float glitch_fit(float t, float often) {
+        float turn = t / 2.6, n = floor(turn), f = turn - n;
+        float bad = step(1.0 - (0.30 + 0.70 * often), hash(float2(n, 3.0)));
+        float from = 0.10 + 0.30 * hash(float2(n, 5.0)), last = 0.22 + 0.36 * hash(float2(n, 7.0));
+        float on = smoothstep(from - 0.03, from + 0.03, f) * smoothstep(from + last, from + last - 0.05, f);
+        float stutter = 0.45 + 0.55 * step(0.30, hash(float2(floor(t * 9.0), 11.0)));
+        return bad * on * stutter * (0.65 + 0.35 * hash(float2(n, 9.0)));
+    }
+
+    // How far the strip of the picture at y is torn sideways. Tall strips move a little, thin ones a lot.
+    float glitch_tear(float y, float tick, float fit) {
+        float move = 0.0;
+        float tall = floor(y * 7.0 + hash(float2(tick, 1.0)) * 7.0);
+        float mid = floor(y * 24.0 + hash(float2(tick, 2.0)) * 5.0);
+        float thin = floor(y * 95.0);
+        move += (hash(float2(tall, tick)) - 0.5) * 0.16 * step(1.0 - 0.45 * fit, hash(float2(tall, tick + 31.0)));
+        move += (hash(float2(mid, tick + 7.0)) - 0.5) * 0.34 * step(1.0 - 0.32 * fit, hash(float2(mid, tick + 47.0)));
+        move += (hash(float2(thin, tick + 13.0)) - 0.5) * 0.22 * step(1.0 - 0.18 * fit, hash(float2(thin, tick + 61.0)));
+        return move;
+    }
+
+    // The pure colours a broken signal falls back to.
+    float3 glitch_hue(float h) {
+        if (h < 0.28) return float3(1.0, 0.05, 0.42);
+        if (h < 0.56) return float3(0.0, 0.95, 0.95);
+        if (h < 0.72) return float3(0.20, 0.25, 1.0);
+        if (h < 0.88) return float3(0.15, 1.0, 0.35);
+        return float3(1.0, 0.92, 0.10);
+    }
+
+    // The picture that breaks: a battery filled to level, and dim rows of machine writing behind it. The alarm screen of a
+    // phone is plain, so without this there would be nothing to tear. p: in units of the short side, size: of the screen.
+    float glitch_sign(float2 p, float2 size, float level, float tick) {
+        // On a phone it stands above the alarm's words, on a wide screen in the middle.
+        float tall = step(1.2, size.y);
+        float2 q = p - float2(0.5, mix(0.52, 0.19, tall)) * size;
+        float2 body = mix(float2(0.150, 0.250), float2(0.108, 0.172), tall);
+        float2 d = abs(q) - body + 0.035;
+        float box = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - 0.035;
+        float light = smoothstep(0.0075, 0.0045, abs(box));
+        float2 k = abs(q - float2(0.0, -body.y - 0.022)) - float2(0.050, 0.012);
+        light = max(light, step(max(k.x, k.y), 0.0));
+        // Ten bars of charge.
+        float up = (body.y - 0.022 - q.y) / (2.0 * body.y - 0.044) * 10.0;
+        float inside = step(abs(q.x), body.x - 0.022) * step(0.0, up) * step(up, 10.0);
+        light = max(light, inside * step(0.14, fract(up)) * (floor(up) < level * 10.0 - 0.01 ? 0.70 : 0.07));
+        // Writing: words of random length on every line.
+        float line_ = floor(p.y * 46.0);
+        float letter = floor(p.x * 58.0);
+        float word = step(0.30, hash(float2(floor(letter / (2.0 + floor(5.0 * hash(float2(line_, 3.0))))), line_)));
+        float ink = word * step(letter, 58.0 * size.x * (0.25 + 0.75 * hash(float2(line_, 5.0)))) * step(0.18, hash(float2(line_, 6.0)));
+        float2 dots = floor(float2(fract(p.x * 58.0) * 4.0, fract(p.y * 46.0) * 8.0));
+        ink *= step(0.42, hash(dots + float2(letter, line_) * 7.0 + tick)) * step(dots.x, 2.5) * step(dots.y, 5.5);
+        return max(light, ink * 0.17 * smoothstep(-0.01, 0.03, box));
+    }
+
     fragment float4 glitch(V in [[stage_in]], constant U& u [[buffer(0)]], texture2d<float> s [[texture(2)]]) {
      float2 mainImageCoord = float2(in.uv.x, 1.0 - in.uv.y) * u.size; float4 mainImageColor = float4(0.0, 0.0, 0.0, 1.0);
-        float2 uv = float2(mainImageCoord.x, float3(u.size, 1.0).y - mainImageCoord.y) / float3(u.size, 1.0).xy, px = uv * float3(u.size, 1.0).xy;
+        float2 uv = float2(mainImageCoord.x, float3(u.size, 1.0).y - mainImageCoord.y) / float3(u.size, 1.0).xy;   // 0,0 is the top left
+        float unit = min(float3(u.size, 1.0).x, float3(u.size, 1.0).y);
+        float2 cell = uv * float3(u.size, 1.0).xy / unit;                                      // the same size on every screen
         float t = (u.time * p_glitch_speed);
-        float tick = floor(t * 14.0);
-        float burst = smoothstep(0.55, 0.75, vnoise(float2(t * 2.2, 3.0)));
-        float bandH = 8.0 + 60.0 * hash(float2(tick, 1.0));
-        float row = floor(px.y / bandH);
-        float tear = step(1.0 - 0.35 * burst, hash(float2(row, tick)));
-        float shift = (hash(float2(row, tick + 5.0)) - 0.5) * 0.15 * tear;
-        float2 blk = floor(px / float2(64, 24));
-        float block = step(1.0 - 0.06 * burst, hash(blk + tick * 1.3));
-        float split = (0.002 + 0.01 * burst) * (1.0 + 3.0 * tear);
-        float scan = 0.04 * sin(px.y * 2.0 + t * 30.0);
+        float fit = sat(glitch_fit(t, p_glitch_often) * (0.75 + 0.35 * u.strength));
+        float tick = floor(t * 13.0);
+        float slow = floor(t * 5.0);
+
+        // A weak shiver is always there, so the calm moments are not quite calm.
+        float shiver = (vnoise(float2(uv.y * 60.0, t * 9.0)) - 0.5) * 0.0035;
+        float ripple = exp(-sq((uv.y - fract(t * 0.23) * 1.3 + 0.15) * 16.0));
+        shiver += ripple * sin(uv.y * 190.0 + t * 30.0) * 0.006;
+        float tear = glitch_tear(uv.y, tick, fit) * p_glitch_tear;
+        float move = tear + shiver;
+
+        // In a bad fit the whole picture slips up or down and hangs there.
+        float slip = step(0.72, fit) * step(0.55, hash(float2(slow, 21.0))) * (hash(float2(slow, 23.0)) - 0.5) * 0.35 * p_glitch_tear;
+        float seam = slip == 0.0 ? 0.0 : exp(-abs(fract(uv.y + slip) - 0.5 + 0.5) * 160.0);
+
+        // Blocks of the picture that arrived wrong, in clusters that spread sideways.
+        float2 b = floor(cell * float2(15.0, 30.0));
+        float patch_ = vnoise(float2(b.x * 0.16 + slow * 7.0, b.y * 0.42 + slow * 3.0));
+        float broken = step(0.70 - 0.20 * fit * p_glitch_blocks, patch_) * step(0.35, hash(b + slow)) * step(0.05, fit * p_glitch_blocks);
+        // Fewer broken pieces where the alarm's words are, so they stay readable.
+        float words = exp(-sq(sq((uv.y - 0.44) * 7.0))) * smoothstep(0.46, 0.34, abs(uv.x - 0.5) * float3(u.size, 1.0).x / unit);
+        broken *= step(words * 0.9, hash(b + slow + 17.0));
+        float2 inner = fract(cell * float2(15.0, 30.0));
+        float kind = hash(b * 1.7 + slow);
+
+        // Static breaks through in bands.
+        float band = step(1.0 - 0.16 * fit * p_glitch_snow, hash(float2(floor(uv.y * 34.0 + hash(float2(tick, 4.0))), tick + 3.0))) * (1.0 - 0.80 * words);
+        float speck = hash(floor(cell * float2(170.0, 420.0)) + fract(t * 7.31) * 90.0);
+        float dash = hash(float2(floor(cell.x * 34.0 + speck * 1.4 + tick * 3.0), floor(cell.y * 420.0)) + tick);
+        float snow = step(0.62, dash) * (0.55 + 0.45 * speck);
+
+        // Loose bars of pure colour, left behind where a strip was torn away.
+        float row = floor(uv.y * 24.0 + hash(float2(tick, 2.0)) * 5.0);
+        float start = hash(float2(row, tick + 71.0)) * 1.2 - 0.2, span = 0.08 + 0.45 * hash(float2(row, tick + 73.0));
+        float bar = step(1.0 - 0.17 * fit * p_glitch_tear, hash(float2(row, tick + 79.0))) * step(start, uv.x) * step(uv.x, start + span) * (1.0 - 0.75 * words);
+        float3 barHue = glitch_hue(hash(float2(row, tick + 83.0)));
+
+        float split = (0.0022 + 0.0055 * ripple + 0.020 * fit * hash(float2(tick, 91.0)) + 0.10 * abs(tear)) * p_glitch_split;
+        float scan = 0.5 + 0.5 * sin(uv.y * float3(u.size, 1.0).y / unit * 1080.0 * 1.05);
+
+        float2 screen_ = float3(u.size, 1.0).xy / unit;
+        float level = u.percent / 100.0;
+        float3 ours = u.kind < 0.5 ? float3(0.55, 1.0, 0.92) : float3(1.0, 0.42, 0.35);        // our own picture, in cold or warning light
+
         if (u.live > 0.5) {
-            float2 g = uv + float2(shift, 0);
-            if (block > 0.5) g += (hash2(blk + tick) - 0.5) * 0.05;
-            float3 base = float3(scr(s, g + float2(split, 0)).r, scr(s, g).g, scr(s, g - float2(split, 0)).b);
-            if (block > 0.5 && hash(blk + 9.0) > 0.6) base = 1.0 - base;
-            base = floor(base * (8.0 - 5.0 * block)) / (8.0 - 5.0 * block) + scan;
-            mainImageColor = float4(base, sat(tear + block + burst * 0.4 + 0.08)); return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_glitch_intensity);
+            float2 at = float2(uv.x + move, fract(uv.y + slip + 1.0));
+            if (broken > 0.5) {
+                // The block shows another part of the picture, or one flat smear of it.
+                float2 from = (b + (hash2(b + slow) - 0.5) * float2(9.0, 14.0)) / float2(15.0, 30.0) * unit / float3(u.size, 1.0).xy;
+                at = kind < 0.5 ? from + inner / float2(15.0, 30.0) * unit / float3(u.size, 1.0).xy : float2(at.x * 0.03 + from.x, at.y);
+            }
+            at.x = abs(fract(at.x * 0.5 + 0.5) * 2.0 - 1.0);                         // mirror past the sides, so no edge shows
+            float3 c = float3(scr(s, float2(sat(at.x + split), at.y)).r, scr(s, at).g, scr(s, float2(sat(at.x - split), at.y)).b);
+            float2 m = at * screen_;
+            float wideOf = split * 1.6;
+            float3 sign_ = float3(glitch_sign(m + float2(wideOf, 0.0), screen_, level, slow), glitch_sign(m, screen_, level, slow), glitch_sign(m - float2(wideOf, 0.0), screen_, level, slow));
+            c = c * 0.75 + sign_ * mix(ours, float3(1.0), 0.35);
+            // Ghost of the picture, a little to the side, in cyan and red.
+            float ghost = dot(scr(s, float2(sat(at.x + 0.035 + split * 2.0), at.y)), float3(0.33));
+            c += (ghost - 0.25) * float3(-0.10, 0.16, 0.18) * (0.25 + fit) * p_glitch_split;
+            if (broken > 0.5) {
+                c = floor(c * 5.0 + 0.5) / 5.0;
+                if (kind > 0.80) c = mix(c.brg, glitch_hue(kind * 7.0 - 5.6), 0.55);
+                else if (kind > 0.68) c = 1.0 - c;
+            }
+            c = mix(c, c * 0.35 + barHue * 0.85, bar * 0.80);
+            c = mix(c, float3(snow) * float3(0.92, 1.0, 1.05), band * 0.80);
+            c = mix(c, float3(1.0), seam * 0.6);
+            c *= 0.90 + 0.10 * scan;
+            c += ripple * 0.05 * float3(0.7, 1.0, 1.0);
+            c *= 1.0 - 0.28 * smoothstep(0.65, 1.2, edge(uv));
+            mainImageColor = float4(sat(c), 1.0);
+            return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_glitch_intensity);
         }
-        float ch = floor(hash(float2(row, tick + 3.0)) * 3.0);
-        float3 col = ch < 1.0 ? float3(1, 0.1, 0.3) : ch < 2.0 ? float3(0.1, 1, 0.8) : float3(0.3, 0.4, 1);
-        float xs = hash(float2(row, tick + 1.0)), xw = 0.1 + 0.5 * hash(float2(row, tick + 2.0));
-        float slice = tear * step(xs, uv.x) * step(uv.x, xs + xw);
-        mainImageColor = float4(mix(col, float3(1), block * 0.5), (slice * 0.5 + block * 0.6 + abs(scan)) * u.strength);
+        // Over other apps the picture cannot be moved, so the pieces of broken signal are laid on top of it.
+        float3 col = float3(0.0);
+        float a = 0.05 + 0.07 * (1.0 - scan);
+        float2 m = float2(uv.x + move, uv.y) * screen_;
+        float left_ = glitch_sign(m + float2(split * 1.6, 0.0), screen_, level, slow), right_ = glitch_sign(m - float2(split * 1.6, 0.0), screen_, level, slow);
+        float most = max(left_, right_);
+        col = mix(col, mix(float3(0.5 * (left_ + right_)), float3(left_, right_, right_), 0.75) / max(most, 0.001) * mix(ours, float3(1.0), 0.35), smoothstep(0.0, 0.10, most));
+        a = max(a, most * 0.75);
+        // Torn strips: a pair of colour fringes with a dim slab between them.
+        float strip = smoothstep(0.004, 0.02, abs(tear));
+        float phase = fract(uv.x * 1.3 + tear * 9.0 + hash(float2(row, tick)) );
+        float3 fringe = tear > 0.0 ? float3(0.0, 0.95, 0.95) : float3(1.0, 0.05, 0.42);
+        float lip = smoothstep(0.10, 0.0, phase) + smoothstep(0.86, 1.0, phase);
+        col = mix(col, mix(float3(0.02, 0.02, 0.05), fringe, sat(lip)), strip);
+        a = mix(a, 0.22 + 0.55 * sat(lip), strip);
+        if (broken > 0.5) {
+            float3 tile = kind > 0.55 ? glitch_hue(fract(kind * 7.0)) : float3(0.05 + 0.75 * step(0.32, kind));
+            tile *= 0.65 + 0.35 * step(0.5, fract(inner.y * 3.0));
+            col = tile; a = 0.62;
+        }
+        col = mix(col, barHue, bar); a = max(a, bar * 0.72);
+        col = mix(col, float3(snow), band); a = max(a, band * 0.70);
+        float lineOf = ripple * 0.16;
+        col = mix(col, float3(0.75, 1.0, 1.0), sat(lineOf / max(a, 0.05)) * (1.0 - band)); a = max(a, lineOf);
+        mainImageColor = float4(sat(col), sat(a) * u.strength);
     return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_glitch_intensity); }
 
     // ======== Dark magic (darkmagic) ========

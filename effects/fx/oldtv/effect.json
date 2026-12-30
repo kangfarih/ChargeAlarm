@@ -2,6 +2,7 @@
   "id": "oldtv",
   "title": "Old machine",
   "category": "Retro",
+  "version": 2,
   "androidName": "OLD_TV",
   "swiftCase": "oldTV",
   "textures": [],

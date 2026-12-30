@@ -3,7 +3,7 @@ package com.farih.chargealarm
 
 /** The effects built into the app. Their code is in assets/effects.glsl. */
 val builtInEffects: List<ScreenEffect> = listOf(
-    ScreenEffect(key = "DANGER", shader = "danger", title = "Danger siren", category = "Alert", version = 1),
+    ScreenEffect(key = "DANGER", shader = "danger", title = "Danger siren", category = "Alert", version = 2, controls = listOf(EffectControl("tint", "Colour", "color", 0.0f, 1.0f, 0.01f, listOf(1.0f, 0.07f, 0.04f)), EffectControl("beams", "Beams", "float", 0.0f, 1.5f, 0.01f, listOf(1.0f)), EffectControl("pulse", "Red pulse", "float", 0.0f, 1.5f, 0.01f, listOf(1.0f)), EffectControl("haze", "Smoke in the light", "float", 0.0f, 1.0f, 0.01f, listOf(0.6f)), EffectControl("stripes", "Warning stripes", "bool", 0.0f, 1.0f, 0.01f, listOf(1.0f)))),
     ScreenEffect(key = "RADIATION", shader = "radiation", title = "Radiation", category = "Alert", version = 1),
     ScreenEffect(key = "DAMAGED", shader = "damaged", title = "Damaged", category = "Alert", version = 2, textures = listOf("cracks.png"), controls = listOf(EffectControl("ending", "Ending", "choice", 0.0f, 1.0f, 0.01f, listOf(1.0f), listOf("Shatter", "Heal")), EffectControl("cracks", "Cracks", "float", 0.4f, 1.6f, 0.01f, listOf(1.0f)), EffectControl("red", "Red glow", "float", 0.0f, 1.5f, 0.01f, listOf(1.0f)), EffectControl("hits", "Hits", "float", 0.0f, 1.5f, 0.01f, listOf(1.0f)), EffectControl("chips", "Flying glass", "float", 0.0f, 1.0f, 0.01f, listOf(0.7f)))),
     ScreenEffect(key = "OLD_TV", shader = "oldtv", title = "Old machine", category = "Retro", version = 1),

@@ -2,6 +2,7 @@
   "id": "danger",
   "title": "Danger siren",
   "category": "Alert",
+  "version": 2,
   "androidName": "DANGER",
   "swiftCase": "danger",
   "textures": [],

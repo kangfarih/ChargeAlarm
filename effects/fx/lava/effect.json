@@ -1,9 +1,10 @@
 {
   "id": "lava",
   "title": "Lava",
-  "textures": [],
   "category": "Alert",
+  "version": 2,
   "bundled": false,
+  "textures": [],
   "dimCenter": true,
   "glow": [
     1,

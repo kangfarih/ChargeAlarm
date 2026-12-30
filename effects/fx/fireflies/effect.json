@@ -1,9 +1,10 @@
 {
   "id": "fireflies",
   "title": "Fireflies",
-  "textures": [],
-  "category": "Weather",
+  "category": "Nature",
+  "version": 2,
   "bundled": false,
+  "textures": [],
   "dimCenter": false,
   "glow": [
     0.8,

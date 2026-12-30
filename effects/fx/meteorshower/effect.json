@@ -2,7 +2,7 @@
   "id": "meteorshower",
   "title": "Meteor shower",
   "category": "Alert",
-  "version": 2,
+  "version": 3,
   "bundled": false,
   "textures": [],
   "dimCenter": false,

@@ -12,17 +12,17 @@ import { useWide } from '../lib/useWide';
 
 /** The one main thing to do with an effect now. */
 export interface Main { label: string; run: () => void; off?: boolean; busy?: boolean; quiet?: boolean }
-export interface MoreActions { category?: (c: string) => void; keep?: () => void; history?: () => void; unpublish?: () => void; remove?: () => void }
+export interface MoreActions { category?: (c: string) => void; keep?: () => void; unpublish?: () => void; remove?: () => void }
 
 /** The editor's own top bar: the way back, the name, how the saving goes, and what can be done. */
-export function EditorHead({ draft, state, locked, main, more, onBack, onName }: {
-  draft: Draft; state: SaveState; locked: boolean; main: Main; more: MoreActions; onBack: () => void; onName: () => void;
+export function EditorHead({ draft, state, locked, opened, main, more, onBack, onName }: {
+  draft: Draft; state: SaveState; locked: boolean; opened: number; main: Main; more: MoreActions; onBack: () => void; onName: () => void;
 }) {
   return (
     <>
       <h1 className="hidden">{draft.manifest.title || draft.id}</h1>
       <IconButton icon="back" label="Your effects" className="quiet" onClick={onBack} />
-      <NameField key={draft.id + locked} draft={draft} lockName={locked} onChange={onName} />
+      <NameField key={draft.id + locked + opened} draft={draft} lockName={locked} onChange={onName} />
       <SaveLine draft={draft} state={state} />
       <div className="row actions">
         <More draft={draft} actions={more} />
@@ -53,9 +53,9 @@ function SaveLine({ draft, state }: { draft: Draft; state: SaveState }) {
 /** The rare things, behind three dots. */
 export function More({ draft, actions }: { draft: Draft; actions: MoreActions }) {
   const [open, setOpen] = useState(false), categories = useCategories(), wide = useWide();
-  const { category, keep, history, unpublish, remove } = actions, now = draft.manifest.category;
-  if (!category && !keep && !history && !unpublish && !remove) return null;
-  const run: Record<string, (() => void) | undefined> = { keep, history, unpublish, remove };
+  const { category, keep, unpublish, remove } = actions, now = draft.manifest.category;
+  if (!category && !keep && !unpublish && !remove) return null;
+  const run: Record<string, (() => void) | undefined> = { keep, unpublish, remove };
   return (
     <>
       <IconButton icon="more" label="More" className="quiet" onClick={() => setOpen(true)} />
@@ -63,7 +63,6 @@ export function More({ draft, actions }: { draft: Draft; actions: MoreActions })
         {category && <label className="item between">Category<select className="plain-select" value={now} onChange={e => category(e.target.value)}>
           {(categories.includes(now) ? categories : [...categories, now]).map(c => <option key={c}>{c}</option>)}</select></label>}
         {keep && <button type="button" className="item" onClick={() => done('keep')}>Save version</button>}
-        {history && <button type="button" className="item" onClick={() => done('history')}>History</button>}
         {(unpublish || remove) && (category || keep) && <hr />}
         {unpublish && <button type="button" className="item" onClick={() => done('unpublish')}>Unpublish</button>}
         {remove && <button type="button" className="item bad" onClick={() => done('remove')}>Delete</button>}

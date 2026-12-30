@@ -235,7 +235,7 @@ dialog h2 { font-size: 1.3rem; }
 .editor:focus-within { border-color: var(--edge); }
 .speed { margin: 4px 0 0; flex-basis: 100%; }
 label.button:focus-within { box-shadow: 0 0 0 2px var(--ink); }
-.history { list-style: none; padding: 0; margin: 0; }
+ul.history, .history ul { list-style: none; padding: 0; margin: 0; } .history ul { margin-bottom: 24px; } .history h2 { margin: 0 0 4px; } .history > :last-child { margin-bottom: 0; }
 .history li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .out { white-space: pre-wrap; overflow-wrap: anywhere; margin: 12px 0 0; max-height: 160px; overflow: auto; }
 
@@ -354,7 +354,8 @@ main.building { padding-top: 0; }
 .runs::before { content: ""; width: 9px; height: 5px; margin: -3px 7px 0 0; border: solid var(--mint); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
 .studio.building .editor { height: calc(100dvh - 140px); min-height: 320px; }
 fieldset.panel { margin: 12px 0 0; border: 0; } fieldset:disabled { opacity: .7; }
-.history .when { display: grid; } .history .when::first-letter { text-transform: uppercase; }
+.history li > img, .history .no-picture { width: 44px; height: 64px; flex: none; object-fit: cover; border-radius: 8px; background: var(--room); }
+.history .when { display: grid; flex: 1; min-width: 0; } .history .when > span::first-letter { text-transform: uppercase; }
 .menu-panel label.item { display: flex; justify-content: space-between; cursor: default; font-weight: 400; } .menu-panel .item.bad { color: var(--bad); } .menu-panel .wide { width: 100%; margin-top: 8px; }
 .plain-select { width: auto; field-sizing: content; padding-left: 0; padding-right: 26px; border: 0; background-color: transparent; background-position: right 4px center; text-align: right; color: var(--soft); }
 /* The preview's settings, beside the phone they change, with nothing dimmed. */
@@ -408,7 +409,6 @@ main.start h2 { font-size: 22px; text-align: center; }
   .building .screen-controls { inset: auto 12px 12px auto; }
   main.building:has(.editor:focus-within) > .stage > .screen:not(.big) { height: 96px; }
   main.building:has(.editor:focus-within) .screen:not(.big) .screen-controls { display: none; }
-  main.building.looking-back > .stage { display: none; }
   .studio.building .editor { height: max(320px, calc(100dvh - 34dvh - 140px)); }
   dialog.preview-settings { width: 100%; max-width: 560px; margin: auto auto 0; border-radius: 28px 28px 0 0; padding: 24px; inset: auto 0 0; }
 }

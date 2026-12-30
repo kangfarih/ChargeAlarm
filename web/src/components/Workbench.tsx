@@ -1,11 +1,11 @@
 // The effect editor that the Build page and the Review page share: the phone preview with its settings, and the
 // name, category, and the Code, Controls and History tabs. A page keeps the draft and decides what Save does; this does the rest.
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { BUILTIN_PARAMS } from '../../shared/assemble.mjs';
-import { addControl, readControls, removeControl, setDefault, TYPES } from '../../shared/params.mjs';
+import { addControl, migrateEffect, readControls, removeControl, setDefault, TYPES } from '../../shared/params.mjs';
 import { useLocation, useNavigate } from 'react-router';
-import { when } from '../lib/drafts';
+import { standard, when } from '../lib/drafts';
 import { useCategories } from '../lib/queries';
 import { FINE_AFTER, hasPlayed, markFine, markPlayed, markStopped, markTrying, stoppedLastTime } from '../lib/stopped';
 import { Chips } from './Browse';
@@ -19,7 +19,7 @@ import { animate, type Loop } from '../lib/animate';
 import { createPlayer, type Control, type ControlValue, type Player } from '../lib/player.js';
 
 /** What the editor works on. Pages change it in place, and redraw. */
-export interface WorkDraft { id: string; manifest: Manifest; glsl: string; revision: number | null; by_admin?: boolean }
+export interface WorkDraft { id: string; manifest: Manifest; glsl: string; revision: number | null; published?: number | null; by_admin?: boolean }
 
 /** Why the preview does not play: it was too heavy just now, or the last time, or nobody pressed Play yet. */
 type Held = 'now' | 'before' | 'wait' | null;
@@ -30,11 +30,11 @@ const CODE = 0, PARAMS = 1, HISTORY = 3;
 /**
  * The preview and the tabs, for one draft at a time. [cur] is the draft on the phone, or null. Returns the pieces for
  * the page to place: the phone (stage), the tabs (panel), and build() to compile the draft after a change.
- * [historyTab] is the admin's editor: History is a tab, and the category a field above the tabs.
+ * [sorting] is the admin's editor: the category is a field above the tabs.
  * [wait] is for other people's effects: nothing runs before Play is pressed, unless this code already played well.
  * [bare] leaves the alert's words out, so only the effect shows.
  */
-export function useWorkbench(library: Library, cur: WorkDraft | null, { historyTab = false, wait = false, bare = false }: { historyTab?: boolean; wait?: boolean; bare?: boolean } = {}) {
+export function useWorkbench(library: Library, cur: WorkDraft | null, { sorting = false, wait = false, bare = false }: { sorting?: boolean; wait?: boolean; bare?: boolean } = {}) {
   const [part, setPart] = useState(CODE);
   const [low, setLow] = useState(0);
   const [live, setLive] = useState(1);
@@ -186,22 +186,25 @@ export function useWorkbench(library: Library, cur: WorkDraft | null, { historyT
   </>;
 
   /**
-   * The tabs for [d]. [history] is the address of its earlier saves, [changed] redraws the page after an edit, and
-   * [said] tells the page what happened when an earlier save was opened. [saved] is the code to compare the controls
+   * The tabs for [d]. [history] is the address its published versions and saves are under, or empty for no History tab.
+   * [changed] redraws the page after an edit, [keep] runs before an earlier version replaces the text (false: leave it),
+   * and [said] tells the page which one was opened. [saved] is the code to compare the controls
    * with, to mark new defaults: as last saved, or, when [autosaves], as it was when the editor opened.
    */
-  const panel = (d: WorkDraft, { history, changed, said, saved, note, readOnly = false, autosaves = false }: { history: string; changed: () => void; said: (text: string) => void; saved?: string | null; note?: ReactNode; readOnly?: boolean; autosaves?: boolean }) => <>
-    {historyTab && <CategoryField key={'cat:' + d.id + ':' + opened} draft={d} onChange={changed} />}
+  const panel = (d: WorkDraft, { history, changed, keep, said, saved, note, readOnly = false, autosaves = false }: { history: string; changed: () => void; keep?: (old: Earlier) => Promise<boolean>; said: (opened: string) => void; saved?: string | null; note?: ReactNode; readOnly?: boolean; autosaves?: boolean }) => {
+    const tab = part === HISTORY && !history ? CODE : part;
+    return <>
+    {sorting && <CategoryField key={'cat:' + d.id + ':' + opened} draft={d} onChange={changed} />}
     {note}
     <div className="parts">
-      <Chips label="What to edit" value={String(part)} onPick={v => setPart(Number(v))} options={[{ value: String(CODE), text: 'Code' }, { value: String(PARAMS), text: 'Controls' }, ...(historyTab ? [{ value: String(HISTORY), text: 'History' }] : [])]} />
+      <Chips label="What to edit" value={String(tab)} onPick={v => setPart(Number(v))} options={[{ value: String(CODE), text: 'Code' }, { value: String(PARAMS), text: 'Controls' }, ...(history ? [{ value: String(HISTORY), text: 'History' }] : [])]} />
       {result.ok && <span className="small soft runs" role="status">It runs</span>}
     </div>
     {!result.ok && result.text && <pre className="code out bad" aria-live="polite">{result.text}</pre>}
     {slow && <p className="small bad">{fps} frames a second here. {wide ? 'Phones are slower, so try' : 'Try'} a lower detail or fewer loops.</p>}
-    {part === CODE && <CodeEditor key={d.id + ':' + opened + readOnly} readOnly={readOnly} value={d.glsl} errors={result.errors} helpers={helpers} words={readControls(d.glsl).params.map(p => 'p_' + p.name)}
+    {tab === CODE && <CodeEditor key={d.id + ':' + opened + readOnly} readOnly={readOnly} value={d.glsl} errors={result.errors} helpers={helpers} words={readControls(d.glsl).params.map(p => 'p_' + p.name)}
       onChange={text => { d.glsl = text; clearTimeout(timer.current); timer.current = setTimeout(() => build(), 350); changed(); }} />}
-    {part === PARAMS && <fieldset disabled={readOnly} className="panel controls-panel"><Params key={d.id + ':' + opened} draft={d} player={player.current} saved={saved ?? null} autosaves={autosaves}
+    {tab === PARAMS && <fieldset disabled={readOnly} className="panel controls-panel"><Params key={d.id + ':' + opened} draft={d} player={player.current} saved={saved ?? null} autosaves={autosaves}
       onChange={() => { build(); changed(); }}
       onEdit={() => {
         // The value shows at once; the shader takes the new default a moment later, then the tried value can go.
@@ -209,18 +212,17 @@ export function useWorkbench(library: Library, cur: WorkDraft | null, { historyT
         timer.current = setTimeout(() => { if (player.current) for (const p of readControls(d.glsl).params) delete player.current.values[p.name]; build(d); }, 350);
       }} />
       <Look key={'look:' + d.id + ':' + opened} draft={d} library={library} onChange={rebuild => { if (rebuild) build(); changed(); }} /></fieldset>}
-    {historyTab && part === HISTORY && <div className="panel"><History key={d.id + ':' + d.revision} draft={d} base={history} onOpen={old => {
-      replace(d, old); changed();
-      said(`Opened the version from ${when(old.saved_at)}. Save to keep it, or leave without saving to go back.`);
-    }} /></div>}
-  </>;
-  /** Puts an earlier save in the editor. */
-  const replace = (d: WorkDraft, old: Saved) => {
-    d.manifest = { ...old.manifest, id: d.id, params: [] }; d.glsl = old.glsl;
-    open(d); setPart(CODE);
+    {tab === HISTORY && <History key={d.id} draft={d} base={history} onOpen={async (old, name) => {
+      if (keep && !(await keep(old))) return;
+      // An old version can have its sliders in the manifest, or code from before mainImage.
+      const moved = migrateEffect(old.manifest, old.glsl);
+      d.manifest = { ...moved.manifest, id: d.id }; d.glsl = standard(d.id, moved.glsl);
+      open(d); changed(); said(name);
+    }} />}
+    </>;
   };
 
-  return { player, build, open, replace, mustRun, tryDetail, result, held, slow, fps, stage, panel };
+  return { player, build, open, opened, mustRun, tryDetail, result, held, slow, fps, stage, panel };
 }
 
 /** Full screen is a step in the browser's history, so Back closes it. Escape does too. */
@@ -384,30 +386,48 @@ function Params({ draft, player, saved, autosaves, onChange, onEdit }: { draft: 
   );
 }
 
-export interface Saved { revision: number; saved_at: string; manifest: Manifest; glsl: string }
+/** An earlier version of an effect, published or only saved. */
+export interface Earlier { manifest: Manifest; glsl: string }
+interface Published { version: number; listed: boolean; published_at: string | null; in_app: boolean; pictured: boolean }
 
-/** Earlier versions of the draft, newest first. Opening one puts it in the editor. */
-export function History({ draft, base, onOpen }: { draft: WorkDraft; base: string; onOpen: (old: Saved) => void | Promise<void> }) {
-  const ask = useAsk();
-  const list = useQuery({
-    queryKey: ['history', base, draft.revision], enabled: !!draft.revision, gcTime: 0, staleTime: 0,
+/** The published versions and the earlier saves of the draft, newest first. Opening one puts it in the editor. */
+function History({ draft, base, onOpen }: { draft: WorkDraft; base: string; onOpen: (old: Earlier, name: string) => Promise<void> }) {
+  const ask = useAsk(), [busy, setBusy] = useState(false);
+  // Asked again after each save, with the last answer in view meanwhile.
+  const often = { gcTime: 0, staleTime: 0, placeholderData: keepPreviousData };
+  const versions = useQuery({ queryKey: ['versions', base, draft.published], ...often, queryFn: () => api<Published[]>('GET', `${base}/versions`) });
+  const saves = useQuery({
+    queryKey: ['history', base, draft.revision], enabled: !!draft.revision, ...often,
     queryFn: () => api<{ revision: number; saved_at: string; by_admin?: boolean }[]>('GET', `${base}/history`),
   });
-  const none = <p className="soft small">No earlier versions yet.</p>;
-  if (!draft.revision) return none;
-  if (list.isPending) return <Loading>Looking for earlier versions…</Loading>;
-  if (list.isError) return <Failed error={list.error} retry={() => list.refetch()}>The earlier versions could not be loaded.</Failed>;
+  const get = async (at: string, name: string) => {
+    if (busy) return;
+    setBusy(true);
+    try { await onOpen(await api<Earlier>('GET', base + at), name); } catch (e) { ask((e as Error).message); }
+    setBusy(false);
+  };
   return (
-    <>
-      <p className="soft small">Opening one puts it in the editor. The newest 30 are kept.{draft.by_admin ? ' The version you have now was changed by the admin.' : ''}</p>
-      {!list.data.length && none}
-      <ul className="history">{list.data.map(h => (
-        <li key={h.revision}><span className="when">{when(h.saved_at)}{h.by_admin && <span className="soft small">Changed by the admin</span>}</span>
-          <button type="button" aria-label={`Open the version from ${when(h.saved_at)}`} onClick={async () => {
-            try { await onOpen(await api<Saved>('GET', `${base}/history/${h.revision}`)); } catch (e) { ask((e as Error).message); }
-          }}>Open</button></li>
-      ))}</ul>
-    </>
+    <div className="panel history">
+      <h2>Published</h2>
+      {versions.isPending ? <Loading>Looking for published versions…</Loading>
+        : versions.isError ? <Failed error={versions.error} retry={() => versions.refetch()}>The published versions could not be loaded.</Failed>
+        : !versions.data.length ? <p className="soft small">Not published yet.</p>
+        : <ul>{versions.data.map(v => (
+          <li key={v.version}>
+            {v.pictured ? <img src={`${base}/versions/${v.version}.jpg`} alt="" loading="lazy" /> : <span className="no-picture" />}
+            <span className="when"><strong>Version {v.version}</strong><span className="soft small">{[v.listed && 'Live now', v.in_app ? 'came with the app' : v.published_at && when(v.published_at)].filter(Boolean).join(', ')}</span></span>
+            <button type="button" disabled={busy} aria-label={`Open version ${v.version}`} onClick={() => get(`/versions/${v.version}`, `version ${v.version}`)}>Open</button>
+          </li>))}</ul>}
+      <h2>Saves</h2>
+      {!draft.revision ? <p className="soft small">No earlier saves yet.</p>
+        : saves.isPending ? <Loading>Looking for earlier saves…</Loading>
+        : saves.isError ? <Failed error={saves.error} retry={() => saves.refetch()}>The earlier saves could not be loaded.</Failed>
+        : <>
+          <p className="soft small">{saves.data.length ? 'The newest 30 are kept.' : 'No earlier saves yet.'}{draft.by_admin ? ' The text you have now was changed by the admin.' : ''}</p>
+          <ul>{saves.data.map(h => (
+            <li key={h.revision}><span className="when"><span>{when(h.saved_at)}</span>{h.by_admin && <span className="soft small">Changed by the admin</span>}</span>
+              <button type="button" disabled={busy} aria-label={`Open the save from ${when(h.saved_at)}`} onClick={() => get(`/history/${h.revision}`, `the save from ${when(h.saved_at)}`)}>Open</button></li>))}</ul></>}
+    </div>
   );
 }
 

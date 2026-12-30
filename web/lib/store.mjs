@@ -184,6 +184,29 @@ export const savedVersion = (person, id, revision) => tx(async client => {
   return rows[0];
 });
 
+// ---------------------------------------------------------------- published versions
+
+/**
+ * Every version of effect [id] that [person] may open again: their own, and for the admin everyone's, with the one
+ * the apps ship when it was never published here. $1 is the effect, $2 the person, $3 whether that is the admin.
+ */
+const VERSIONS = `(
+  select version, manifest, source as glsl, picture, listed, published_at, false as in_app from versions where id = $1 and (owner = $2 or $3)
+  union all
+  select coalesce((manifest->>'version')::int, 1), manifest, glsl, picture, false, null, true from builtins b where id = $1 and $3
+    and not exists (select 1 from versions v where v.id = b.id and v.version = coalesce((b.manifest->>'version')::int, 1))
+) as v`;
+const seen = (person, id) => [id, person.githubId, !!person.admin];
+export const versions = (person, id) => query(`select version, listed, published_at, in_app, picture is not null as pictured from ${VERSIONS} order by version desc`, seen(person, id));
+export async function version(person, id, number) {
+  const [found] = await query(`select version, manifest, glsl from ${VERSIONS} where version = $4`, [...seen(person, id), number]);
+  if (!found) throw new Refused(404, 'That version is not there any more.');
+  // The apps' names and numbers for it are not part of a draft.
+  const { androidName: _a, swiftCase: _s, version: _v, bundled: _b, native: _n, ...manifest } = found.manifest;
+  return { ...found, manifest };
+}
+export const versionPicture = async (person, id, number) => (await query(`select picture from ${VERSIONS} where version = $4`, [...seen(person, id), number]))[0]?.picture ?? undefined;
+
 /** The admin revises someone's draft. It stays theirs; the save is marked as the admin's, and theirs is kept in history. */
 export const saveAdminDraft = (admin, githubId, id, { manifest, glsl, revision }) => tx(async client => {
   const m = clean(id, manifest, glsl);

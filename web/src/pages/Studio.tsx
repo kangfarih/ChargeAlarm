@@ -7,8 +7,8 @@ import { Blocked } from '../components/Account';
 import { Card, Chips, counted, Frame, matches, Menu, Tools, useFilters, useTyped } from '../components/Browse';
 import { Failed, Loading } from '../components/bits';
 import { useAsk } from '../components/Dialog';
-import { Icon, IconButton } from '../components/Icon';
-import { History, useWorkbench } from '../components/Workbench';
+import { Icon } from '../components/Icon';
+import { useWorkbench, type Earlier } from '../components/Workbench';
 import { api, type BuiltIn, type Library, type Me } from '../lib/api';
 import { textOf, useAutosave } from '../lib/autosave';
 import { draftFrom, standard, STATUSES, statusOf, usePictures, when, type Draft, type Status } from '../lib/drafts';
@@ -113,8 +113,9 @@ function Workspace({ me, library, first }: { me: Me; library: Library; first: Dr
 
   const [doing, setDoing] = useState('');
   const [message, setMessage] = useState<[string, boolean]>(['', false]);
-  const [showHistory, setShowHistory] = useState(false);
-  useEffect(() => { setMessage(['', false]); setShowHistory(false); }, [cur]);
+  useEffect(() => { setMessage(['', false]); placed.current = ''; }, [cur]);
+  /** The text as History put it there: until it is edited there is nothing new in it to keep. */
+  const placed = useRef('');
   async function act(label: string, job: () => Promise<string | void>) {
     if (doing) return;
     setDoing(label); setMessage(['', false]);
@@ -186,6 +187,13 @@ function Workspace({ me, library, first }: { me: Me; library: Library; first: Dr
       act('Unpublish', async () => { await api('POST', '/api/admin/unpublish', { id: cur!.id }); await refresh(); return 'Unpublished.'; });
   };
   const keep = () => act('Keep', async () => { await saveNow(); await api('POST', `/api/drafts/${cur!.id}/keep`); return 'Version saved. You find it in History.'; });
+  /** The text that an earlier version replaces goes into History first, so opening one never loses anything. */
+  const keepFirst = async (old: Earlier) => {
+    const d = cur!, now = textOf(d);
+    if (now === placed.current || (d.untouched && !d.revision && !saver!.dirty()) || now === JSON.stringify([old.manifest, old.glsl])) return true;
+    try { if (await saver!.flush()) { await api('POST', `/api/drafts/${d.id}/keep`); return true; } } catch { /* asked below */ }
+    return !!(await ask('Open it anyway?', <p>Your latest text could not be put in the history, so it would be lost.</p>, ['yes', 'Open', true]));
+  };
   const remove = async () => {
     const d = cur!, base = me.admin && library.builtIn.find(e => e.manifest.id === d.id);
     if (!(await ask(`Delete ${d.manifest.title || d.id}?`, <p>{base ? 'Your changes are removed. The one that comes with the app stays.' : d.published ? 'The published version stays published.' : 'This cannot be undone.'}</p>, ['yes', 'Delete', true]))) return;
@@ -216,7 +224,7 @@ function Workspace({ me, library, first }: { me: Me; library: Library; first: Dr
   main.busy = doing === main.label; main.off ||= !!doing;
   const more: MoreActions = {
     ...(id && !waits && { category: (c: string) => { cur!.manifest.category = c; changed(); } }),
-    ...(id && saved && !waits && { keep, history: () => setShowHistory(true) }),
+    ...(id && saved && !waits && { keep }),
     ...(me.admin && cur?.published && { unpublish }), ...(saved && { remove }),
   };
   const note = <p className={'small message' + (message[1] ? ' bad' : '')} aria-live="polite">{message[0]}</p>;
@@ -245,21 +253,12 @@ function Workspace({ me, library, first }: { me: Me; library: Library; first: Dr
     </Frame>
   );
   if (id && cur) return (
-    <Frame key="studio" busy={!!doing} stage={stage} stageLabel="Preview" keepStage className={'studio editing building' + (showHistory ? ' looking-back' : '')}
-      head={<EditorHead draft={cur} state={state} locked={waits} main={main} more={more} onBack={back} onName={changed} />}>
+    <Frame key="studio" busy={!!doing} stage={stage} stageLabel="Preview" keepStage className="studio editing building"
+      head={<EditorHead draft={cur} state={state} locked={waits} opened={bench.opened} main={main} more={more} onBack={back} onName={changed} />}>
       {waits && <p className="note small">Waiting for review. Withdraw it to change it.{cur.published ? ` Version ${cur.published} stays published meanwhile.` : ''}</p>}
       {cur.submission?.status === 'rejected' && <p className="note small"><strong>Changes asked:</strong> {cur.submission.note}</p>}
-      {showHistory ? <>
-        <div className="between"><h2>History</h2><IconButton icon="close" label="Close history" className="quiet" onClick={() => setShowHistory(false)} /></div>
-        <History draft={cur} base={`/api/drafts/${cur.id}`} onOpen={async old => {
-          // The text it replaces goes into History first, so opening one never loses anything.
-          const kept = async () => { try { return (await saver!.flush()) && !!(await api('POST', `/api/drafts/${cur.id}/keep`)); } catch { return false; } };
-          if (textOf(cur) !== JSON.stringify([old.manifest, old.glsl]) && !(await kept())
-            && !(await ask('Open it anyway?', <p>Your latest text could not be put in the history, so it would be lost.</p>, ['yes', 'Open', true]))) return;
-          bench.replace(cur, old); changed(); setShowHistory(false);
-          setMessage([`Opened the version from ${when(old.saved_at)}.`, false]);
-        }} />
-      </> : bench.panel(cur, { history: '', changed, said: () => {}, saved: before, readOnly: waits, autosaves: true, note })}
+      {bench.panel(cur, { history: waits ? '' : `/api/drafts/${cur.id}`, changed, keep: keepFirst, said: name => { placed.current = textOf(cur); setMessage([`Opened ${name}. Press ${main.label} to ${me.admin ? 'put it live' : 'send it to review'}.`, false]); },
+        saved: before, readOnly: waits, autosaves: true, note })}
     </Frame>
   );
 

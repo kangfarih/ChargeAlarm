@@ -1,6 +1,6 @@
-uniform float p_size;   // @label("Size") @range(0.5, 1.8) @default(1.0)
+uniform float p_size;   // @label("Size") @range(0.5, 1.8) @default(1.45)
 uniform float p_tilt;   // @label("Tilt") @range(-1.5, 1.5) @default(-0.8)
-uniform vec2  p_offset; // @label("Position") @range(-1.0, 1.0) @default(0.0, 0.95)
+uniform vec2  p_offset; // @label("Position") @range(-1.0, 1.0) @default(0.0, 0.04)
 uniform float p_glow;   // @label("Glow") @range(0.0, 2.0) @default(1.0)
 uniform float p_dust;   // @label("Dust") @range(0.3, 1.6) @default(1.0)
 // @detail("Low", "Medium", "High") @default(2)
@@ -50,6 +50,16 @@ vec4 blackhole_gas(vec3 at, float t, float seed, float dust) {
     return vec4(light, sat(cover));
 }
 
+// The gas has some depth: look at it above and below the middle too, in the order the ray meets them.
+// deep is the way from one look to the next. Gives the light already weighed by the cover.
+vec4 blackhole_layers(vec3 hit, vec3 deep, float t, float dust, int looks) {
+    vec4 g = blackhole_gas(hit - deep, t, 0.0, dust);
+    vec4 sum = vec4(g.rgb * g.a, g.a);
+    if (looks > 0) { g = blackhole_gas(hit, t, 5.3, dust); sum += (1.0 - sum.a) * vec4(g.rgb * g.a, g.a); }
+    if (looks > 1) { g = blackhole_gas(hit + deep, t, 11.9, dust); sum += (1.0 - sum.a) * vec4(g.rgb * g.a, g.a); }
+    return sum;
+}
+
 // Small stars, one to a cell. d is where the ray ends up looking.
 float blackhole_stars(vec2 d, float cells, float seed) {
     vec2 g = d * cells, c = floor(g), h = hash2(c + seed);
@@ -78,6 +88,11 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 
     vec3 col = vec3(0.0);
     float cover = 0.0, clean = 1.0;
+    // Seen from above the disc, the arc below the hole would be much thinner than the one above it. even is how much
+    // nearer (in 1 / distance) the light below has to land on the disc to be as thick as the top, and round.
+    float steep = abs(p.y) / max(length(p), 0.001), even = inc / b * (1.0 + 1.0 / max(steep, 0.1));
+    float tuck = smoothstep(0.12, 0.34, steep);              // the arc below goes in under the disc at both ends
+    bool below = p.y < 0.0, seen = false;
     for (int i = 0; i < 60; i++) {
         float r2 = dot(x, x), r = sqrt(r2);
         if (r < 1.1 || cover > 0.985 || (r > 24.5 && dot(x, v) > 0.0)) break;
@@ -89,29 +104,39 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         v += next * (-0.75 * h2 * dt / (n2 * n2 * sqrt(n2)));
         if (x.y * next.y < 0.0) {
             vec3 hit = mix(x, next, x.y / (x.y - next.y));
-            // The gas has some depth: look at it above and below the middle too, in the order the ray meets them.
             vec3 deep = v * min(0.16 / max(abs(v.y), 0.02), 1.5);
-            float under = v.y > 0.0 ? 0.30 : 1.0, gas = p_dust * 0.62 * clean;
-            vec4 g = blackhole_gas(hit - deep, iTime, 0.0, gas);
-            col += (1.0 - cover) * g.a * g.rgb * under; cover += (1.0 - cover) * g.a;
-            if (DETAIL > 0) {
-                g = blackhole_gas(hit, iTime, 5.3, gas);
-                col += (1.0 - cover) * g.a * g.rgb * under; cover += (1.0 - cover) * g.a;
+            bool under = v.y > 0.0;
+            if (under && below) {
+                float reach = length(hit.xz);
+                hit *= 1.0 / (1.0 + reach * even);
+                clean *= tuck;
+                seen = true;
             }
-            if (DETAIL > 1) {
-                g = blackhole_gas(hit + deep, iTime, 11.9, gas);
-                col += (1.0 - cover) * g.a * g.rgb * under; cover += (1.0 - cover) * g.a;
-            }
-            // Closest to the hole the second and later sights of the disc are finer than a pixel: the ring below stands for them.
-            clean = smoothstep(0.03, 0.17, b - 2.598);
+            vec4 g = blackhole_layers(hit, deep, iTime, p_dust * 0.62 * clean, DETAIL);
+            col += (1.0 - cover) * g.rgb * (under ? 0.85 : 1.0);
+            cover += (1.0 - cover) * g.a;
+            // Closest to the hole the second and later sights of the disc are finer than a pixel: the skimming light below stands for them.
+            clean = smoothstep(0.2, 0.5, b - 2.598);
         }
         x = next;
     }
 
-    // Light that has circled the hole: one hair-thin ring at the edge of the shadow.
-    float off = b - 2.598, thin = max(0.016, px * 2.6);
-    float ring = exp(-sq((off - thin) / thin)) * 1.5 + 0.16 * exp(-max(off, 0.0) * 9.0) * (1.0 - inside);
-    col += (1.0 - cover) * vec3(1.0, 0.86, 0.70) * ring * (0.7 + 0.3 * sin(atan(p.x, p.y) + 0.6));
+    // The outer part of the arc below: rays that would meet the disc too far out, or never.
+    if (below && !seen && b > 2.6 && x.y < 0.0 && dot(x, x) > 400.0) {
+        float rise = v.y / -x.y, nearer = rise / (1.0 + length(x.xz) * max(rise, 0.0)) + even;
+        if (nearer > 0.045) {
+            vec4 g = blackhole_layers(vec3(normalize(x.xz * rise + v.xz) / nearer, 0.0).xzy, v * min(0.16 / max(abs(v.y), 0.02), 1.5), iTime, p_dust * 0.62 * tuck, DETAIL);
+            col += (1.0 - cover) * g.rgb * 0.85;
+            cover += (1.0 - cover) * g.a;
+        }
+    }
+
+    // Light that skims the hole: it fills the space in to the edge of the shadow and melts into the dark there.
+    float off = b - 2.598, rim = length(p);
+    float melt = smoothstep(-0.16, 0.60, off);
+    float skim = melt * melt * exp(-max(off - 0.55, 0.0) * 2.2) * (0.70 + 0.60 * vnoise(p / max(rim, 0.001) * 2.5 + off * vec2(13.0, 9.0) + iTime * 0.12));
+    col += (1.0 - cover) * (vec3(1.0, 0.92, 0.86) * 2.7 * skim + vec3(0.30, 0.19, 0.14) * 0.20 * exp(-sq(off / 0.9)));
+    cover += (1.0 - cover) * sat(skim);
 
     // What lies behind: far stars, pushed aside and drawn out by the bending.
     if (inside < 1.0) {
@@ -120,15 +145,15 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         float far = smoothstep(0.35, 1.3, off) * (blackhole_stars(sky, 95.0, 3.0) + 0.55 * blackhole_stars(sky, 210.0, 8.0));
         float mist = fbm(sky * 3.0 + 4.0) * fbm(sky * 7.0 + 9.0);
         vec3 back = vec3(0.80, 0.90, 1.0) * far * 1.5 + vec3(0.020, 0.034, 0.038) * (0.35 + 2.2 * mist);
-        col += back * (1.0 - cover) * (1.0 - inside);
+        col += back * (1.0 - cover) * smoothstep(0.0, 0.6, off);
     }
 
     // The glow a camera would catch: round the arch, and where the disc meets the hole on both sides.
-    float rim = length(p), lift = p.y + 0.02;
-    float arch = exp(-abs(rim - 1.75) * 2.6) * smoothstep(-0.5, 0.5, p.y) * smoothstep(1.0, 1.6, rim);
+    float lift = p.y + 0.02;
+    float arch = exp(-abs(rim - 1.75) * 2.6) * smoothstep(0.0, 0.7, abs(p.y)) * smoothstep(1.0, 1.6, rim);
     float flare = exp(-abs(lift - 0.05) * (lift > 0.05 ? 3.2 : 6.5)) * exp(-sq((abs(p.x) - 1.45) / 0.95));
     float wide = exp(-rim * 0.62) * smoothstep(-1.6, 0.6, p.y);
-    float dim = 1.0 - 0.86 * smoothstep(1.5, 1.15, rim) * smoothstep(-0.25, 0.25, p.y) - 0.6 * inside * smoothstep(0.25, -0.25, p.y);
+    float dim = 1.0 - 0.80 * smoothstep(1.2, 0.8, rim) * max(smoothstep(-0.25, 0.25, p.y), smoothstep(-0.5, -0.8, p.y)) - 0.6 * inside * smoothstep(0.25, -0.25, p.y) * smoothstep(-0.8, -0.5, p.y);
     col += p_glow * dim * (vec3(1.0, 0.80, 0.62) * (0.30 * arch + 0.55 * flare) + vec3(0.62, 0.36, 0.22) * 0.30 * wide);
 
     col = 1.0 - exp(-col * (1.15 + 0.35 * uStrength));

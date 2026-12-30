@@ -2,7 +2,7 @@
   "id": "blackhole",
   "title": "Black hole",
   "category": "Magic",
-  "version": 3,
+  "version": 4,
   "bundled": false,
   "textures": [],
   "dimCenter": false,

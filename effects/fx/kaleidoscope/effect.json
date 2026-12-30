@@ -1,9 +1,10 @@
 {
   "id": "kaleidoscope",
   "title": "Kaleidoscope",
-  "textures": [],
   "category": "Magic",
+  "version": 2,
   "bundled": false,
+  "textures": [],
   "dimCenter": true,
   "glow": [
     0.9,

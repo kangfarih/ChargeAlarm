@@ -2,6 +2,7 @@
   "id": "lightsout",
   "title": "Lights out",
   "category": "Retro",
+  "version": 2,
   "androidName": "LIGHTS_OUT",
   "swiftCase": "lightsOut",
   "textures": [],

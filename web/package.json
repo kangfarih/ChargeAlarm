@@ -7,6 +7,7 @@
   },
   "scripts": {
     "dev": "node --env-file-if-exists=.env.production.local dev.mjs",
+    "dev:admin": "npm run dev -- --admin",
     "dev:built": "npm run build && node --env-file-if-exists=.env.production.local dev.mjs --built",
     "dev:import": "DEV_ADMIN=1 node --env-file-if-exists=.env.production.local import.mjs admin",
     "build": "node build.mjs",

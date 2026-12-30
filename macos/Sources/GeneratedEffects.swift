@@ -565,40 +565,124 @@ enum GeneratedShaders {
     // ======== Frozen (frozen) ========
     constant float p_frozen_speed = 1.0;
     constant float p_frozen_intensity = 1.0;
-    // Frozen: looking through a thick, uneven sheet of ice. uTex0 = frost, uTex1 = ice normals.
+    constant float p_frozen_frost = 1.0;
+    constant float p_frozen_grow = 1.0;
+    constant float p_frozen_snow = 1.0;
+    constant float p_frozen_glitter = 1.0;
+    constant float3 p_frozen_tint = float3(0.16, 0.36, 0.62);
+
+    // Frozen: a window on a winter night. uTex0 = a photo of real frost, uTex1 = the cracks and dents of ice.
+    // How thick the frost of the photo is at p: its blue, since what shows between the crystals is brown and dark.
+    float frozen_height(float3 c) { return sat((c.b * 1.25 - 0.35 * c.r - 0.10) * 1.75); }
+
+    // Snow falling outside, soft because the eye is on the glass.
+    float frozen_snow(float2 p, float t) {
+        float sum = 0.0;
+        for (int i = 0; i < 4; i++) {
+            float k = float(i), size = 11.0 - 2.4 * k;
+            float2 q = p * size;
+            q.y -= t * (0.85 + 0.22 * k);
+            q.x += 0.55 * sin(t * 0.35 + k * 1.9) + 0.35 * sin(q.y * 0.5 + k * 4.0) + t * 0.12;
+            float2 id = floor(q), h = hash2(id + k * 31.0);
+            float2 f = fract(q) - 0.5 - 0.30 * (h - 0.5) * 2.0;
+            float r = 0.05 + 0.10 * h.x;
+            sum += smoothstep(r, r * 0.25, length(f)) * step(0.52, hash(id + 7.0 + k)) * (0.40 + 0.18 * k);
+        }
+        return sum;
+    }
+
     fragment float4 frozen(V in [[stage_in]], constant U& u [[buffer(0)]], texture2d<float> t0 [[texture(0)]], texture2d<float> t1 [[texture(1)]], texture2d<float> s [[texture(2)]]) {
         constexpr sampler smp0(address::mirrored_repeat, filter::linear);
         constexpr sampler smp1(address::mirrored_repeat, filter::linear);
      float2 mainImageCoord = float2(in.uv.x, 1.0 - in.uv.y) * u.size; float4 mainImageColor = float4(0.0, 0.0, 0.0, 1.0);
-        float2 uv = float2(mainImageCoord.x, float3(u.size, 1.0).y - mainImageCoord.y) / float3(u.size, 1.0).xy, asp = float3(u.size, 1.0).xy / float3(u.size, 1.0).y, p = uv * asp;
-        float t = (u.time * p_frozen_speed);
-        float amount = smoothstep(0.0, 4.0, t);
+        float2 uv = float2(mainImageCoord.x, float3(u.size, 1.0).y - mainImageCoord.y) / float3(u.size, 1.0).xy;   // 0,0 is the top left
+        float unit = min(float3(u.size, 1.0).x, float3(u.size, 1.0).y), t = (u.time * p_frozen_speed);
+        float2 screen_ = float3(u.size, 1.0).xy / unit, p = uv * screen_;
 
-        float2 c = (uv - 0.5) * float2(1.0, 1.15);
-        float rimD = length(c) * 1.55 + (fbm(p * 2.5) - 0.5) * 0.35 + (fbm(p * 9.0) - 0.5) * 0.1;
-        float rim = smoothstep(0.45 + 0.35 * (1.0 - amount), 0.98, rimD);
-        float crystals = dot(t0.sample(smp0, p * 0.7).rgb, float3(0.3, 0.59, 0.11));
-        rim = sat(rim * (0.8 + 0.4 * crystals));
+        // The frost, and its slope for the light. The photo is laid at two sizes, so it does not look repeated.
+        // The top of the photo is bright sky, so only the rest of it is used, there and back again.
+        float2 at = float2(p.x * 0.60 + 0.07, 0.17 + 0.80 * abs(fract(p.y * 0.55 + 0.06) * 2.0 - 1.0));
+        float e = 0.0016;
+        float3 photo = t0.sample(smp0, at).rgb;
+        float h0 = frozen_height(photo);
+        float hx = frozen_height(t0.sample(smp0, at + float2(e, 0.0)).rgb), hy = frozen_height(t0.sample(smp0, at + float2(0.0, e)).rgb);
+        float wide = frozen_height(t0.sample(smp0, float2(p.y * 0.31 + 0.4, 0.2 + 0.4 * p.x)).rgb);
+        float2 slope = float2(h0 - hx, h0 - hy);
 
-        float2 sp = float2(p.x * 1.2 + p.y * 0.5, p.y * 0.35 - p.x * 0.15);
-        float3 nA = t1.sample(smp1, sp * 1.8).xyz * 2.0 - 1.0;
-        float2 streak = float2(fbm(float2(p.x * 2.0, p.y * 14.0)), fbm(float2(p.x * 2.0 + 7.0, p.y * 14.0 + 3.0))) - 0.5;
-        float2 bend = (nA.xy * 0.010 + streak * 0.018) * amount * (0.6 + 0.6 * rim);
+        // It grows in from the edges, quick at first and then creeping on while the alarm is ignored. Crystals reach out
+        // first where the photo has them, and the middle, where the words are, stays clear.
+        float2 side = min(uv, 1.0 - uv) * screen_;
+        float border = min(side.x * 1.75, side.y * (screen_.y > 1.2 ? 0.60 : 1.2));
+        float2 corner = max(float2(0.34, 0.60) - side, 0.0);
+        border -= 1.1 * corner.x * corner.y;
+        float grown = 1.0 - exp(-t * 0.42 * p_frozen_grow);
+        float reach = (0.18 * grown + 0.05 * u.strength * grown) * p_frozen_frost;
+        float lobes = (vnoise(p * 3.1 + 4.0) - 0.5) * 0.22 + (vnoise(p * 8.0) - 0.5) * 0.09;
+        float front = (reach - border + lobes * grown) / 0.17;                       // above 0 behind the growing edge
+        float thick = sat(front * 0.62 + (h0 - 0.55) * 1.15 + (wide - 0.5) * 0.35);
+        thick *= smoothstep(-0.65, 0.05, front);
+        float ice = smoothstep(0.02, 0.42, thick);
+        float solid = smoothstep(0.55, 1.6, front);                                  // near the rim it is closed and white
 
-        float3 tint = float3(0.55, 0.80, 0.88);
-        float3 snow = float3(0.86, 0.94, 0.97);
-        float specks = step(0.997, hash(floor(uv * float3(u.size, 1.0).xy / 2.0))) * amount;
+        // Dents and hair cracks of the glass itself.
+        float3 dent = t1.sample(smp1, p * 0.55).xyz * 2.0 - 1.0;
+        float crack = sat((length(dent.xy) - 0.10) * 3.2);
+
+        // Light: a cold moon from the upper left, moving a little, and the glitter of facets that catch it.
+        float2 moon = float2(-0.72 + 0.10 * sin(t * 0.21), -0.69);
+        float shade = dot(slope, moon) * 2.4;
+        float body = 0.30 + 0.62 * h0 + 0.10 * wide;
+        float3 white = mix(float3(0.42, 0.62, 0.86), float3(0.95, 0.985, 1.0), sat(body + shade * 0.55));
+        float3 frost = white * (0.26 + 0.60 * sat(body + shade)) + float3(0.03, 0.07, 0.12);
+        frost = mix(frost, float3(0.72, 0.86, 0.97) * (0.42 + 0.50 * h0 + shade * 0.55), solid * 0.55);
+
+        float2 cell = floor(p * 210.0), h = hash2(cell);
+        float2 f = fract(p * 210.0) - 0.5;
+        float facet = pow(sat(0.5 + 0.5 * sin(t * (0.6 + 1.6 * h.y) + h.x * 60.0)), 24.0);
+        float spark = facet * step(0.962, hash(cell + 3.0)) * smoothstep(0.50, 0.05, length(f)) * ice * smoothstep(0.35, 0.75, h0);
+        // A few of them flash like stars.
+        float2 big = p * 9.0, bid = floor(big), bh = hash2(bid + 40.0), bf = fract(big) - 0.25 - 0.5 * bh;
+        float star = pow(sat(0.5 + 0.5 * sin(t * (0.5 + bh.x) + bh.y * 50.0)), 40.0) * step(0.55, hash(bid + 9.0));
+        star *= exp(-abs(bf.x) * 46.0) * exp(-abs(bf.y) * 11.0) + exp(-abs(bf.y) * 46.0) * exp(-abs(bf.x) * 11.0) + 0.6 * exp(-dot(bf, bf) * 700.0);
+        float glitter = (spark * 1.1 + star * smoothstep(0.0, 0.5, ice)) * p_frozen_glitter;
 
         if (u.live > 0.5) {
-            float3 base = blurScr(s, u.size, uv + bend, 2.0 + 6.0 * rim);
-            float lum = dot(base, float3(0.3, 0.59, 0.11));
-            float3 iced = mix(base, lum * tint * 1.25 + tint * 0.18, 0.75);
-            iced = mix(base, iced, amount);
-            float3 col = mix(iced, snow, rim * 0.92) + specks * 0.3;
-            mainImageColor = float4(sat(col), max(amount, rim)); return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_frozen_intensity);
+            // The night outside: dark blue, lighter low down where the snow lies, with soft far lights.
+            float2 bend = slope * 0.10 * ice + dent.xy * 0.002;
+            float2 o = p + bend, ou = o / screen_;
+            float3 night = p_frozen_tint * mix(0.20, 0.95, smoothstep(0.05, 1.05, ou.y));
+            float hill = 0.71 + 0.030 * sin(ou.x * 5.0 + 1.0) + 0.016 * sin(ou.x * 11.0);
+            night = mix(night, p_frozen_tint * 0.75 + float3(0.10, 0.12, 0.14), smoothstep(hill - 0.05, hill + 0.10, ou.y) * 0.75);
+            for (int i = 0; i < 7; i++) {
+                float k = float(i);
+                float2 l = float2((0.05 + 0.14 * k + 0.13 * hash(float2(k, 2.0))) * screen_.x, (0.58 + 0.155 * hash(float2(k, 4.0))) * screen_.y);
+                float r = 0.016 + 0.040 * hash(float2(k, 6.0)), d = length(o - l);
+                float disc = smoothstep(r, r * 0.72, d) * (0.65 + 0.35 * smoothstep(r * 0.5, r * 0.9, d)) + 0.35 * exp(-d * 13.0);
+                float3 lamp = mix(float3(1.0, 0.50, 0.14), float3(1.0, 0.80, 0.42), hash(float2(k, 8.0)));
+                night = mix(night, lamp, sat(disc * (0.58 + 0.08 * sin(t * 1.7 + k * 2.0))));
+            }
+            night += float3(0.80, 0.90, 1.0) * frozen_snow(o, t) * 0.62 * p_frozen_snow;
+            night = night * 0.92 + scr(s, uv + bend) * 0.08;
+            // A breath of thin ice over all of the glass, and its cracks.
+            float haze = 0.16 * grown * (0.5 + 0.5 * wide);
+            float3 c = mix(night, float3(0.55, 0.72, 0.88), haze);
+            c += crack * float3(0.35, 0.45, 0.55) * 0.35 * grown;
+            c = mix(c, frost, ice * (0.55 + 0.45 * sat(h0 + solid)));
+            // The growing tips stand up from the glass and catch a line of light.
+            c += float3(0.70, 0.88, 1.0) * smoothstep(0.02, 0.16, thick) * smoothstep(0.40, 0.18, thick) * 0.20 * h0;
+            c += float3(0.92, 0.97, 1.0) * glitter;
+            c *= 1.0 - 0.10 * smoothstep(0.8, 1.3, edge(uv));
+            mainImageColor = float4(sat(c), 1.0);
+            return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_frozen_intensity);
         }
-        float a = amount * 0.45 + rim * 0.9 + specks * 0.4;
-        mainImageColor = float4(mix(tint, snow, sat(rim)), a * u.strength / 0.72);
+        // Over other apps: frost on the screen, thin and see-through where it is new.
+        float thin = 0.13 * grown * (0.4 + 0.6 * wide) + crack * 0.16 * grown;
+        float a = max(thin, ice * (0.50 + 0.48 * sat(h0 + solid)));
+        float3 col = mix(float3(0.62, 0.80, 0.94), frost, sat(ice * 1.4));
+        float snow = frozen_snow(p, t) * 0.55 * p_frozen_snow * (1.0 - ice);
+        col = mix(col, float3(0.93, 0.97, 1.0), snow / max(snow + a, 0.001)); a = a + snow * (1.0 - a);
+        col += glitter; a = max(a, sat(glitter));
+        mainImageColor = float4(sat(col), sat(a) * (0.75 + 0.25 * u.strength));
     return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_frozen_intensity); }
 
     // ======== Power overload (overload) ========
@@ -957,17 +1041,163 @@ enum GeneratedShaders {
     // ======== Lights out (lightsout) ========
     constant float p_lightsout_speed = 1.0;
     constant float p_lightsout_intensity = 1.0;
-    // A torch beam in the dark; on a phone the spot wanders by itself.
+    constant int p_lightsout_lights = 0;
+    constant float p_lightsout_fail = 0.6;
+    constant float p_lightsout_swing = 1.0;
+    constant float p_lightsout_dark = 0.94;
+    constant float p_lightsout_dust = 1.0;
+    constant float3 p_lightsout_warm = float3(1.0, 0.68, 0.34);
+
+    // The power, over and over: it holds, stutters, goes out for a while, and stutters back.
+    // x: how bright the bulb is, y: how hot its wire still glows, z: how bright the torch is.
+    float3 lightsout_power(float t, float fail, int lights) {
+        if (lights == 2) return float3(0.0, 0.0, smoothstep(0.3, 0.5, t));
+        float out_ = lights == 1 ? 1.8 : 6.0;                      // how long it stays dark
+        float turn = 8.0 + out_, f = glmod(t, turn);
+        float jump = hash(float2(floor(t * 19.0), 3.0));
+        float dip = 1.0 - fail * 0.55 * step(0.86, hash(float2(floor(t * 9.0), 7.0))) * jump;
+        float bad = smoothstep(0.35, 0.60, jump) * (0.35 + 0.65 * hash(float2(floor(t * 19.0), 5.0)));
+        float bulb = dip, wire = 1.0, torch = 0.0;
+        if (f > 5.0 && f < 6.5) bulb = mix(dip, bad, 0.35 + 0.65 * fail);
+        if (f >= 6.5 && f < 6.5 + out_) {
+            float gone = f - 6.5;
+            bulb = 0.0;
+            wire = exp(-gone * 2.2);
+            float click = hash(float2(floor(t * 23.0), 9.0));
+            torch = smoothstep(1.0, 1.04, gone) * smoothstep(out_ - 0.1, out_ - 0.16, gone) * (gone < 1.35 ? step(0.4, click) : 1.0);
+        }
+        if (f >= 6.5 + out_ && f < 7.4 + out_) { bulb = bad * 0.9; wire = 0.5 + 0.5 * bulb; }
+        return float3(bulb, wire, lights == 1 ? 0.0 : torch);
+    }
+
+    // An old brick wall. xy: which way it leans, z: how light it is, w: how much of it is mortar.
+    float4 lightsout_wall(float2 p) {
+        float2 size = float2(0.205, 0.078);
+        float row = floor(p.y / size.y);
+        float2 at = float2(p.x / size.x + 0.5 * glmod(row, 2.0) + 0.06 * hash(float2(row, 2.0)), p.y / size.y);
+        float2 id = float2(floor(at.x), row), f = (fract(at) - 0.5) * size;
+        float rough = vnoise(p * 62.0), grain = vnoise(p * 190.0);
+        float2 d = 0.5 * size - abs(f) + (vnoise(p * 34.0) - 0.5) * 0.010;
+        float in_ = min(d.x, d.y);
+        float brick = smoothstep(0.0045, 0.0085, in_);
+        // Its edges are round, and every brick sits a little crooked.
+        float2 lean = d.x < d.y ? float2(sign(f.x), 0.0) : float2(0.0, sign(f.y));
+        lean *= smoothstep(0.0165, 0.0045, in_) * step(0.0025, in_) * 0.85;
+        lean += (hash2(id) - 0.5) * 0.22 * brick;
+        lean += float2(rough - 0.5, vnoise(p * 62.0 + 31.0) - 0.5) * 0.65 + (grain - 0.5) * 0.35;
+        float tone = 0.60 + 0.55 * hash(id + 5.0) - 0.30 * step(0.86, hash(id + 8.0));
+        tone *= 0.72 + 0.35 * rough + 0.25 * grain;
+        return float4(lean, tone, 1.0 - brick);
+    }
+
+    // Motes of dust drifting through the light.
+    float lightsout_dust(float2 p, float t) {
+        float d = 0.0;
+        for (int i = 0; i < 3; i++) {
+            float k = float(i), size = 9.0 + 5.0 * k;
+            float2 q = p * size + float2(sin(t * 0.23 + k * 2.0) * 0.8 + t * 0.07 * (k - 1.0), t * (0.10 + 0.05 * k)) + k * 17.0;
+            float2 id = floor(q), h = hash2(id);
+            float2 f = fract(q) - 0.5 - 0.32 * float2(sin(t * 0.7 + h.x * 6.28), cos(t * 0.5 + h.y * 6.28));
+            float r = 0.020 + 0.045 * h.x * h.x;
+            d += smoothstep(r, 0.0, length(f)) * step(0.55, h.y) * (0.45 + 0.55 * sin(t * 1.3 + h.y * 40.0));
+        }
+        return max(d, 0.0);
+    }
+
     fragment float4 lightsout(V in [[stage_in]], constant U& u [[buffer(0)]], texture2d<float> s [[texture(2)]]) {
      float2 mainImageCoord = float2(in.uv.x, 1.0 - in.uv.y) * u.size; float4 mainImageColor = float4(0.0, 0.0, 0.0, 1.0);
-        float2 uv = float2(mainImageCoord.x, float3(u.size, 1.0).y - mainImageCoord.y) / float3(u.size, 1.0).xy, aspect = float3(u.size, 1.0).xy / float3(u.size, 1.0).y;
-        float dark = 0.93 * sat(0.35 + (u.time * p_lightsout_speed) / 6.0);
-        float2 c = u.cursor / float3(u.size, 1.0).xy;
-        float d = length((uv - c) * aspect);
-        float flick = 0.97 + 0.03 * vnoise(float2((u.time * p_lightsout_speed) * 14.0, 4.0));
-        float beam = smoothstep(0.1 * flick, 0.27, d);
-        float grain = hash(uv * float3(u.size, 1.0).xy + fract((u.time * p_lightsout_speed) * 7.1) * 50.0) * 0.05;
-        mainImageColor = float4(float3(0.0, 0.0, 0.02), beam * dark + grain * beam);
+        float2 uv = float2(mainImageCoord.x, float3(u.size, 1.0).y - mainImageCoord.y) / float3(u.size, 1.0).xy;   // 0,0 is the top left
+        float unit = min(float3(u.size, 1.0).x, float3(u.size, 1.0).y), t = (u.time * p_lightsout_speed);
+        float2 screen_ = float3(u.size, 1.0).xy / unit, p = uv * screen_;
+        float3 power = lightsout_power(t, p_lightsout_fail, p_lightsout_lights);
+
+        // The bulb hangs on its cord from above the screen, over the alarm's words.
+        float long_ = 0.52, angle = p_lightsout_swing * (0.150 * sin(t * 2.05) + 0.030 * sin(t * 1.31 + 1.0));
+        float2 pivot = float2(0.5 * screen_.x, -0.13);
+        float2 bulbAt = pivot + long_ * float2(sin(angle), cos(angle));
+        float2 q = p - pivot;
+        q = float2(q.x * cos(angle) - q.y * sin(angle), q.x * sin(angle) + q.y * cos(angle));   // x: beside the cord, y: along it
+        float2 b = q - float2(0.0, long_);
+
+        // The torch follows the pointer, and trembles in the hand.
+        float2 spot = float2(float4(u.cursor.x, u.size.y - u.cursor.y, 0.0, 0.0).x, float3(u.size, 1.0).y - float4(u.cursor.x, u.size.y - u.cursor.y, 0.0, 0.0).y) / unit;
+        spot += float2(vnoise(float2(t * 0.9, 1.0)) - 0.5, vnoise(float2(t * 0.9, 9.0)) - 0.5) * 0.09;
+        float2 beam = p - spot;
+        float ring = length(beam * float2(1.0, 0.94));
+        float cone = smoothstep(0.37, 0.27, ring) * (0.62 + 0.38 * smoothstep(0.20, 0.0, ring) + 0.10 * smoothstep(0.03, 0.0, abs(ring - 0.235)));
+        cone = cone * power.z + 0.05 * power.z * exp(-ring * 2.2);
+
+        // Light on the wall: the bulb hangs a hand's width in front of it, the torch comes from low down in front.
+        float4 wall = lightsout_wall(p);
+        float3 face = normalize(float3(wall.xy, 1.0));
+        float3 toBulb = float3(bulbAt - p, 0.17);
+        float far_ = dot(toBulb, toBulb);
+        float lit = max(dot(face, normalize(toBulb)), 0.0) * 0.105 / (far_ + 0.055) * power.x;
+        float3 toTorch = normalize(float3(float2(0.35, 0.75) - beam * 0.4, 1.35));
+        float lamp = max(dot(face, toTorch), 0.0) * cone * 1.15;
+        float3 cold = float3(0.86, 0.94, 1.0);
+        float3 paint_ = mix(float3(0.47, 0.185, 0.125), float3(0.36, 0.33, 0.30), wall.w) * wall.z;
+        float night = 0.075 * (1.0 - 0.6 * wall.w);                                   // never quite black
+        float3 light = p_lightsout_warm * lit * 1.75 + cold * lamp + float3(0.30, 0.42, 0.75) * night;
+
+        // The bulb: glass like a pear, a brass cap, the cord, and the wire inside.
+        float glassR = length(b) - 0.060;
+        float neck = max(abs(b.x) - 0.027 - 0.016 * smoothstep(-0.085, -0.035, b.y), abs(b.y + 0.060) - 0.034);
+        float blend = sat(0.5 + 0.5 * (neck - glassR) / 0.022);
+        float pear = mix(neck, glassR, blend) - 0.022 * blend * (1.0 - blend);
+        float px = 1.5 / unit;
+        float glass = smoothstep(px, -px, pear);
+        float2 capAt = abs(b - float2(0.0, -0.113)) - float2(0.024, 0.027);
+        float cap = smoothstep(px, -px, max(capAt.x, capAt.y) - 0.003);
+        float cord = smoothstep(px, -px, abs(b.x) - 0.0032) * step(b.y, -0.13);
+        float zig = abs(b.y + 0.004 - 0.010 * sin(b.x * 330.0) * step(abs(b.x), 0.024));
+        float wire = smoothstep(0.0030, 0.0008, zig * 0.45) * smoothstep(0.027, 0.024, abs(b.x));
+        float legs = smoothstep(0.0022, 0.0008, abs(abs(b.x) - 0.024 + 0.45 * max(-b.y - 0.004, 0.0) * 0.4)) * step(b.y, -0.003) * step(-0.080, b.y);
+        float rim = smoothstep(-0.013, -0.001, pear) * glass;
+        float glint = smoothstep(0.012, 0.004, length((b - float2(-0.027, -0.024)) * float2(1.0, 0.55)));
+        float halo = power.x * (0.55 * exp(-max(pear, 0.0) * 15.0) + 0.20 * exp(-max(pear, 0.0) * 4.2));
+        float3 hot = mix(p_lightsout_warm, float3(1.0, 0.97, 0.88), 0.75);
+
+        float motes = lightsout_dust(p, t) * p_lightsout_dust;
+        float dustLit = motes * (min(lit, 0.9) * 0.55 + cone * 0.40);
+
+        // The things drawn in front of the wall, and how much they hide it.
+        float metal = 0.35 + 0.65 * smoothstep(0.026, 0.0, abs(b.x + 0.008));
+        metal *= 0.65 + 0.35 * sin(b.y * 760.0);
+        float3 thing = float3(0.02);
+        thing = mix(thing, float3(0.55, 0.42, 0.22) * metal * (0.08 + 0.70 * power.x + 0.12 * cone), cap);
+        float solid = max(cap, cord);
+        float3 inGlass = hot * power.x * (0.62 + 0.55 * exp(-length(b) * 26.0));
+        inGlass += (wire * mix(float3(1.0, 0.24, 0.03), float3(1.0, 0.95, 0.80), sat(power.y * 1.4 - 0.4)) * (0.10 + 1.5 * power.y));
+        inGlass += float3(0.30, 0.34, 0.40) * (rim * 0.30 + glint * 0.45 + legs * 0.10) * (0.35 + power.x + cone);
+        float inside = glass * sat(0.22 * rim + power.x * 0.92 + wire * power.y + glint * 0.30);
+
+        if (u.live > 0.5) {
+            float3 c = paint_ * light * 1.55;
+            c = mix(c, scr(s, uv) * 0.12, 0.10);
+            c *= mix(1.25, 0.95, (p_lightsout_dark - 0.5) * 2.0);
+            c = mix(c, thing, solid);
+            c = c * (1.0 - 0.5 * glass * power.x) + inGlass * glass;
+            c += p_lightsout_warm * halo + mix(p_lightsout_warm, cold, sat(cone * 2.0)) * dustLit;
+            c *= 1.0 - 0.35 * smoothstep(0.7, 1.25, edge(uv)) * (1.0 - 0.6 * sat(cone));
+            c += (hash(mainImageCoord + fract(t * 7.1) * 50.0) - 0.5) * 0.012;
+            mainImageColor = float4(sat(c), 1.0);
+            return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_lightsout_intensity);
+        }
+        // Over other apps: the dark lies on the screen, and the light makes a hole in it.
+        lit = 0.17 / sqrt(far_) * 0.105 / (far_ + 0.055) * power.x;                   // the screen is flat, it has no bricks
+        float open_ = sat(lit * 1.5 + 0.10 * power.x + cone * 0.95);
+        float a = p_lightsout_dark * smoothstep(0.0, 1.2, t) * (1.0 - open_);
+        float3 col = float3(0.004, 0.005, 0.014);
+        float tintA = 0.16 * sat(lit) + 0.04 * cone;
+        float3 add = p_lightsout_warm * 0.16 * sat(lit) + cold * 0.04 * cone;
+        float3 sum = col * a * (1.0 - tintA) + add;                                     // premultiplied from here on
+        float all = a + tintA * (1.0 - a);
+        sum = mix(sum, thing, solid); all = mix(all, 1.0, solid);
+        sum = sum * (1.0 - inside) + inGlass * glass; all = max(all, inside);
+        float3 more = p_lightsout_warm * halo + mix(p_lightsout_warm, cold, sat(cone * 2.0)) * dustLit;
+        sum += more; all = max(all, sat(max(more.r, more.b)));
+        mainImageColor = float4(sat(sum / max(all, 0.001)), sat(all));
     return (paint(u, mainImageColor.rgb, mainImageColor.a) * p_lightsout_intensity); }
 
     // ======== Glitch (glitch) ========

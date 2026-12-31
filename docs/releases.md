@@ -1,16 +1,30 @@
 # Releases and checks
 
-Each app ships on its own trigger, and pull requests only build the apps they touch.
+GitHub only runs the releases below. Pull requests and merges are not checked there, so run the checks on your computer
+before merging.
 
-| App | Checked on pull requests by | Ships by | Ships with |
-|---|---|---|---|
-| Android | `android-check.yml` (debug build) | pushing a tag `android-vX.Y.Z` | `android-release.yml`: signed bundle to Google Play's internal track ([play-store.md](play-store.md)) |
-| Mac | `mac-check.yml` (app and DMG) | pushing a tag `vX.Y.Z` | `mac-release.yml`: `ChargeAlarm.dmg` (and its `.sig` when the key is set) on a draft GitHub release |
-| Studio site | `studio-check.yml` (types and pack) | merging to `main` with changes to `web/` or what it uses | `studio-deploy.yml`: Vercel production |
-| Effects | `effects.yml` (generated files, Metal and web renders) | | |
+| App | Ships by | Ships with |
+|---|---|---|
+| Android | pushing a tag `android-vX.Y.Z` | `android-release.yml`: signed bundle to Google Play's internal track ([play-store.md](play-store.md)) |
+| Mac | pushing a tag `vX.Y.Z` | `mac-release.yml`: `ChargeAlarm.dmg` (and its `.sig` when the key is set) on a draft GitHub release |
+| Studio site | merging to `main` with changes to `web/` or what it uses | `studio-deploy.yml`: Vercel production |
 
 The Mac tags stay plain `vX.Y.Z`: the updater in apps already installed only accepts those, and reads the latest
 published release, so keep Android and other platforms off GitHub releases or mark theirs as not latest.
+
+## Checks on your computer
+
+Run the ones for what you changed, from the top of the repository.
+
+| Changed | Run |
+|---|---|
+| `android/` | `./android/gradlew -p android assembleDebug lintDebug` (needs `JAVA_HOME`; Android Studio has a Java in `Contents/jbr/Contents/Home`) |
+| `macos/` | `bash macos/build.sh` |
+| `web/` | `npx --prefix web tsc -p web` and `node web/build.mjs` |
+| `effects/`, `tools/effects/` | `node tools/effects/check.mjs` |
+| `web/`, `effects/` or `tools/effects/` | `node --test tools/effects/*.test.mjs web/lib/*.test.mjs` |
+
+`shared/textures/` is used by all of them.
 
 ## Mac
 

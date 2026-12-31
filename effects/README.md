@@ -157,7 +157,7 @@ node tools/effects/check.mjs
 
 It checks that generated files are current, that the Metal source compiles, that every effect renders in WebGL2 (headless
 Chrome), and that the Metal and web pictures look alike. It writes a side-by-side `report.html`. It needs macOS and Chrome;
-without them it skips what it can't run. The same check runs on every push (`.github/workflows/effects.yml`).
+without them it skips what it can't run. GitHub does not run it, so run it before merging.
 
 ## Limits
 

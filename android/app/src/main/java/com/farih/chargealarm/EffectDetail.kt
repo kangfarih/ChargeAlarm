@@ -36,19 +36,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
@@ -76,12 +76,6 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import kotlin.math.abs
 import org.json.JSONObject
-
-private enum class Target(val label: String, val kinds: List<AlertKind>) {
-    CHARGED("Charged", listOf(AlertKind.FULL)),
-    LOW("Low", listOf(AlertKind.LOW)),
-    BOTH("Both", AlertKind.entries),
-}
 
 /**
  * One effect: a [preview] that always stays in view, [controls] that scroll on their own below it (beside it on a phone
@@ -168,15 +162,12 @@ fun EffectDetail(
     onBack: () -> Unit,
 ) {
     val shared = Section.LOOK !in settings.separate
-    // Start on the alerts that already use this effect, so "Use" does not change another one by surprise.
-    var picked by rememberSaveable(effect) {
-        val using = (editing ?: choosing)?.let(::listOf) ?: AlertKind.entries.filter { settings[it].playing == effect }
-        mutableStateOf(Target.entries.firstOrNull { it.kinds == using } ?: Target.CHARGED)
-    }
-    val target = if (shared) Target.BOTH else picked
-    val kind = editing ?: if (target == Target.LOW) AlertKind.LOW else AlertKind.FULL
+    // Which alerts get the effect, when that is already clear. Null means the user is asked.
+    val known = if (shared) AlertKind.entries else (editing ?: choosing)?.let(::listOf)
+    // The preview shows that alert, or the one that uses this effect now.
+    val kind = editing ?: choosing ?: AlertKind.entries.firstOrNull { settings[it].playing == effect } ?: AlertKind.FULL
 
-    // Until a control is moved, it shows what the chosen alert already uses for this effect.
+    // Until a control is moved, it shows what that alert already uses for this effect.
     var newSpeed by rememberSaveable(effect) { mutableStateOf<Float?>(null) }
     var newIntensity by rememberSaveable(effect) { mutableStateOf<Float?>(null) }
     var newTuning by rememberSaveable(effect, saver = TuningSaver) { mutableStateOf<Tuning?>(null) }
@@ -202,11 +193,12 @@ fun EffectDetail(
         newTuning = Tuning()
     }
 
-    fun save() {
-        onSave(target.kinds, speed, intensity, tuning)
+    fun save(kinds: List<AlertKind>) {
+        onSave(kinds, speed, intensity, tuning)
         discard()       // what was changed is now what is saved
     }
 
+    var picking by rememberSaveable { mutableStateOf(false) }
     var asking by rememberSaveable { mutableStateOf<Leaving?>(null) }
     fun go(to: Leaving) = if (to == Leaving.BACK) onBack() else onChange(kind)
     fun leave(to: Leaving) = if (editing != null && changed) asking = to else go(to)
@@ -249,17 +241,22 @@ fun EffectDetail(
                 val narrow = PaddingValues(horizontal = 16.dp)
                 OutlinedButton(::useDefaults, Modifier.heightIn(min = 48.dp), enabled = !isDefault, contentPadding = narrow) { Text("Default") }
                 OutlinedButton(::discard, Modifier.heightIn(min = 48.dp), enabled = changed, contentPadding = narrow) { Text("Discard") }
-                Button(::save, Modifier.weight(1f).heightIn(min = 48.dp), enabled = changed) { Text("Save") }
+                Button({ save(known.orEmpty()) }, Modifier.weight(1f).heightIn(min = 48.dp), enabled = changed) { Text("Save") }
             } else {
-                if (!shared) TargetMenu(target) { picked = it }
-                Button(::save, Modifier.weight(1f).heightIn(min = 48.dp)) {
-                    Text(if (shared) "Use for both alerts" else "Use this effect")
+                Button({ if (known != null) save(known) else picking = true }, Modifier.weight(1f).heightIn(min = 48.dp)) {
+                    Text(if (shared) "Use for both alerts" else if (choosing != null) "Use for ${choosing.label}" else "Use this effect")
                 }
             }
         }
     }
 
     if (full) FullScreen(config, kind, settings, onFailed = { failed = true }) { full = false }
+    if (picking) {
+        AlertPicker(effect, settings, onClose = { picking = false }) {
+            picking = false
+            save(it)
+        }
+    }
     asking?.let { to ->
         AlertDialog(
             onDismissRequest = { asking = null },
@@ -268,7 +265,7 @@ fun EffectDetail(
             confirmButton = {
                 Button(onClick = {
                     asking = null
-                    save()
+                    save(known.orEmpty())
                     go(to)
                 }) { Text("Save") }
             },
@@ -288,25 +285,34 @@ fun EffectDetail(
 private fun ScreenEffect.sameLook(a: Tuning, b: Tuning) =
     (detail == null || a.detail == b.detail) && controls.all { it.fit(a.values[it.name]) == it.fit(b.values[it.name]) }
 
-/** Which alert gets the effect. */
+/** Asks which alerts get [effect], and says when each one rings and what it would lose. A tap on a row is the answer. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TargetMenu(target: Target, onPick: (Target) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        OutlinedButton(
-            onClick = { open = true }, Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Use for ${target.label}" },
-            contentPadding = PaddingValues(start = 16.dp, end = 8.dp),
-        ) {
-            Text(target.label)
-            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null)
-        }
-        DropdownMenu(open, onDismissRequest = { open = false }) {
-            for (item in Target.entries) {
-                DropdownMenuItem(text = { Text(item.label) }, onClick = {
-                    open = false
-                    onPick(item)
-                })
+private fun AlertPicker(effect: ScreenEffect, settings: AppSettings, onClose: () -> Unit, onPick: (List<AlertKind>) -> Unit) {
+    @Composable
+    fun Choice(title: String, about: String?, note: String, kinds: List<AlertKind>) = Column(
+        Modifier.fillMaxWidth().clickable(role = Role.Button) { onPick(kinds) }.padding(horizontal = 24.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        if (about != null) Text(about, style = MaterialTheme.typography.bodyMedium)
+        Text(note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+
+    val now = AlertKind.entries.associateWith { settings[it].playing }
+    // Opens to its full height: every choice must be in view.
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+            Text(
+                "Use ${effect.title} for", Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
+                style = MaterialTheme.typography.titleLarge,
+            )
+            for ((kind, playing) in now) {
+                val note = if (playing == effect) "Uses this now" else "Now: ${playing?.title ?: "Effect off"}"
+                val rings = "Rings at ${settings[kind].level}%"
+                Choice(kind.label, if (settings[kind].enabled) rings else "$rings, turned off now", note, listOf(kind))
             }
+            Choice("Both alerts", null, if (now.values.all { it == effect }) "Both use this now" else "Replaces both", AlertKind.entries)
         }
     }
 }

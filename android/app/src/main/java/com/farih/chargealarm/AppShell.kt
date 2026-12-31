@@ -56,8 +56,10 @@ fun AppShell(store: Store, resumes: Int, updates: UpdateChecker, theme: ThemeMod
     val scope = rememberCoroutineScope()
     // Keeps each tab's scroll position and filter while another one is showing.
     val tabs = rememberSaveableStateHolder()
-    // Set while the user picks an effect for one alert, with the tab to go back to.
+    // Set while the user picks an effect for one alert, with the tab to go back to in [returnTo].
     var choosing by rememberSaveable { mutableStateOf<AlertKind?>(null) }
+    // Set while the user changes the effect one alert already has.
+    var editing by rememberSaveable { mutableStateOf<AlertKind?>(null) }
     var returnTo by rememberSaveable { mutableStateOf(Tab.HOME) }
     // An open effect page has a preview to touch, so swiping is off there.
     var detailOpen by remember { mutableStateOf(false) }
@@ -66,22 +68,37 @@ fun AppShell(store: Store, resumes: Int, updates: UpdateChecker, theme: ThemeMod
         scope.launch { pager.animateScrollToPage(next.ordinal) }
     }
 
-    fun choose(kind: AlertKind) {
+    /** Opens the effect this alert has, or the list when it has none. */
+    fun effect(kind: AlertKind) {
         // Read from the pager: a screen may still hold this function from before the tab changed.
         returnTo = Tab.entries[pager.targetPage]
-        choosing = kind
-        tabs.removeState(Tab.EFFECTS.name)      // start at the list, not at an effect left open earlier
-        detailOpen = false
+        val edit = store.settings[kind].playing != null
+        editing = kind.takeIf { edit }
+        choosing = kind.takeIf { !edit }
+        tabs.removeState(Tab.EFFECTS.name)      // start here, not at an effect left open earlier
+        detailOpen = edit
         go(Tab.EFFECTS)
+    }
+
+    // The page an alert's effect was changed on is not kept: the Effects tab starts at the list again.
+    fun endEditing() {
+        if (editing != null) tabs.removeState(Tab.EFFECTS.name)
+        editing = null
     }
 
     fun leave(next: Tab) {
         choosing = null
+        endEditing()
         go(next)
     }
 
     // Swiping away from the list gives up picking an effect for an alert.
-    LaunchedEffect(pager.settledPage) { if (pager.settledPage != Tab.EFFECTS.ordinal) choosing = null }
+    LaunchedEffect(pager.settledPage) {
+        if (pager.settledPage != Tab.EFFECTS.ordinal) {
+            choosing = null
+            endEditing()
+        }
+    }
 
     // Registered before the tab's own handler, so an open effect page closes first.
     BackHandler(tab != Tab.HOME) { leave(if (choosing != null) returnTo else Tab.HOME) }
@@ -89,7 +106,8 @@ fun AppShell(store: Store, resumes: Int, updates: UpdateChecker, theme: ThemeMod
         // Each screen pads itself for the status bar; the bar below handles the navigation bar.
         contentWindowInsets = WindowInsets(0),
         bottomBar = {
-            BottomBar(tab) { if (it != tab) leave(it) }
+            // An open effect needs the room for its controls.
+            if (!(tab == Tab.EFFECTS && detailOpen)) BottomBar(tab) { if (it != tab) leave(it) }
         },
     ) { padding ->
         // imePadding keeps the text field being edited above the keyboard.
@@ -100,9 +118,17 @@ fun AppShell(store: Store, resumes: Int, updates: UpdateChecker, theme: ThemeMod
             val shown = Tab.entries[page]
             tabs.SaveableStateProvider(shown.name) {
                 when (shown) {
-                    Tab.HOME -> HomeScreen(store, resumes, updates, ::choose)
-                    Tab.EFFECTS -> EffectsScreen(store, choosing, { detailOpen = it }) { leave(returnTo) }
-                    Tab.ALERTS -> AlertsScreen(store, resumes, ::choose)
+                    Tab.HOME -> HomeScreen(store, resumes, updates, ::effect)
+                    Tab.EFFECTS -> EffectsScreen(
+                        store, choosing, editing, { detailOpen = it },
+                        onChoose = {
+                            editing = null
+                            choosing = it
+                        },
+                        // While editing, the page stays as it is until it has slid away.
+                        onDone = { if (editing != null) go(returnTo) else leave(returnTo) },
+                    )
+                    Tab.ALERTS -> AlertsScreen(store, resumes, ::effect)
                     Tab.SETTINGS -> SettingsScreen(store, resumes, theme, onTheme)
                 }
             }

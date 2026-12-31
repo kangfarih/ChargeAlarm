@@ -90,7 +90,7 @@ import kotlin.math.sin
 /** The battery now, what is ringing, and what each alert will do. */
 @Composable
 fun HomeScreen(
-    store: Store, resumes: Int, updates: UpdateChecker, onChooseEffect: (AlertKind) -> Unit,
+    store: Store, resumes: Int, updates: UpdateChecker, onEffect: (AlertKind) -> Unit,
 ) {
     val context = LocalContext.current
     val (settings, update) = rememberSettings(store)
@@ -157,7 +157,7 @@ fun HomeScreen(
             }
         }
         AlertSetup(battery, settings, { kind, config -> update(settings.with(kind, config)) },
-            { kind, on -> update(settings.withEffectOn(kind, on)) }, onChooseEffect)
+            { kind, on -> update(settings.withEffectOn(kind, on)) }, onEffect)
     }
     val shown = facts
     if (details && shown != null) BatterySheet(battery, shown) { details = false }
@@ -374,11 +374,12 @@ private fun AlertRow(
     onEffect: () -> Unit,
 ) {
     val playing = config.playing
+    val effectLabel = if (playing != null) "Edit effect" else "Choose effect"
     Row(verticalAlignment = Alignment.CenterVertically) {
         // A small copy of the screen that will ring.
         Box(
             Modifier.size(78.dp, 116.dp).alpha(if (config.enabled) 1f else 0.4f).clip(RoundedCornerShape(16.dp))
-                .background(Color(config.color)).clickable(onClickLabel = "Change effect", onClick = onEffect),
+                .background(Color(config.color)).clickable(onClickLabel = effectLabel, onClick = onEffect),
             contentAlignment = Alignment.Center,
         ) {
             if (playing != null) {
@@ -415,7 +416,7 @@ private fun AlertRow(
                 if (config.enabled) playing?.title ?: "Effect off" else "Off", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            TextButton(onClick = onEffect, Modifier.offset(x = (-12).dp)) { Text("Change effect", maxLines = 1, softWrap = false) }
+            TextButton(onClick = onEffect, Modifier.offset(x = (-12).dp)) { Text(effectLabel, maxLines = 1, softWrap = false) }
         }
     }
 }

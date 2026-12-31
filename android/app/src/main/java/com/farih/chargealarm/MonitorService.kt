@@ -1,6 +1,5 @@
 package com.farih.chargealarm
 
-import org.json.JSONObject
 import android.app.AlarmManager
 import android.app.KeyguardManager
 import android.app.Notification
@@ -78,16 +77,11 @@ class MonitorService : Service() {
             }
             TEST -> intent.getStringExtra(KIND)?.let { name ->
                 val kind = AlertKind.valueOf(name)
-                val trial = if (intent.hasExtra(EFFECT)) Trial(
-                    Effects.find(intent.getStringExtra(EFFECT).orEmpty()),
-                    intent.getFloatExtra(SPEED, 1f), intent.getFloatExtra(INTENSITY, 1f),
-                    runCatching { Tuning.read(JSONObject(intent.getStringExtra(TUNING).orEmpty())) }.getOrDefault(Tuning()),
-                ) else null
-                val active = Active(kind, isTest = true, percent = store.settings[kind].level, trial)
+                val active = Active(kind, isTest = true, percent = store.settings[kind].level)
                 store.runtime = store.runtime.copy(active = active)
                 ring(active)
                 // Without the overlay a phone in use shows only a banner. A test should show the look too.
-                val config = store.settings.ringing(active)
+                val config = store.settings[active.kind]
                 if (config.fullScreen && (config.playing == null || !Settings.canDrawOverlays(this))) {
                     startActivity(Intent(this, AlarmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
@@ -133,7 +127,7 @@ class MonitorService : Service() {
 
     private fun ring(active: Active) {
         val settings = store.settings
-        val config = settings.ringing(active)
+        val config = settings[active.kind]
         alarm.start(active.kind, active.percent, config, settings.snoozeMinutes)
         cancel(REPEAT)
         if (config.repeatMinutes > 0) schedule(REPEAT, System.currentTimeMillis() + config.repeatMinutes * 60_000L)
@@ -212,10 +206,6 @@ class MonitorService : Service() {
         const val REPEAT = "repeat"
         const val TEST_LOCKED = "testLocked"
         const val KIND = "kind"
-        private const val EFFECT = "effect"
-        private const val SPEED = "speed"
-        private const val INTENSITY = "intensity"
-        private const val TUNING = "tuning"
         private const val CHANNEL = "monitor"
         private const val ID = 1
 
@@ -229,16 +219,6 @@ class MonitorService : Service() {
         fun testLocked(context: Context, store: Store) {
             store.lockTestAt = System.currentTimeMillis() + LockTest.WAIT_MS
             start(context, TEST_LOCKED)
-        }
-
-        /** Rings [kind] for real with an effect that is not saved, so it can be tried first. */
-        fun test(context: Context, kind: AlertKind, trial: Trial) {
-            context.startForegroundService(
-                Intent(context, MonitorService::class.java).setAction(TEST).putExtra(KIND, kind.name)
-                    .putExtra(EFFECT, trial.effect?.key ?: "")
-                    .putExtra(SPEED, trial.speed).putExtra(INTENSITY, trial.intensity)
-                    .putExtra(TUNING, trial.tuning.toJson().toString())
-            )
         }
 
         fun pending(context: Context, action: String, code: Int): PendingIntent =

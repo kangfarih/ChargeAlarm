@@ -1,5 +1,6 @@
 package com.farih.chargealarm
 
+import android.content.SharedPreferences
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +36,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +55,13 @@ import androidx.compose.ui.unit.dp
 fun rememberSettings(store: Store): Pair<AppSettings, (AppSettings) -> Unit> {
     val context = LocalContext.current
     val state = remember { mutableStateOf(store.settings) }
+    // Another tab may change them while this one is kept in the background. An old copy here would undo that on its next change.
+    DisposableEffect(store) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> state.value = store.settings }
+        store.prefs.registerOnSharedPreferenceChangeListener(listener)
+        state.value = store.settings
+        onDispose { store.prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     return state.value to { next ->
         state.value = next
         store.settings = next

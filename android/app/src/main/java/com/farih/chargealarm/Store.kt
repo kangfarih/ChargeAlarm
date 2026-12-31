@@ -97,11 +97,6 @@ class Store(context: Context) {
         .put("stopped", JSONArray(r.stopped.map { it.name }))
         .put("active", r.active?.let {
             JSONObject().put("kind", it.kind.name).put("test", it.isTest).put("percent", it.percent)
-                .put("trial", it.trial?.let { trial ->
-                    JSONObject().put("effect", trial.effect?.key ?: "")
-                        .put("speed", trial.speed.toDouble()).put("intensity", trial.intensity.toDouble())
-                        .put("tuning", trial.tuning.toJson())
-                } ?: JSONObject.NULL)
         } ?: JSONObject.NULL)
 
     private fun decodeRuntime(o: JSONObject): Runtime {
@@ -112,16 +107,7 @@ class Store(context: Context) {
             snoozedUntil = snoozed.keys().asSequence().associate { AlertKind.valueOf(it) to snoozed.getLong(it) },
             stopped = (0 until stopped.length()).map { AlertKind.valueOf(stopped.getString(it)) }.toSet(),
             active = active?.let {
-                Active(
-                    AlertKind.valueOf(it.getString("kind")), it.getBoolean("test"), it.getInt("percent"),
-                    it.optJSONObject("trial")?.let { trial ->
-                        Trial(
-                            Effects.find(trial.getString("effect")),
-                            trial.getDouble("speed").toFloat(), trial.getDouble("intensity").toFloat(),
-                            Tuning.read(trial.optJSONObject("tuning")),
-                        )
-                    },
-                )
+                Active(AlertKind.valueOf(it.getString("kind")), it.getBoolean("test"), it.getInt("percent"))
             },
         )
     }

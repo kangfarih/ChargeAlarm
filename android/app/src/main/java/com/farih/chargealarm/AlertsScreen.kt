@@ -57,7 +57,7 @@ import kotlin.math.roundToInt
 
 /** When each alert rings, and how it looks, sounds and reads. */
 @Composable
-fun AlertsScreen(store: Store, resumes: Int, onChooseEffect: (AlertKind) -> Unit) {
+fun AlertsScreen(store: Store, resumes: Int, onEffect: (AlertKind) -> Unit) {
     val (settings, update) = rememberSettings(store)
     // Which alert each separate section is showing.
     val shown = remember { mutableStateMapOf<Section, AlertKind>() }
@@ -137,7 +137,7 @@ fun AlertsScreen(store: Store, resumes: Int, onChooseEffect: (AlertKind) -> Unit
                                 }
                             }
                         }
-                        SectionRows(section, kind, settings[kind], resumes, onChooseEffect, ::change)
+                        SectionRows(section, kind, settings[kind], resumes, onEffect, ::change)
                     }
                 }
             }
@@ -242,7 +242,7 @@ private fun Modifier.keepSidewaysDrags() = pointerInput(Unit) {
 
 @Composable
 private fun SectionRows(
-    section: Section, kind: AlertKind, config: AlertConfig, resumes: Int, onChooseEffect: (AlertKind) -> Unit,
+    section: Section, kind: AlertKind, config: AlertConfig, resumes: Int, onEffect: (AlertKind) -> Unit,
     onChange: (AlertConfig) -> Unit,
 ) {
     val context = LocalContext.current
@@ -275,7 +275,7 @@ private fun SectionRows(
         Section.LOOK -> {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Effect", Modifier.weight(1f))
-                TextButton(onClick = { onChooseEffect(kind) }) { Text("${config.playing?.title ?: "Off"} ›") }
+                TextButton(onClick = { onEffect(kind) }) { Text("${config.playing?.title ?: "Off"} ›") }
             }
             Text(if (config.playing != null) "Colour behind the effect" else "Background colour")
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

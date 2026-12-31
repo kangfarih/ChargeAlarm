@@ -77,7 +77,7 @@ class AlarmActivity : ComponentActivity() {
     private fun Screen(active: Active) {
         val settings = store.settings
         AlarmFace(
-            settings.ringing(active), active.kind, active.percent, snoozeMinutes = settings.snoozeMinutes,
+            settings[active.kind], active.kind, active.percent, snoozeMinutes = settings.snoozeMinutes,
             onSnooze = { MonitorService.start(this, MonitorService.SNOOZE) },
             onStop = { MonitorService.start(this, MonitorService.STOP) },
         )

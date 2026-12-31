@@ -43,6 +43,7 @@ class LineIcon(private val name: String, private val shape: String, private val 
             "Alerts", "M6.5 9.8 A5.5 5.5 0 0 1 17.5 9.8 C17.5 14.2 19.5 15 19.5 16.8 H4.5 C4.5 15 6.5 14.2 6.5 9.8 Z",
             "M10 19.6 C10.8 20.8 13.2 20.8 14 19.6",
         )
+        val FullScreen = LineIcon("FullScreen", "M4 9 V4 H9 M20 9 V4 H15", "M4 15 V20 H9 M20 15 V20 H15")
         val Settings = LineIcon(
             "Settings", "M13 8 A2.5 2.5 0 1 0 18 8 A2.5 2.5 0 1 0 13 8 Z M6 16 A2.5 2.5 0 1 0 11 16 A2.5 2.5 0 1 0 6 16 Z",
             "M4 8 H13 M18 8 H20 M4 16 H6 M11 16 H20",

@@ -18,16 +18,20 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,6 +67,7 @@ fun AppShell(store: Store, resumes: Int, updates: UpdateChecker, theme: ThemeMod
     var returnTo by rememberSaveable { mutableStateOf(Tab.HOME) }
     // An open effect page has a preview to touch, so swiping is off there.
     var detailOpen by remember { mutableStateOf(false) }
+    val inDetail = tab == Tab.EFFECTS && detailOpen
 
     fun go(next: Tab) {
         scope.launch { pager.animateScrollToPage(next.ordinal) }
@@ -100,6 +105,9 @@ fun AppShell(store: Store, resumes: Int, updates: UpdateChecker, theme: ThemeMod
         }
     }
 
+    // Waits while an effect page is open, so it does not come between the user and unsaved changes.
+    if (!inDetail) UpdatePopup(store, updates)
+
     // Registered before the tab's own handler, so an open effect page closes first.
     BackHandler(tab != Tab.HOME) { leave(if (choosing != null) returnTo else Tab.HOME) }
     Scaffold(
@@ -107,13 +115,13 @@ fun AppShell(store: Store, resumes: Int, updates: UpdateChecker, theme: ThemeMod
         contentWindowInsets = WindowInsets(0),
         bottomBar = {
             // An open effect needs the room for its controls.
-            if (!(tab == Tab.EFFECTS && detailOpen)) BottomBar(tab) { if (it != tab) leave(it) }
+            if (!inDetail) BottomBar(tab) { if (it != tab) leave(it) }
         },
     ) { padding ->
         // imePadding keeps the text field being edited above the keyboard.
         HorizontalPager(
             pager, Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
-            userScrollEnabled = !(tab == Tab.EFFECTS && detailOpen),
+            userScrollEnabled = !inDetail,
         ) { page ->
             val shown = Tab.entries[page]
             tabs.SaveableStateProvider(shown.name) {
@@ -129,11 +137,36 @@ fun AppShell(store: Store, resumes: Int, updates: UpdateChecker, theme: ThemeMod
                         onDone = { if (editing != null) go(returnTo) else leave(returnTo) },
                     )
                     Tab.ALERTS -> AlertsScreen(store, resumes, ::effect)
-                    Tab.SETTINGS -> SettingsScreen(store, resumes, theme, onTheme)
+                    Tab.SETTINGS -> SettingsScreen(store, resumes, updates, theme, onTheme)
                 }
             }
         }
     }
+}
+
+/** Tells once about each new version. After "Later", Home and Settings still offer it. */
+@Composable
+private fun UpdatePopup(store: Store, updates: UpdateChecker) {
+    var asked by remember { mutableIntStateOf(store.updateAsked) }
+    if (updates.state != UpdateState.AVAILABLE || updates.version <= asked) return
+
+    fun close() {
+        asked = updates.version
+        store.updateAsked = asked
+    }
+
+    AlertDialog(
+        onDismissRequest = ::close,
+        title = { Text("Update available") },
+        text = { Text("A new version of Battery Alarm is on Google Play. You can keep using the app while it downloads.") },
+        confirmButton = {
+            Button(onClick = {
+                close()
+                updates.start()
+            }) { Text("Update") }
+        },
+        dismissButton = { TextButton(onClick = ::close) { Text("Later") } },
+    )
 }
 
 /** A slim bar: a thin line on top, and the selected tab shown by colour alone. */

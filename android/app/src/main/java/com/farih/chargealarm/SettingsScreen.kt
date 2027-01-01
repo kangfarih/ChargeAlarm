@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
@@ -24,7 +25,7 @@ private const val PRIVACY_POLICY = "https://github.com/kangfarih/ChargeAlarm/blo
 
 /** What is not about one alert: snooze length, phone permissions, and the app itself. */
 @Composable
-fun SettingsScreen(store: Store, resumes: Int, theme: ThemeMode, onTheme: (ThemeMode) -> Unit) {
+fun SettingsScreen(store: Store, resumes: Int, updates: UpdateChecker, theme: ThemeMode, onTheme: (ThemeMode) -> Unit) {
     val context = LocalContext.current
     val (settings, update) = rememberSettings(store)
 
@@ -97,9 +98,30 @@ fun SettingsScreen(store: Store, resumes: Int, theme: ThemeMode, onTheme: (Theme
         GroupTitle("About")
         Panel {
             val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
-            Row(Modifier.fillMaxWidth()) {
-                Text("Version", Modifier.weight(1f))
-                Text("$version", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("Version $version")
+                    Text(
+                        when (updates.state) {
+                            UpdateState.NONE, UpdateState.CHECKING -> "Checking for updates…"
+                            UpdateState.CURRENT -> "This is the newest version"
+                            UpdateState.FAILED -> "Could not check for updates"
+                            UpdateState.AVAILABLE -> "A new version is available"
+                            UpdateState.DOWNLOADING -> "Downloading the update…"
+                            UpdateState.READY -> "The update is ready"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                when (updates.state) {
+                    UpdateState.CURRENT -> OutlinedButton(onClick = updates::check) { Text("Check") }
+                    // Google Play itself can still tell.
+                    UpdateState.FAILED -> OutlinedButton(onClick = updates::openStore) { Text("Open Google Play") }
+                    UpdateState.AVAILABLE -> Button(onClick = updates::start) { Text("Update") }
+                    UpdateState.READY -> Button(onClick = updates::restart) { Text("Restart") }
+                    else -> Unit
+                }
             }
             val links = LocalUriHandler.current
             // openUri throws on a device with no browser.

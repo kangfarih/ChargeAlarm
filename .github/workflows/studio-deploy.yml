@@ -12,6 +12,7 @@ on:
       - 'effects/**'
       - 'shared/textures/**'
       - 'android/app/src/main/assets/thumbs/**'
+      - 'docs/shader-format.md'   # the site's guide page
       - '.github/workflows/studio-deploy.yml'
   workflow_dispatch:
     inputs:

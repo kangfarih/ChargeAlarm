@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.google.android.play.core.appupdate.AppUpdateInfo
@@ -37,6 +38,10 @@ class UpdateChecker(private val activity: ComponentActivity) {
     var state by mutableStateOf(UpdateState.NONE)
         private set
 
+    /** The version code Google Play offers, or 0 before it has answered. */
+    var version by mutableIntStateOf(0)
+        private set
+
     private val manager = AppUpdateManagerFactory.create(activity)
     private var info: AppUpdateInfo? = null
 
@@ -66,6 +71,7 @@ class UpdateChecker(private val activity: ComponentActivity) {
             if (!state.found) state = UpdateState.FAILED
         }.addOnSuccessListener {
             info = it
+            version = it.availableVersionCode()
             state = when {
                 it.installStatus() == InstallStatus.DOWNLOADED -> UpdateState.READY
                 it.installStatus() == InstallStatus.DOWNLOADING -> UpdateState.DOWNLOADING

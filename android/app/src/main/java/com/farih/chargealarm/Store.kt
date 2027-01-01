@@ -24,6 +24,11 @@ class Store(context: Context) {
         get() = prefs.getString("theme", null).let { name -> ThemeMode.entries.firstOrNull { it.name == name } } ?: ThemeMode.SYSTEM
         set(value) = prefs.edit().putString("theme", value.name).apply()
 
+    /** The newest version the update popup was shown for, so it asks once for each. */
+    var updateAsked: Int
+        get() = prefs.getInt("updateAsked", 0)
+        set(value) = prefs.edit().putInt("updateAsked", value).apply()
+
     /** What was missing when the setup card on Home was folded, or null while it is open. */
     var setupFolded: Set<String>?
         get() = prefs.getStringSet("setupFolded", null)?.toSet()

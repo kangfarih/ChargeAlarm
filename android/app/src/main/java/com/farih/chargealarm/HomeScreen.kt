@@ -131,7 +131,7 @@ fun HomeScreen(
                 Text("The update is ready.", style = MaterialTheme.typography.titleMedium)
                 Button(onClick = { updates.restart() }) { Text("Restart to install") }
             }
-            UpdateState.NONE -> Unit
+            else -> Unit        // Settings tells the rest
         }
         // Always reachable, even when notifications are off.
         var active by remember { mutableStateOf(store.runtime.active) }

@@ -129,7 +129,7 @@ fun AppShell(store: Store, resumes: Int, updates: UpdateChecker, theme: ThemeMod
                         onDone = { if (editing != null) go(returnTo) else leave(returnTo) },
                     )
                     Tab.ALERTS -> AlertsScreen(store, resumes, ::effect)
-                    Tab.SETTINGS -> SettingsScreen(store, resumes, theme, onTheme)
+                    Tab.SETTINGS -> SettingsScreen(store, resumes, updates, theme, onTheme)
                 }
             }
         }
